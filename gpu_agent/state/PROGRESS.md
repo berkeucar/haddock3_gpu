@@ -107,3 +107,27 @@ gpu_agent/README.md dated 10:06-10:07 today — the driver's new plan-usage-limi
 handling, re-approved (approvals.json updated, no STOP). I did not author or
 alter them; commit.sh uses `git add -A` so they ride along in this commit. Left
 exactly as found, per rule 3 (never edit a frozen file).
+
+## rigidbody — gate structure clarified + SASA radius found — 2026-12-15 11:55
+No try used (interactive analysis only). Baseline: all 6 lanes still running,
+emref_only done, flexref->end in progress; nothing to collect.
+
+Gate structure (STATS_PLAN §6): Gate 1 parity is GPU-vs-CNS energy for the SAME
+coords (energy function, not the minimiser path); rigidbody terms vdw, elec,
+air, desolv, bsa, score. Gate 3 is distributional TOST (margin 1.5xSD seed
+noise) over seed set 5001-10000. => the ZXCGR minimiser need NOT reproduce CNS
+poses atom-for-atom, only the same algorithm giving an equivalent ensemble.
+Initial placement already matches CNS to 5.6e-4 A (probe/dbg1.py).
+
+vdw/elec/air parity confirmed exact. desolv/bsa/score not yet implemented.
+Worked the SASA blocker from session 2 (which used unprincipled fudge factors):
+- CNS surface = `surface mode=access accu=0.075 rh2o=1.4` (cns/bsa.cns),
+  per-atom SASA x ASP (cns/def_solv_param.cns). bsa ref 601.188, desolv -2.534
+  for probe/rigidbody_1.pdb.
+- FOUND principled radius R_atom = sigma/2, probe 1.4: per-atom RMS 0.76 A^2 vs
+  CNS, no fudge (beats rmin/2=3.95, sigma=19.5). probe/sasa_radtest.py.
+- OPEN: dot-SASA converges to +1.61% above CNS absolute area (npts 2k..60k all
+  +1.6% => not undersampling). BSA = 617.18 vs 601.188 = +16, over the 5 A^2
+  Gate-1 tol. CNS's converged area being 1.6% smaller => CNS surface radii are
+  ~1.6% smaller than sigma/2. Next: find CNS's exact surface radii (not a fudge;
+  surface/desolv is AI-POLICY-sensitive). Full plan in HANDOFF.md.

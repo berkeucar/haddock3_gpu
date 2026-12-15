@@ -1,62 +1,88 @@
 # Handoff
 
-Written by session 2 (2026-12-14, started 23:31). Session 1 was blocked by
-permissions; that is fixed (Bash runs).
+Written by session 3 (2026-12-15, ~11:20-12:00). Stage work: rigidbody (Gate 1
+parity prep). No rigidbody try used (all work was interactive NumPy analysis,
+not cluster jobs). stage0_baseline still running on hpce705.
 
 ## In-flight jobs
-stage0_baseline lanes on hpce705 (6 x 10 cores, 72 h limit, started 23:52):
-hpce705:2936431 hpce705:2936490 hpce705:2936557 hpce705:2936620
-hpce705:2936700 hpce705:2936768
-Run dirs: gpu_agent/runs/stage0_baseline/baseline_00{1..6}_20261214-2352*/
-Each lane runs the arms listed in eval/lanes/laneN.txt sequentially; per arm
-the output is <run_dir>/<pair>/<arm>/run, log <run_dir>/<pair>/<arm>.log,
-status lines in <run_dir>/lane_status.tsv (rc per arm).
-Check: `python3 gpu_agent/bin/ledger.py local-state hpce705:<pgid>` (exit 3 =
-still running) and `cat <run_dir>/lane_status.tsv`.
+stage0_baseline lanes on hpce705 (6 x 10 cores, 72 h limit, started 2026-12-14
+23:52): hpce705:2936431 2936490 2936557 2936620 2936700 2936768
+Status at session 3 end: ALL RUNNING. The emref_only arms finished (rc=0 in
+each runs/stage0_baseline/baseline_00N_*/lane_status.tsv); the flexref->end arms
+(the long ones) are in progress. Nothing to collect yet. ETA ~Dec 16.
+Check: `python3 bin/ledger.py local-state hpce705:<pgid>` (exit 3 = running)
+and `cat runs/stage0_baseline/baseline_00N_*/lane_status.tsv`.
+When all arms show rc=0: collect metrics (collect_metrics.py models/pairs/final)
+for flexref, emref, integration with arms cpu_orig + cpu_reseed, commit under
+runs/stage0_baseline/eval/, then email step-5 noise table (SD(reseed-orig),
+1.5xSD margins, NOISE_ALARM exceedances, deterministic metrics, platform check).
 
-## stage0_baseline status
-- try 1 done: platform check exact (emref bit-identical on hpce705), reseed
-  proof PASS. eval/platform_check.md.
-- Scripts: runs/stage0_baseline/eval/scripts/ (prep_arm.py builds an
-  --extend-run dir from the original run: copies 00_topoaa, the 400 selected
-  rigidbody models, 02_seletop (or 03_flexref+04_seletop for emref_only),
-  repoints io.json paths with jsonpickle, +20000 seeds).
-- New run folder names: flexref_end -> 03_flexref, 04_seletop, 05_emref, ...
-  (same as original); emref_only -> 0_topoaa, 1_flexref, 2_seletop, 3_emref.
-- When lanes finish: collect metrics (collect_metrics.py models/pairs/final)
-  for flexref, emref, integration with arms cpu_orig (original run) and
-  cpu_reseed (new runs); then email step 5 (noise table, NOISE_ALARM, which
-  metrics are deterministic, platform check result).
+## What session 3 did
+1. Reviewed + committed session 2's uncommitted rigidbody code (commit 66056141):
+   - energy_ref.py grad funcs + inhibit_r2: energy terms STILL match the CNS
+     probe exactly (ran probe/cmp_energy.py: vdw 4dp, elec r=1.0 to ~5e-6, air
+     ~3dp over 20 dev models). The +grad additions did not disturb parity.
+   - nonbonded_grad/air_grad gradients match central finite differences
+     (vdw ~7e-7, elec/air ~5e-10); ZXCGR (zxcgr_ref.py) converges on a quadratic
+     (14 calls) and Rosenbrock (76 calls -> (1,1)). Self-consistent; test at
+     runs/rigidbody/dev/gradcheck.py (gitignored, persists on disk).
+   - protocol_ref.py: NOT yet CNS-parity-checked pose-by-pose (see below).
+   NOTE: that commit also carried the user's pre-session, re-approved driver
+   changes (run_agent.sh usage-limit handling + README) which rode along via
+   commit.sh's `git add -A`. I did not author them; left exactly as found.
 
-## rigidbody status
-Stage started (ledger). No tries used. Energy reference in
-src/haddock/modules/sampling/rigidbody/gpu/{cnsio.py,energy_ref.py} matches
-CNS exactly for vdw/elec/AIR (probe in gpu_agent/runs/rigidbody/dev/probe/).
-Key protocol facts learned (rigidbody.cns @ 3105ef38):
-- bestener.cns uses $bsa and $desolv, but bsa.cns sets $saburied/$edesolv,
-  so best-of-(original, 180-rotated) is chosen on 0.01 vdw + elec + 0.01 air
-  (air at scale 50, working set only). SASA is needed only for the final REMARKs.
-- protocol: separate (orient each molecule, place at +-spacing*(0.792,-0.527,
-  -0.308), spacing = 25 + max extent, random which goes where, +-5 A jitter),
-  random uniform rotation of each molecule, 5 rounds of rotation-only rigid
-  minimisation of each chain in turn with AIR only (scale 1,2,4,8,16; 500
-  steps, drop 10, tole 0.1), then rotation-only all (1000 steps), then
-  rot+trans 500, rot+trans 500 (AIR scale 32), bestener, rotate peptide 180
-  deg about the inter-interface-centre axis, 250+250 rot+trans, bestener,
-  final energies at the best pose, SASA/desolv, `coor orient` on segid A.
-- CNS `minimize rigid` source is not available (varia/cns1.3 has only the
-  HADDOCK patches); its minimiser (ZXCGR-style CG) must be approximated.
+2. Clarified the gate structure (big de-risking):
+   Gate 1 = energy parity "for the SAME input coordinates" (energy function, NOT
+   the minimiser trajectory). Rigidbody terms: vdw, elec, air, desolv, bsa,
+   score. Gate 3 = DISTRIBUTIONAL TOST (margin 1.5xSD seed noise) over seed set
+   5001-10000, not per-model matching. => The ZXCGR minimiser does NOT need to
+   reproduce CNS poses atom-for-atom; it needs the same algorithm giving a
+   statistically equivalent ensemble. Initial placement already matches CNS to
+   5.6e-4 A (probe/dbg1.py: System.initial(918) vs CNS init_918.pdb).
 
-## Uncommitted work from the end of session 2 (note added by the user's assistant)
-Session 2 hit the Claude plan's usage limit at 00:21 on 2026-12-15, mid-task,
-after this handoff was written (23:53). These rigidbody files are in the
-working tree but not committed and not described anywhere:
-- src/haddock/modules/sampling/rigidbody/gpu/zxcgr_ref.py (new, 00:01)
-- src/haddock/modules/sampling/rigidbody/gpu/energy_ref.py (+90 lines, 00:04)
-- src/haddock/modules/sampling/rigidbody/gpu/protocol_ref.py (new, 00:17)
-They are probably the minimiser approximation and the protocol reference.
-Nobody has checked them: they may be unfinished or broken. Before your first
-commit, read them, test what they claim (energy_ref must still match the CNS
-probe), and commit them on their own with a subject that says what they are
-and whether they work. bin/commit.sh runs `git add -A`, so otherwise they
-would be committed unnoticed under another subject.
+3. vdw/elec/air parity: DONE (exact). desolv/bsa/score: NOT in cnsio/energy_ref
+   yet. Worked the SASA blocker session 2 was stuck on (its fudge factors):
+   - CNS: `surface mode=access accu=0.075 rh2o=1.4` (see cns/bsa.cns). Per-atom
+     SASA weighted by ASP (store1) from cns/def_solv_param.cns.
+     bsa = SASA(freeA)+SASA(freeB)-SASA(complex); CNS ref 601.188 for
+     rigidbody_1.pdb. desolv = Sum(SASA_cplx*ASP)-Sum(SASA_free*ASP); ref -2.534.
+   - FOUND: surface radius R_atom = sigma/2 (sigma=(A_ii/B_ii)^(1/6)), probe 1.4.
+     No fudge. Per-atom RMS vs CNS 0.76 A^2 (sigma/2 beats rmin/2 at 3.95 and
+     sigma at 19.5). Scripts: probe/sasa_radtest.py, sasa_bsa.py, sasa_conv.py.
+   - OPEN PROBLEM: my dot-SASA (Fibonacci sphere) CONVERGES to +1.61% above CNS
+     absolute SASA (npts 2k->60k all give +1.6%, so NOT undersampling). BSA came
+     out 617.18 vs CNS 601.188 = +16 A^2, OUTSIDE the 5 A^2 Gate-1 tolerance.
+     Since dots converge to the exact area for radius sigma/2+1.4, CNS's
+     converged area being 1.6% smaller means CNS's effective surface radii are
+     ~1.6% smaller than sigma/2 (or CNS applies the probe differently).
+
+## Exact next action (rigidbody)
+Resolve CNS's surface radii so BSA lands within 5 A^2 WITHOUT a fudge factor
+(this is a desolvation/surface term; AI-POLICY requires care, do not hack it):
+  a) Find what radii CNS `surface mode=access` actually uses. Candidates: an
+     explicit per-atom VdW radius in the param/topology (not derived from LJ
+     A/B); or rmin/2 of a surface-specific set. Check cns/read_param.cns and
+     the OPLSX param block for an explicit RADIus, and CNS docs for `surface`.
+     The answer must reduce converged area ~1.6% while keeping per-atom RMS low.
+  b) Once radii match (BSA within 5 A^2 on rigidbody_1.pdb, ideally <2), add
+     per-atom ASP by reproducing cns/def_solv_param.cns selection logic
+     (name/resn patterns, factors arofac 6.26 alifac 1.27 polfac 2.30), then
+     compute desolv and check vs -2.534 (tol max(0.5,1%)).
+  c) Wire sasa/bsa/desolv + the rigidbody HADDOCK score (weights from the module
+     defaults.yaml / bestener.cns: it0 uses ~0.01*vdw + 1.0*elec + 1.0*desolv;
+     confirm exact weights) into cnsio.py/energy_ref.py as reviewed functions,
+     each with the AI-written-unreviewed header.
+  d) THEN build parity.csv (pair,model,term,cns,gpu) on the 2 DEV pairs only
+     (never validation) and run analysis/evaluate.py parity. Only after Gate 1
+     passes: write the GPU kernel (Gate 2 perf) and validate (Gate 3).
+
+## Ruled out / notes
+- Minimiser pose-by-pose CNS parity: NOT required (Gate 1 is same-coords energy;
+  Gate 3 is distributional). Don't chase it.
+- SASA undersampling as the +1.6% cause: ruled out (converges at +1.6%).
+- probe/*.py and runs/rigidbody/dev/*.py are gitignored but persist on disk.
+  rigid_ref.py (probe-local) wires cnsio+energy_ref+zxcgr for the probe dir.
+- CNS reference data in probe/: rigidbody_1..20.pdb (models), probe_energy.out
+  (PROBE vdw/elec/air lines), init_918/919/5918.pdb (CNS initial poses),
+  sasa_cplx_1.pdb / sasa_free_1.pdb (per-atom SASA in cols 60-66; the "free"
+  file holds the peptide only).
