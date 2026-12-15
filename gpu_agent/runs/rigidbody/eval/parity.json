@@ -1,0 +1,56 @@
+{
+ "mode": "parity",
+ "verdict": "PASS",
+ "stage": "rigidbody",
+ "n_pairs": 2,
+ "rows": [
+  {
+   "term": "vdw",
+   "n": 240,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.9999988807568646,
+   "median_abs_err": 0.02221430603027197,
+   "pass_": true
+  },
+  {
+   "term": "elec",
+   "n": 240,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.9999997608562019,
+   "median_abs_err": 0.0009252392620848621,
+   "pass_": true
+  },
+  {
+   "term": "air",
+   "n": 240,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.9999999995795488,
+   "median_abs_err": 0.01619848632812193,
+   "pass_": true
+  },
+  {
+   "term": "desolv",
+   "n": 240,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.9999691462177569,
+   "median_abs_err": 0.005450507812499894,
+   "pass_": true
+  },
+  {
+   "term": "bsa",
+   "n": 240,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.9999900795474355,
+   "median_abs_err": 0.06206249999996771,
+   "pass_": true
+  },
+  {
+   "term": "score",
+   "n": 240,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.999986213293905,
+   "median_abs_err": 0.005693028945922052,
+   "pass_": true
+  }
+ ]
+}

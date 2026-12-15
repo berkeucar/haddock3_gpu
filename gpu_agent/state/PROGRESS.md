@@ -196,3 +196,23 @@ No try used yet.
   give REMARKs and coordinates identical to the originals.
   Consequence: per-model rigidbody agreement between implementations is
   impossible in principle; Gate 3's distributional design is the right one.
+
+## rigidbody try 1/12 — 2026-12-15 12:21 — wasted
+hypothesis : GPU scorer passes Gate 1 on 2 dev pairs x 120 models.
+job        : 9977464 gpu3090short runs/rigidbody/try_001_20261215-122142
+result     : exit 127 after 7 s: I passed a script path relative to gpu_agent/,
+             but jobs start in AGENT_ROOT (the repo root). Nothing ran.
+conclusion : my error; always pass absolute paths to submit_job.sh.
+
+## rigidbody try 2/12 — 2026-12-15 12:22 — Gate 1 PASS
+hypothesis : GPU scorer (energy_gpu.RigidScorer) matches CNS REMARK energies on
+             the same (pre-orient) coordinates, 2 dev pairs x 120 models.
+job        : 9977465 gpu3090short runs/rigidbody/try_002_20261215-122233 (13 min)
+result     : CNS reference re-runs reproduced all 240 original REMARK sets
+             exactly. evaluate.py parity: PASS, every term 240/240 within tol,
+             r >= 0.99997. Median |err|: vdw 0.022, elec 0.0009, air 0.016,
+             desolv 0.0055, bsa 0.062, score 0.0057.
+conclusion : energy function parity established. Next: GPU rigid-body docking
+             protocol (random start, it0 minimisation) producing CNS-format
+             models 1..N with seed iniseed+model, then Gate 2/3.
+(Result recorded in session 5, 15:05; the session that ran it ended first.)

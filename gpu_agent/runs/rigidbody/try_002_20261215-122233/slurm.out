@@ -1,0 +1,40 @@
+name, memory.total [MiB]
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+ref PeNi4_vs_ompC_ATCC_25922: 120 CNS runs in 97s, failed: []
+ref PeNi4_vs_ompC_ATCC_25922: REMARKs identical to the original model: 120, different: 0
+gpu PeNi4_vs_ompC_ATCC_25922: 120 models in 18.2s -> /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/rigidbody/eval/parity_data/parity_PeNi4_vs_ompC_ATCC_25922.csv
+ref LoGi1_vs_sltY_BAA_2469: 120 CNS runs in 384s, failed: []
+ref LoGi1_vs_sltY_BAA_2469: REMARKs identical to the original model: 120, different: 0
+gpu LoGi1_vs_sltY_BAA_2469: 120 models in 29.1s -> /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/rigidbody/eval/parity_data/parity_LoGi1_vs_sltY_BAA_2469.csv
+# parity: PASS
+
+- stage: rigidbody
+- n_pairs: 2
+
+| term | n | frac_within_tol | pearson_r | median_abs_err | pass_ |
+|---|---|---|---|---|---|
+| vdw | 240 | 1 | 1 | 0.02221 | True |
+| elec | 240 | 1 | 1 | 0.0009252 | True |
+| air | 240 | 1 | 1 | 0.0162 | True |
+| desolv | 240 | 1 | 1 | 0.005451 | True |
+| bsa | 240 | 1 | 1 | 0.06206 | True |
+| score | 240 | 1 | 1 | 0.005693 | True |
+# parity: PASS
+
+- stage: rigidbody
+- n_pairs: 2
+
+| term | n | frac_within_tol | pearson_r | median_abs_err | pass_ |
+|---|---|---|---|---|---|
+| vdw | 240 | 1 | 1 | 0.02221 | True |
+| elec | 240 | 1 | 1 | 0.0009252 | True |
+| air | 240 | 1 | 1 | 0.0162 | True |
+| desolv | 240 | 1 | 1 | 0.005451 | True |
+| bsa | 240 | 1 | 1 | 0.06206 | True |
+| score | 240 | 1 | 1 | 0.005693 | True |
