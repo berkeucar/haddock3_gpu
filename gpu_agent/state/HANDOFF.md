@@ -53,28 +53,41 @@ runs/stage0_baseline/eval/, then email step-5 noise table (SD(reseed-orig),
      CNS-DNA/2) all give per-atom RMS 4-11 A^2, far worse than sigma/2's 0.75
      (probe/sasa_bondi.py). CNS uses per-type radii = sigma/2, not an element
      table. So the radius is NOT the problem.
-   - OPEN PROBLEM is a METHOD/DISCRETISATION difference, not radii: my Fibonacci
-     dot-SASA CONVERGES (npts 2k->60k) to +1.61% above CNS absolute SASA. My
-     converged value = the true analytic SASA for radius sigma/2+1.4; CNS's
-     `surface accu=0.075` is ~1.6% lower, i.e. CNS's dot scheme is coarse and
-     underestimates. BSA came out 617.18 vs CNS 601.188 = +16 A^2, OUTSIDE the
-     5 A^2 Gate-1 tol. To match the Gate-1 REFERENCE (CNS) I must reproduce CNS's
-     surface discretisation, NOT the converged value and NOT a scale fudge
-     (session 2's fudge was papering over exactly this).
+   - SOLVED what the gap IS (via CNS probes, accu_probe.inp/out): CNS segid-B
+     SASA vs accu = 0.075->1783.55, 0.02->1806.71, 0.005->1811.1, 0.001->1812.11.
+     My Fibonacci-converged value is 1812.29. So CNS CONVERGES TO MY VALUE as
+     accu->0 (diff 0.2 A^2 = 0.01%). => radius sigma/2 is EXACTLY right, and the
+     +1.6% at accu=0.075 is PURELY CNS's coarse dot discretisation. The Gate-1
+     REFERENCE is CNS@0.075 (=1783.55 for segid B; BSA remark 601.188), so the
+     GPU SASA must REPRODUCE CNS's coarse accu=0.075 dot scheme, NOT the
+     continuum (that was +16 on BSA, fails) and NOT a scale fudge.
+   - CNS surface source is NOT in the repo: varia/cns1.3/source/cns.f only has
+     `CALL SURFAC` (a stub). So the accu->dot-scheme must be reverse-engineered
+     from CNS runs (I can run CNS at any accu; per-atom CNS SASA is in
+     sasa_free_1.pdb cols 60-66 for fitting).
+
+   HOW TO RUN CNS (confirmed working this session):
+     cd runs/rigidbody/dev/probe
+     TOPPAR=/projects/btl_scratch/bucar/haddock3_gpu/src/haddock/cns/toppar \
+       nice -n 15 /projects/btl_scratch/bucar/haddock3_gpu/src/haddock/cns/bin/x86_64-linux.bin \
+       < accu_probe.inp > accu_probe.out 2>&1
+     (`display ...` lines print to the .out; `@@TOPPAR:` resolves via the env
+     var. Sub-second for surface probes; light, run interactively like session 2.)
 
 ## Exact next action (rigidbody)
 Match CNS's surface DISCRETISATION so BSA lands within 5 A^2 WITHOUT a fudge
 (radius sigma/2 is settled; this is a desolvation/surface term, AI-POLICY
 requires care, do not hack it with a scale factor):
-  a) Understand CNS `surface mode=access accu=0.075`: what dot scheme / how many
-     dots per atom does accu=0.075 produce? CNS underestimates the true area by
-     ~1.6% with this setting. Options: (i) replicate CNS's exact dot set so my
-     estimate carries the same -1.6% discretisation and agrees; (ii) find CNS
-     surface docs/source for the dot-generation (icosahedral subdivision?) and
-     the accu->ndots mapping. A principled match, not a tuned multiplier.
-     Lead: dna param has explicit $vdw_radius_* (C 3.7 etc.) and the protein
-     param comments "sigma = vdw radius / 2^(1/6)" at line ~1626 -- context, but
-     element radii already ruled out for the PROTEIN surface.
+  a) Reverse-engineer CNS's accu=0.075 dot scheme so GPU SASA reproduces
+     CNS@0.075 per-atom (target: sasa_free_1.pdb cols 60-66, and BSA 601.188).
+     This is the whole remaining blocker; radius is settled (sigma/2). Approach:
+     CNS `surface` is X-PLOR's accessible-surface dot method; accu controls dot
+     density. Likely an icosahedral/geodesic point set with N(accu) points.
+     Probe CNS at many accu to map accu->effective-ndots (area deficit vs the
+     continuum scales ~accu^1.1-1.2 in the data above). Then generate the SAME
+     dots in the GPU kernel. Check literature for the X-PLOR/CNS surface dot
+     generation (Lee-Richards 1971 numerical; the stored X-PLOR point table).
+     Do NOT use a tuned scale factor -- match the scheme (AI-POLICY: desolv).
   b) Once SASA matches (BSA within 5 A^2 on rigidbody_1.pdb, ideally <2), add
      per-atom ASP by reproducing cns/def_solv_param.cns selection logic
      (name/resn patterns, factors arofac 6.26 alifac 1.27 polfac 2.30), then

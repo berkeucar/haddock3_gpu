@@ -128,9 +128,11 @@ Worked the SASA blocker from session 2 (which used unprincipled fudge factors):
   CNS, no fudge (beats rmin/2=3.95, sigma=19.5). probe/sasa_radtest.py.
 - Radius sigma/2 CONFIRMED: element radius sets (Bondi/Chothia/Richards/CNS-DNA)
   give per-atom RMS 4-11 vs sigma/2's 0.75 (sasa_bondi.py). Not an element table.
-- OPEN: dot-SASA converges to +1.61% above CNS (npts 2k..60k => not
-  undersampling). BSA 617.18 vs 601.188 = +16, over the 5 A^2 Gate-1 tol. Since
-  my dots converge to the true analytic area for radius sigma/2+1.4, this is a
-  METHOD difference: CNS `surface accu=0.075` uses a coarse dot scheme ~1.6% low.
-  Next: reproduce CNS's surface discretisation (not a scale fudge; surface/desolv
-  is AI-POLICY-sensitive). Full plan in HANDOFF.md.
+- SOLVED the diagnosis with CNS probes (accu_probe.inp): CNS segid-B SASA at
+  accu 0.075/0.02/0.005/0.001 = 1783.55/1806.71/1811.1/1812.11, converging to my
+  Fibonacci value 1812.29 as accu->0. => sigma/2 radius is EXACTLY right; the
+  +1.6% is purely CNS's coarse accu=0.075 dot discretisation. Gate-1 reference is
+  CNS@0.075, so GPU SASA must reproduce CNS's coarse dot scheme (not continuum,
+  not a fudge). CNS surface source not in repo (cns.f has only CALL SURFAC).
+  Confirmed I can run the CNS binary (src/haddock/cns/bin/x86_64-linux.bin with
+  TOPPAR env) for probes. Next: reverse-engineer accu->dot-scheme. See HANDOFF.md.
