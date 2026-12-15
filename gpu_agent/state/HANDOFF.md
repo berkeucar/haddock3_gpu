@@ -78,16 +78,40 @@ runs/stage0_baseline/eval/, then email step-5 noise table (SD(reseed-orig),
 Match CNS's surface DISCRETISATION so BSA lands within 5 A^2 WITHOUT a fudge
 (radius sigma/2 is settled; this is a desolvation/surface term, AI-POLICY
 requires care, do not hack it with a scale factor):
-  a) Reverse-engineer CNS's accu=0.075 dot scheme so GPU SASA reproduces
-     CNS@0.075 per-atom (target: sasa_free_1.pdb cols 60-66, and BSA 601.188).
-     This is the whole remaining blocker; radius is settled (sigma/2). Approach:
-     CNS `surface` is X-PLOR's accessible-surface dot method; accu controls dot
-     density. Likely an icosahedral/geodesic point set with N(accu) points.
-     Probe CNS at many accu to map accu->effective-ndots (area deficit vs the
-     continuum scales ~accu^1.1-1.2 in the data above). Then generate the SAME
-     dots in the GPU kernel. Check literature for the X-PLOR/CNS surface dot
-     generation (Lee-Richards 1971 numerical; the stored X-PLOR point table).
-     Do NOT use a tuned scale factor -- match the scheme (AI-POLICY: desolv).
+  a) Reproduce CNS's accu=0.075 surface so GPU SASA matches CNS@0.075 per-atom
+     (target: sasa_free_1.pdb cols 60-66, segid-B total 1783.53, BSA 601.188).
+     This is the whole remaining blocker; radius is settled (sigma/2).
+     THE SHARP FINDING: CNS's accu=0.075 estimator is SYSTEMATICALLY BIASED
+     ~1.6% LOW vs the true area, and it converges MONOTONICALLY up to the true
+     area as accu->0 (segid-B 1783.55/1806.71/1811.1/1812.11 at accu
+     0.075/0.02/0.005/0.001; true ~1812.3). This session ruled out every
+     UNBIASED estimator -- they all converge to the true area with no systematic
+     offset, so none reproduce CNS@0.075:
+       * golden-spiral dots N 42..500 (sasa_scheme.py): RMS floor ~0.8, totals
+         scatter +20..+40, no match.
+       * geodesic icosahedron verts+faces N 12..5120 (sasa_geodesic.py): reach
+         the continuum (~0.77 RMS, total ->1812), never 1783.53.
+       * accurate Lee-Richards z-slicing (sasa_slice.py): Archimedes hat-box
+         makes z-integration exact, gives ~1812 at ALL slice steps -> continuum,
+         NOT CNS's 1783.5. So the slice hypothesis is DISPROVEN as stated.
+     An unbiased dot estimator has E[exposed fraction]=true fraction, so it
+     cannot give a systematic -1.6%. CNS must use a BIASED criterion. Candidates
+     the next session should test against sasa_free_1.pdb (per-atom) + the
+     accu-sweep totals:
+       (i) CNS marks a dot buried with a MARGIN or coarser neighbour test (e.g.
+           arc/dot counted buried if within R_j+probe+eps, eps ~ accu-scaled);
+       (ii) a lat-long (theta/phi) grid with pole-clustering AND a biased
+            boundary rule; (iii) CNS's `surface` counts the number of dots N from
+            accu and the bias is the finite-N boundary quantisation of a
+            SPECIFIC ordered point set. Determine N(accu): the deficit ~1.6% at
+            0.075 scaling ~accu^1.17 constrains it.
+     The CNS surface source is NOT in the repo (cns.f = CALL SURFAC stub), so
+     this needs reverse-engineering from CNS runs or external X-PLOR/CNS
+     `surface` docs. A principled algorithm match, never a tuned scale factor
+     (AI-POLICY: this feeds the desolvation energy). IF it proves unmatchable
+     without the CNS source, email action-needed: bsa/desolv/score Gate-1 parity
+     for rigidbody (and emref/flexref, which print the same REMARKs) may be
+     blocked, which the user should weigh.
   b) Once SASA matches (BSA within 5 A^2 on rigidbody_1.pdb, ideally <2), add
      per-atom ASP by reproducing cns/def_solv_param.cns selection logic
      (name/resn patterns, factors arofac 6.26 alifac 1.27 polfac 2.30), then
@@ -106,6 +130,12 @@ requires care, do not hack it with a scale factor):
 - SASA undersampling as the +1.6% cause: ruled out (converges at +1.6%).
 - Element-based surface radii (Bondi/Chothia/Richards/CNS-DNA): ruled out, per-
   atom RMS 4-11 vs sigma/2's 0.75 (probe/sasa_bondi.py). Radius = sigma/2.
+- CNS@0.075 matching: ruled out ALL unbiased estimators -- golden-spiral dots
+  (sasa_scheme.py), geodesic icosahedron vert+face (sasa_geodesic.py), AND
+  accurate Lee-Richards z-slicing (sasa_slice.py, gives continuum at any slice
+  step). CNS is biased ~1.6% low; the estimator is biased, not just coarse.
+  Next: find CNS's biased criterion (see next-action a). Slice hypothesis as
+  first stated is DISPROVEN.
 - probe/*.py and runs/rigidbody/dev/*.py are gitignored but persist on disk.
   rigid_ref.py (probe-local) wires cnsio+energy_ref+zxcgr for the probe dir.
 - CNS reference data in probe/: rigidbody_1..20.pdb (models), probe_energy.out

@@ -135,4 +135,14 @@ Worked the SASA blocker from session 2 (which used unprincipled fudge factors):
   CNS@0.075, so GPU SASA must reproduce CNS's coarse dot scheme (not continuum,
   not a fudge). CNS surface source not in repo (cns.f has only CALL SURFAC).
   Confirmed I can run the CNS binary (src/haddock/cns/bin/x86_64-linux.bin with
-  TOPPAR env) for probes. Next: reverse-engineer accu->dot-scheme. See HANDOFF.md.
+  TOPPAR env) for probes.
+- Tried to reverse-engineer CNS@0.075 and ruled out ALL unbiased estimators:
+  golden-spiral dots (sasa_scheme.py), geodesic icosahedron vert+face
+  (sasa_geodesic.py), and accurate Lee-Richards z-slicing (sasa_slice.py, which
+  gives the continuum ~1812 at any slice step). Sharp finding: CNS@0.075 is
+  SYSTEMATICALLY ~1.6% low and converges up to the true area as accu->0 -- an
+  unbiased estimator can't do that, so CNS uses a BIASED criterion whose form I
+  couldn't pin without the CNS surface source (not in repo: cns.f is a stub).
+  Next session: test biased criteria / consult X-PLOR surface docs; if truly
+  unmatchable, email action-needed (bsa/desolv/score parity may be blocked).
+  See HANDOFF.md for the full candidate list.
