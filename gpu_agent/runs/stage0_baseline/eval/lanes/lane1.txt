@@ -1,0 +1,5 @@
+LoGi1_m13_vs_sltY_BAA_2469 emref_only 20000
+WiCa1_vs_malE_ATCC_25922 emref_only 20000
+RaCa2A19K_vs_sltY_ATCC_25922 flexref_end 20000
+LoGi1_m13_vs_lamB flexref_end 20000
+PeNi4_m41_vs_lamB flexref_end 20000

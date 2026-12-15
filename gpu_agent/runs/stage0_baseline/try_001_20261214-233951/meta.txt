@@ -1,0 +1,3 @@
+host hpce705.hpc.bcgsc.ca start 1797316791 gpus=none cpus=20
+end 1797317344 rc 0
+wrapper_rc 0

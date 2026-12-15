@@ -1,0 +1,1 @@
+host hpce705.hpc.bcgsc.ca start 1797317558 gpus=none cpus=10

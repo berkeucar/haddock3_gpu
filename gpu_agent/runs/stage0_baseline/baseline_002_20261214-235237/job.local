@@ -1,0 +1,10 @@
+#!/bin/bash
+# Local job on hpce705. timeout makes itself a process-group leader, so
+# this shell's pgid identifies the whole job.
+export TMPDIR=/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/stage0_baseline/baseline_002_20261214-235237/tmp OMP_NUM_THREADS=10
+cd /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/stage0_baseline/baseline_002_20261214-235237
+ps -o pgid= $$ | tr -d ' ' > pgid.tmp && mv pgid.tmp pgid
+echo "host $(hostname) start $(date +%s) gpus=none cpus=10" > meta.txt
+bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/stage0_baseline/baseline_002_20261214-235237/cmd.sh; rc=$?
+echo "end $(date +%s) rc $rc" >> meta.txt
+exit $rc

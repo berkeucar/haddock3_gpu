@@ -1,6 +1,72 @@
 {
  "created": "2026-12-14 23:04:14",
- "jobs": {},
+ "jobs": {
+  "hpce705:2931576": {
+   "desc": "bash gpu_agent/runs/stage0_baseline/eval/scripts/try_platform.sh PeNi4_vs_ompC_ATCC_25922",
+   "kind": "try",
+   "n": 1,
+   "note": "platform check: emref bit-identical 400/400; reseed proof PASS",
+   "partition": "hpce705",
+   "recorded": "2026-12-14 23:52:25",
+   "result": "success",
+   "stage": "stage0_baseline",
+   "submitted": "2026-12-14 23:39:51"
+  },
+  "hpce705:2936431": {
+   "desc": "bash gpu_agent/runs/stage0_baseline/eval/scripts/lane.sh gpu_agent/runs/stage0_baseline/eval/lanes/lane1.txt",
+   "kind": "baseline",
+   "n": 1,
+   "partition": "hpce705",
+   "result": null,
+   "stage": "stage0_baseline",
+   "submitted": "2026-12-14 23:52:37"
+  },
+  "hpce705:2936490": {
+   "desc": "bash gpu_agent/runs/stage0_baseline/eval/scripts/lane.sh gpu_agent/runs/stage0_baseline/eval/lanes/lane2.txt",
+   "kind": "baseline",
+   "n": 2,
+   "partition": "hpce705",
+   "result": null,
+   "stage": "stage0_baseline",
+   "submitted": "2026-12-14 23:52:38"
+  },
+  "hpce705:2936557": {
+   "desc": "bash gpu_agent/runs/stage0_baseline/eval/scripts/lane.sh gpu_agent/runs/stage0_baseline/eval/lanes/lane3.txt",
+   "kind": "baseline",
+   "n": 3,
+   "partition": "hpce705",
+   "result": null,
+   "stage": "stage0_baseline",
+   "submitted": "2026-12-14 23:52:38"
+  },
+  "hpce705:2936620": {
+   "desc": "bash gpu_agent/runs/stage0_baseline/eval/scripts/lane.sh gpu_agent/runs/stage0_baseline/eval/lanes/lane4.txt",
+   "kind": "baseline",
+   "n": 4,
+   "partition": "hpce705",
+   "result": null,
+   "stage": "stage0_baseline",
+   "submitted": "2026-12-14 23:52:39"
+  },
+  "hpce705:2936700": {
+   "desc": "bash gpu_agent/runs/stage0_baseline/eval/scripts/lane.sh gpu_agent/runs/stage0_baseline/eval/lanes/lane5.txt",
+   "kind": "baseline",
+   "n": 5,
+   "partition": "hpce705",
+   "result": null,
+   "stage": "stage0_baseline",
+   "submitted": "2026-12-14 23:52:40"
+  },
+  "hpce705:2936768": {
+   "desc": "bash gpu_agent/runs/stage0_baseline/eval/scripts/lane.sh gpu_agent/runs/stage0_baseline/eval/lanes/lane6.txt",
+   "kind": "baseline",
+   "n": 6,
+   "partition": "hpce705",
+   "result": null,
+   "stage": "stage0_baseline",
+   "submitted": "2026-12-14 23:52:41"
+  }
+ },
  "stages": {
   "emref": {
    "status": "pending"
@@ -12,7 +78,8 @@
    "status": "pending"
   },
   "rigidbody": {
-   "status": "pending"
+   "started": "2026-12-14 23:41:21",
+   "status": "active"
   },
   "stage0_baseline": {
    "started": "2026-12-14 23:31:52",

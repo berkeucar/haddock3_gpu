@@ -1,0 +1,6 @@
+RaCa2_vs_sltY_BAA_2469 emref_only 20000
+RaCa15_vs_malE_BAA_2469 emref_only 20000
+PeNi4_m41_vs_lamB emref_only 20000
+ApCe1_vs_surA flexref_end 20000
+PeNi2_m89_vs_surA flexref_end 20000
+TeBi1_m2_vs_ompC_ATCC_25922 flexref_end 20000
