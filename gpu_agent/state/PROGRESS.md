@@ -146,3 +146,30 @@ Worked the SASA blocker from session 2 (which used unprincipled fudge factors):
   Next session: test biased criteria / consult X-PLOR surface docs; if truly
   unmatchable, email action-needed (bsa/desolv/score parity may be blocked).
   See HANDOFF.md for the full candidate list.
+
+## rigidbody — CNS surface algorithm SOLVED (exact) — 2026-12-15 ~12:10 (session 4)
+No try used (interactive CNS probes, each sub-second). Baseline: 6 lanes running,
+emref_only arms all rc=0, flexref->end first pair per lane at 215-399/400
+flexref models after ~11 h; ETA for all lanes ~Dec 16-17, within the 72 h cap.
+
+Reverse-engineered CNS `surface` from the binary by probing single atoms, pairs,
+triples (probe/pair_probe, single_sweep, mix_probe):
+- single sphere area = 4piR^2 * (1 - a/2) generically (accu a), exact for 3
+  radii and 46 accu values, incl. the floating-point edge cases at integer 1/a.
+- z-pairs differ from x/y-pairs -> Lee & Richards z-slicing; z-translation
+  invariant per atom; mixed-radius pairs/triples showed the planes are GLOBAL:
+  dz = 2*min(R)*accu, z_k = min(z_j - R_j) + k*dz, slice weight
+  D = dz/2 + min(dz/2, R - |z_k - z_i|) (Lee & Richards 1971), area = R*arc*D.
+  Model matches all 14 mixed probes to 1e-5 and the whole peptide per atom
+  (rms 0.0025 = print rounding). The -1.6% bias = the uncounted bottom half-slice.
+- radius sigma/2 + 1.4 confirmed (CNS prints "half the sigma value").
+- REMARK BSA (601.188) != CNS BSA on the written coordinates (608.18): CNS
+  computes the REMARKs BEFORE `coor orient` (reorient=true) and z-slicing is not
+  rotation-invariant. Verified by re-running CNS rigidbody for one model with a
+  pre-orient write: model BSA 540.978 vs REMARK 540.986 (coords rounded to 3 dp).
+  Orientation alone moves BSA by up to ~7 A^2 (> the 5 A^2 Gate-1 tolerance).
+- ASP (store1) reimplemented from def_solv_param.cns: matches CNS per atom to
+  print resolution (1e-4). desolv 7.7646 vs REMARK 7.76803 on the same model.
+Code: src/.../rigidbody/gpu/solvation_ref.py (AI-written, unreviewed header).
+Next: generate Gate-1 reference data (CNS rigidbody re-runs on dev pairs with a
+pre-orient coordinate write, REMARKs = same coords), then parity.csv.
