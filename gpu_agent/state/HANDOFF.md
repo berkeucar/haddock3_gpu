@@ -49,22 +49,33 @@ runs/stage0_baseline/eval/, then email step-5 noise table (SD(reseed-orig),
    - FOUND: surface radius R_atom = sigma/2 (sigma=(A_ii/B_ii)^(1/6)), probe 1.4.
      No fudge. Per-atom RMS vs CNS 0.76 A^2 (sigma/2 beats rmin/2 at 3.95 and
      sigma at 19.5). Scripts: probe/sasa_radtest.py, sasa_bsa.py, sasa_conv.py.
-   - OPEN PROBLEM: my dot-SASA (Fibonacci sphere) CONVERGES to +1.61% above CNS
-     absolute SASA (npts 2k->60k all give +1.6%, so NOT undersampling). BSA came
-     out 617.18 vs CNS 601.188 = +16 A^2, OUTSIDE the 5 A^2 Gate-1 tolerance.
-     Since dots converge to the exact area for radius sigma/2+1.4, CNS's
-     converged area being 1.6% smaller means CNS's effective surface radii are
-     ~1.6% smaller than sigma/2 (or CNS applies the probe differently).
+   - RADIUS CONFIRMED sigma/2: element-based sets (Bondi, Chothia, Richards,
+     CNS-DNA/2) all give per-atom RMS 4-11 A^2, far worse than sigma/2's 0.75
+     (probe/sasa_bondi.py). CNS uses per-type radii = sigma/2, not an element
+     table. So the radius is NOT the problem.
+   - OPEN PROBLEM is a METHOD/DISCRETISATION difference, not radii: my Fibonacci
+     dot-SASA CONVERGES (npts 2k->60k) to +1.61% above CNS absolute SASA. My
+     converged value = the true analytic SASA for radius sigma/2+1.4; CNS's
+     `surface accu=0.075` is ~1.6% lower, i.e. CNS's dot scheme is coarse and
+     underestimates. BSA came out 617.18 vs CNS 601.188 = +16 A^2, OUTSIDE the
+     5 A^2 Gate-1 tol. To match the Gate-1 REFERENCE (CNS) I must reproduce CNS's
+     surface discretisation, NOT the converged value and NOT a scale fudge
+     (session 2's fudge was papering over exactly this).
 
 ## Exact next action (rigidbody)
-Resolve CNS's surface radii so BSA lands within 5 A^2 WITHOUT a fudge factor
-(this is a desolvation/surface term; AI-POLICY requires care, do not hack it):
-  a) Find what radii CNS `surface mode=access` actually uses. Candidates: an
-     explicit per-atom VdW radius in the param/topology (not derived from LJ
-     A/B); or rmin/2 of a surface-specific set. Check cns/read_param.cns and
-     the OPLSX param block for an explicit RADIus, and CNS docs for `surface`.
-     The answer must reduce converged area ~1.6% while keeping per-atom RMS low.
-  b) Once radii match (BSA within 5 A^2 on rigidbody_1.pdb, ideally <2), add
+Match CNS's surface DISCRETISATION so BSA lands within 5 A^2 WITHOUT a fudge
+(radius sigma/2 is settled; this is a desolvation/surface term, AI-POLICY
+requires care, do not hack it with a scale factor):
+  a) Understand CNS `surface mode=access accu=0.075`: what dot scheme / how many
+     dots per atom does accu=0.075 produce? CNS underestimates the true area by
+     ~1.6% with this setting. Options: (i) replicate CNS's exact dot set so my
+     estimate carries the same -1.6% discretisation and agrees; (ii) find CNS
+     surface docs/source for the dot-generation (icosahedral subdivision?) and
+     the accu->ndots mapping. A principled match, not a tuned multiplier.
+     Lead: dna param has explicit $vdw_radius_* (C 3.7 etc.) and the protein
+     param comments "sigma = vdw radius / 2^(1/6)" at line ~1626 -- context, but
+     element radii already ruled out for the PROTEIN surface.
+  b) Once SASA matches (BSA within 5 A^2 on rigidbody_1.pdb, ideally <2), add
      per-atom ASP by reproducing cns/def_solv_param.cns selection logic
      (name/resn patterns, factors arofac 6.26 alifac 1.27 polfac 2.30), then
      compute desolv and check vs -2.534 (tol max(0.5,1%)).
@@ -80,6 +91,8 @@ Resolve CNS's surface radii so BSA lands within 5 A^2 WITHOUT a fudge factor
 - Minimiser pose-by-pose CNS parity: NOT required (Gate 1 is same-coords energy;
   Gate 3 is distributional). Don't chase it.
 - SASA undersampling as the +1.6% cause: ruled out (converges at +1.6%).
+- Element-based surface radii (Bondi/Chothia/Richards/CNS-DNA): ruled out, per-
+  atom RMS 4-11 vs sigma/2's 0.75 (probe/sasa_bondi.py). Radius = sigma/2.
 - probe/*.py and runs/rigidbody/dev/*.py are gitignored but persist on disk.
   rigid_ref.py (probe-local) wires cnsio+energy_ref+zxcgr for the probe dir.
 - CNS reference data in probe/: rigidbody_1..20.pdb (models), probe_energy.out

@@ -126,8 +126,11 @@ Worked the SASA blocker from session 2 (which used unprincipled fudge factors):
   for probe/rigidbody_1.pdb.
 - FOUND principled radius R_atom = sigma/2, probe 1.4: per-atom RMS 0.76 A^2 vs
   CNS, no fudge (beats rmin/2=3.95, sigma=19.5). probe/sasa_radtest.py.
-- OPEN: dot-SASA converges to +1.61% above CNS absolute area (npts 2k..60k all
-  +1.6% => not undersampling). BSA = 617.18 vs 601.188 = +16, over the 5 A^2
-  Gate-1 tol. CNS's converged area being 1.6% smaller => CNS surface radii are
-  ~1.6% smaller than sigma/2. Next: find CNS's exact surface radii (not a fudge;
-  surface/desolv is AI-POLICY-sensitive). Full plan in HANDOFF.md.
+- Radius sigma/2 CONFIRMED: element radius sets (Bondi/Chothia/Richards/CNS-DNA)
+  give per-atom RMS 4-11 vs sigma/2's 0.75 (sasa_bondi.py). Not an element table.
+- OPEN: dot-SASA converges to +1.61% above CNS (npts 2k..60k => not
+  undersampling). BSA 617.18 vs 601.188 = +16, over the 5 A^2 Gate-1 tol. Since
+  my dots converge to the true analytic area for radius sigma/2+1.4, this is a
+  METHOD difference: CNS `surface accu=0.075` uses a coarse dot scheme ~1.6% low.
+  Next: reproduce CNS's surface discretisation (not a scale fudge; surface/desolv
+  is AI-POLICY-sensitive). Full plan in HANDOFF.md.
