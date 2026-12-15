@@ -26,11 +26,26 @@
    "context": 19228
   },
   "771761f2-c0e3-428d-b186-1b5b080bd799": {
-   "offset": 1984546,
-   "new_tokens": 621588,
-   "context": 256443
+   "offset": 3473673,
+   "new_tokens": 1248883,
+   "context": 429293
+  },
+  "876106e5-4bc0-4dc0-9547-0457bc4927a6": {
+   "offset": 102670,
+   "new_tokens": 7459,
+   "context": 19382
+  },
+  "1b2b2ee9-00fb-49bc-ab94-c7e4575d5b39": {
+   "offset": 102962,
+   "new_tokens": 7419,
+   "context": 19342
+  },
+  "76b4b1ac-ac08-4927-b89f-e1f4e8410301": {
+   "offset": 630785,
+   "new_tokens": 198027,
+   "context": 70679
   }
  },
  "alerts": [],
- "campaign_new_tokens": 931745
+ "campaign_new_tokens": 1771945
 }

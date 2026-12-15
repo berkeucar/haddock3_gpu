@@ -77,3 +77,33 @@ coordinates): vdw identical to 4 decimals (Lorentz-Berthelot + the H/HA/HC
 NBFIX of the OPLSX block), elec identical after using 332.0636 as the
 Coulomb constant (rdie, eps 10, CNS switch 6.5-8.5), AIR identical
 (sum-averaged r^-6, soft-square, scale 50). No try used yet.
+
+## session 3 start — review of session 2's uncommitted rigidbody code — 2026-12-15 11:20
+Checked baseline first: all 6 hpce705 lanes still running (rc=3), emref_only
+arms finished rc=0, flexref->end arms in progress. Nothing to collect yet.
+DECISIONS.md empty. Ledger reconciled.
+
+Session 2 hit the plan usage limit at 00:21 mid-task, leaving three rigidbody
+files uncommitted and unreviewed (flagged in HANDOFF). Reviewed and tested them
+before any commit, as the handoff required:
+- energy_ref.py (+grad funcs, inhibit_r2): re-ran the CNS energy probe
+  (runs/rigidbody/dev/probe/cmp_energy.py, 20 dev-pair models). vdw/elec/air
+  STILL match CNS exactly (vdw 4dp, elec r=1.0 to ~5e-6, air ~3dp) — session 2's
+  additions did not disturb the parity-confirmed terms.
+- New grad funcs (nonbonded_grad, air_grad) + ZXCGR minimiser (zxcgr_ref.py) +
+  protocol_ref.py: self-consistency tested (runs/rigidbody/dev/gradcheck.py,
+  gitignored). nonbonded_grad energies bit-identical to nonbonded; analytic
+  gradients match central finite differences (vdw ~7e-7, elec/air ~5e-10);
+  ZXCGR converges on a quadratic (14 calls) and Rosenbrock (76 calls -> (1,1)).
+  So the math is self-consistent and the minimiser works on standard problems.
+- NOT YET VERIFIED: that protocol_ref.py reproduces CNS `minimize rigid`
+  pose-by-pose. CNS's minimiser source is unavailable; our ZXCGR is an
+  approximation of the published Powell routine. That protocol-vs-CNS parity is
+  the real rigidbody Gate 1 and is the next piece of work.
+
+Note on this commit's extra files: the working tree also carried human-made,
+pre-session changes to gpu_agent/bin/run_agent.sh (frozen bin/*) and
+gpu_agent/README.md dated 10:06-10:07 today — the driver's new plan-usage-limit
+handling, re-approved (approvals.json updated, no STOP). I did not author or
+alter them; commit.sh uses `git add -A` so they ride along in this commit. Left
+exactly as found, per rule 3 (never edit a frozen file).

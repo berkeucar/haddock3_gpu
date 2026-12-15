@@ -6,7 +6,8 @@
 # One session per invocation of the CLI; when a session ends (context full,
 # stage finished, crash) the next one starts and reads state/HANDOFF.md. Stops
 # on: STOP file, all stages terminal, session cap, or repeated instant failures.
-# Safe to run under nohup; safe to re-run after a reboot.
+# When the Claude plan's usage limit is hit it waits for the reset (emailing
+# once) and carries on. Safe to run under nohup; safe to re-run after a reboot.
 #
 # Authentication: an unattended run needs a long-lived login. Create one with
 # `claude setup-token` and save the token, alone, in
@@ -42,6 +43,20 @@ fi
 die() { echo "$(date '+%F %T') FATAL $*" | tee -a "$GA/logs/driver.log" >&2
         "$GA/bin/notify.sh" action-needed "driver cannot start" <<<"$*" || true; exit 1; }
 
+# The CLI prints e.g. "You've hit your 5-hour limit · resets 3:40am (America/Vancouver)".
+LIMIT_RE="hit your .*limit|usage limit"
+# Epoch seconds of the reset named in such a line; nothing if it cannot be read.
+reset_epoch() {
+  local when tz t
+  when=$(sed -nE 's/.*resets ([^(]*[^ (]).*/\1/p' <<<"$1" | tr -d ,)
+  tz=$(sed -nE 's/.*resets [^(]*\(([^)]*)\).*/\1/p' <<<"$1")
+  [ -n "$when" ] || return 0
+  if [ -n "$tz" ]; then t=$(TZ=$tz date -d "$when" +%s 2>/dev/null) || return 0
+  else t=$(date -d "$when" +%s 2>/dev/null) || return 0; fi
+  (( t <= $(date +%s) )) && t=$((t + 86400))   # "3:40am" already past today
+  echo "$t"
+}
+
 # --- preflight -------------------------------------------------------------
 [ -f "$GA/state/approvals.json" ] || die "STATS_PLAN.md is not approved. Run bin/approve_plan.sh."
 GA=$GA python3 - <<'PY' || die "a frozen file changed since approval; re-run bin/approve_plan.sh"
@@ -73,6 +88,11 @@ ping=$(timeout 180 "$CLI" --print --model haiku \
 python3 -c \"import hashlib; print(hashlib.sha256(open('gpu_agent/state/toolcheck.tmp','rb').read()).hexdigest()[:16])\"
 Then reply with only the text it printed. Do not use any other tool." </dev/null 2>&1)
 rm -f "$GA/state/toolcheck.tmp"
+if ! grep -qF -- "$nonce" <<<"$ping"; then
+  lim=$(grep -aiE "$LIMIT_RE" <<<"$ping" | tail -1)
+  [ -n "$lim" ] && die "the Claude usage limit is reached: $lim
+Start the driver again after the reset."
+fi
 grep -qF -- "$nonce" <<<"$ping" || die "a headless session could not log in or could not run a shell command,
 so the agent would be blocked. Session output:
 $(head -c 600 <<<"$ping")
@@ -92,7 +112,10 @@ if [ "$dry" = 1 ]; then
 fi
 
 # --- session loop ----------------------------------------------------------
-n=0; quick=0
+n=0; quick=0; limit_mailed=0
+# Log numbers continue from earlier driver runs, so no log is ever appended to.
+id=$(ls "$GA"/logs/ 2>/dev/null | sed -nE 's/^session_0*([0-9]+)_.*/\1/p' | sort -n | tail -1)
+id=${id:-0}
 "$GA/bin/notify.sh" info "campaign started" <<<"Driver up on $(hostname). First stage: $(python3 "$GA/bin/ledger.py" current)." || true
 
 while :; do
@@ -103,9 +126,9 @@ while :; do
   (( n >= max )) && { "$GA/bin/notify.sh" action-needed "session cap reached" \
       <<<"$n sessions run; stage $stage still open. Raise MAX_SESSIONS to continue." || true; break; }
 
-  n=$((n + 1))
-  log="$GA/logs/session_$(printf %04d "$n")_${stage}.log"
-  echo "$(date '+%F %T') session $n stage $stage -> $log" | tee -a "$GA/logs/driver.log"
+  n=$((n + 1)); id=$((id + 1))
+  log="$GA/logs/session_$(printf %04d "$id")_${stage}.log"
+  echo "$(date '+%F %T') session $id stage $stage -> $log" | tee -a "$GA/logs/driver.log"
   python3 "$GA/bin/ledger.py" reconcile >>"$log" 2>&1 || true
 
   { echo "# Session $n, stage $stage, $(date '+%F %T')"
@@ -132,6 +155,7 @@ while :; do
     fi; } > "$GA/state/session_prompt.md"
 
   CLI=$(find_cli)
+  pre=$(stat -c %s "$log")
   start=$(date +%s)
   "$CLI" --print \
       --model "$CLAUDE_MODEL" \
@@ -143,7 +167,27 @@ while :; do
       < "$GA/state/session_prompt.md" >>"$log" 2>&1
   rc=$?
   dur=$(( $(date +%s) - start ))
-  echo "$(date '+%F %T') session $n ended rc=$rc after ${dur}s" | tee -a "$GA/logs/driver.log"
+  echo "$(date '+%F %T') session $id ended rc=$rc after ${dur}s" | tee -a "$GA/logs/driver.log"
+
+  # Usage limit of the Claude plan: wait for the reset; it is not a failure.
+  lim=$(tail -c +$((pre + 1)) "$log" | tail -5 | grep -aiE "$LIMIT_RE" | tail -1)
+  if [ -n "$lim" ]; then
+    now=$(date +%s); wake=$(reset_epoch "$lim")
+    [ -n "$wake" ] || wake=$((now + 1800))          # unreadable: retry in 30 min
+    wake=$((wake + 120))
+    (( wake - now > 7 * 86400 )) && wake=$((now + 7 * 86400))
+    msg="Claude usage limit reached: $lim
+Driver paused until $(date -d "@$wake" '+%F %T %Z'), then it carries on by itself.
+Jobs on slurmgpu and $BASELINE_HOST keep running meanwhile."
+    echo "$(date '+%F %T') paused until $(date -d "@$wake" '+%F %T') ($lim)" | tee -a "$GA/logs/driver.log"
+    if (( limit_mailed == 0 )); then
+      "$GA/bin/notify.sh" info "paused: Claude usage limit" <<<"$msg
+Later pauses in this driver run are only written to logs/driver.log." || true
+      limit_mailed=1
+    fi
+    while (( $(date +%s) < wake )) && [ ! -f "$GA/STOP" ]; do sleep 60; done
+    quick=0; continue
+  fi
 
   # A session that dies in under two minutes is broken, not busy.
   if (( dur < 120 )); then

@@ -1,7 +1,7 @@
 {
  "approved_by": "bucar",
- "approved_at": "2026-12-14 23:30:49",
- "note": "reviewed: headless permissions",
+ "approved_at": "2026-12-15 11:10:54",
+ "note": "reviewed: usage-limit pause",
  "manifest": {
   "AGENT_BRIEF.md": "e7d22e5c39c4635de88794c96d408ff43bff9a13e688c72dadb18532606632b3",
   "PRIORITY.md": "e036fa3925443c080e0c3680df84bdd2f54774f5595490a84266e67e7aa9b988",
@@ -14,7 +14,7 @@
   "bin/gpu_util.py": "33a5583574912832afd6e4121eb3c4e13ddf06e16879697cd7137119804dd3e7",
   "bin/ledger.py": "67b7b9f02b391ffc915d9cea7283588860bb6b4c7cb58045c4c90cfd6488ac71",
   "bin/notify.sh": "7b4149798525467513914c253796cfe3042b66b7b3beec0c049600630b44d99a",
-  "bin/run_agent.sh": "7d1f36b2b65f1434aa8d850694cedbc995831f97a1115217d7ce0edc8ac219a1",
+  "bin/run_agent.sh": "eedd43912c830b6a4df0a1a4916467bdc7a41badb7fbcfd2aa2621d0428d2865",
   "bin/submit_job.sh": "4b49d127dcd98f5e679d0408af0ab2d1ff07e6e0150d851140ffd6ff5faa4544",
   "bin/wait_job.sh": "f48902050b2bd754f58bf645fc9cc70d7ca4f6fd2358f0d32a0bf26d730f195d",
   "claude/settings.json": "fdf0dabfb0650bc898add53e9ea157182b486336b8302b93b051132b6841d9d6",

@@ -60,6 +60,11 @@ Emails come from the campaign at: stage pass/fail, budget exhaustion, 90%
 context, anything needing your decision, and completion. `info` mail is capped
 at 12/day.
 
+Sessions share your Claude plan's usage limits with your own Claude use. When a
+limit is hit, the driver emails once, waits for the reset named in the CLI's
+message (30 min if it names none), and carries on; jobs keep running meanwhile.
+It cannot warn before the limit, only when it is reached.
+
 ## What protects what
 
 | Risk | Control |
@@ -72,6 +77,7 @@ at 12/day.
 | Tuning on the test set | `submit_job.sh` refuses a `try` that names a held-out validation pair. |
 | Leaking your Claude token | The token file must be chmod 600; the guard blocks commands that name it, the token variable or credential files, and blocks dumping the environment; `commit.sh` refuses commits containing an Anthropic token. |
 | Token overrun | `hooks/token_watch.py` emails at 90% of the 1M context window and tells the agent to hand off. |
+| Plan usage limit | `run_agent.sh` pauses until the reset instead of counting the session as failed. |
 | Silent failure | Every verdict is written as JSON + Markdown and committed; `PROGRESS.md` records each try. |
 
 The guard is a backstop, not a sandbox: code the agent runs inside a job could

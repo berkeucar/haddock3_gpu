@@ -39,9 +39,9 @@ def nonbonded(xa, xb, ta, tb, qa, qb, A, B, ron=6.5, roff=8.5, eps=10.0,
         r2 = (d * d).sum(-1)
         m = r2 < roff2
         ii, jj = np.nonzero(m)
-        r2m = r2[ii, jj]
-        sw = switch(r2m, ron, roff)
         ia, ib = ta[s:s + chunk][ii], tb[jj]
+        r2m = np.maximum(r2[ii, jj], inhibit_r2(A, B)[ia, ib])
+        sw = switch(r2m, ron, roff)
         inv6 = 1.0 / r2m ** 3
         vdw += float(((A[ia, ib] * inv6 - B[ia, ib]) * inv6 * sw).sum())
         elec += float((const * qa[s:s + chunk][ii] * qb[jj] / (eps * r2m) * sw).sum())
@@ -79,3 +79,91 @@ def air_energy(x, restraints, scale=50.0, active=None, ceiling=None):
     if active is not None:
         e = e[active]
     return float(e.sum()), R
+
+
+def switch_deriv(r2, ron, roff):
+    """dS/d(r^2) of the CNS switching function."""
+    ron2, roff2 = ron * ron, roff * roff
+    den = (roff2 - ron2) ** 3
+    ds = (-2 * (roff2 - r2) * (roff2 + 2 * r2 - 3 * ron2) + 2 * (roff2 - r2) ** 2) / den
+    return np.where((r2 <= ron2) | (r2 >= roff2), 0.0, ds)
+
+
+def inhibit_r2(A, B, inhibit=0.25):
+    """Squared CNS INHIbit distance per type pair: inhibit * 2^(1/6) * sigma_ij,
+    sigma_ij = (A/B)^(1/6). Below it CNS evaluates vdw AND elec at this
+    distance (constant energy, zero force). Measured on the CNS binary."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        sig = np.where(B > 0, (A / np.where(B > 0, B, 1.0)) ** (1.0 / 6.0), 0.0)
+    return (inhibit * 2.0 ** (1.0 / 6.0) * sig) ** 2
+
+
+def nonbonded_grad(xa, xb, ta, tb, qa, qb, A, B, ron=6.5, roff=8.5, eps=10.0,
+                   const=CNS_ELEC_CONST, wvdw=1.0, welec=1.0, inhibit=0.25):
+    """(vdw, elec, grad_a, grad_b): energies and dE/dx for E = wvdw*vdw + welec*elec."""
+    d = xa[:, None, :] - xb[None, :, :]
+    r2 = (d * d).sum(-1)
+    m = r2 < roff * roff
+    ii, jj = np.nonzero(m)
+    r2raw = r2[ii, jj]
+    rmin2 = inhibit_r2(A, B, inhibit)[ta[ii], tb[jj]]
+    capped = r2raw < rmin2
+    r2m = np.where(capped, rmin2, r2raw)
+    sw = switch(r2m, ron, roff)
+    dsw = switch_deriv(r2m, ron, roff)
+    ia, ib = ta[ii], tb[jj]
+    inv2 = 1.0 / r2m
+    inv6 = inv2 ** 3
+    lj = (A[ia, ib] * inv6 - B[ia, ib]) * inv6
+    dlj = (-6.0 * A[ia, ib] * inv6 + 3.0 * B[ia, ib]) * inv6 * inv2   # d(lj)/d(r^2)
+    el = const * qa[ii] * qb[jj] / eps * inv2
+    del_ = -el * inv2                                                  # d(el)/d(r^2)
+    vdw = float((lj * sw).sum())
+    elec = float((el * sw).sum())
+    dEdr2 = wvdw * (dlj * sw + lj * dsw) + welec * (del_ * sw + el * dsw)
+    dEdr2 = np.where(capped, 0.0, dEdr2)
+    gpair = 2.0 * dEdr2[:, None] * d[ii, jj]
+    ga = np.zeros_like(xa)
+    gb = np.zeros_like(xb)
+    np.add.at(ga, ii, gpair)
+    np.add.at(gb, jj, -gpair)
+    return vdw, elec, ga, gb
+
+
+def air_grad(x, restraints, scale=1.0, active=None):
+    """(energy, grad) of the AIR term over the active restraints."""
+    g = np.zeros_like(x)
+    etot = 0.0
+    for k, r in enumerate(restraints):
+        if active is not None and not active[k]:
+            continue
+        d = x[r.sel1][:, None, :] - x[r.sel2][None, :, :]
+        r2 = (d * d).sum(-1)
+        inv6 = 1.0 / r2 ** 3
+        S = inv6.sum()
+        R = S ** (-1.0 / 6.0)
+        up, lo = r.d + r.dplus, r.d - r.dminus
+        if R > up:
+            delta = R - up
+            e, de = _soft_e_de(delta, 1.0, 2.0)
+        elif R < lo:
+            delta = lo - R
+            e, de = _soft_e_de(delta, 1.0, -0.1)
+            de = -de
+        else:
+            continue
+        etot += scale * e
+        dRdS = -1.0 / 6.0 * S ** (-7.0 / 6.0)
+        dSdr2 = -3.0 * inv6 / r2
+        gp = (scale * de * dRdS) * 2.0 * dSdr2[..., None] * d
+        np.add.at(g, r.sel1, gp.sum(1))
+        np.add.at(g, r.sel2, -gp.sum(0))
+    return etot, g
+
+
+def _soft_e_de(delta, rsw, asym):
+    b = (asym - 2.0 * rsw) * rsw * rsw
+    a = rsw * rsw - b / rsw - asym * rsw
+    if delta <= rsw:
+        return delta * delta, 2.0 * delta
+    return a + b / delta + asym * delta, -b / delta ** 2 + asym

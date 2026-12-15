@@ -46,3 +46,17 @@ Key protocol facts learned (rigidbody.cns @ 3105ef38):
   final energies at the best pose, SASA/desolv, `coor orient` on segid A.
 - CNS `minimize rigid` source is not available (varia/cns1.3 has only the
   HADDOCK patches); its minimiser (ZXCGR-style CG) must be approximated.
+
+## Uncommitted work from the end of session 2 (note added by the user's assistant)
+Session 2 hit the Claude plan's usage limit at 00:21 on 2026-12-15, mid-task,
+after this handoff was written (23:53). These rigidbody files are in the
+working tree but not committed and not described anywhere:
+- src/haddock/modules/sampling/rigidbody/gpu/zxcgr_ref.py (new, 00:01)
+- src/haddock/modules/sampling/rigidbody/gpu/energy_ref.py (+90 lines, 00:04)
+- src/haddock/modules/sampling/rigidbody/gpu/protocol_ref.py (new, 00:17)
+They are probably the minimiser approximation and the protocol reference.
+Nobody has checked them: they may be unfinished or broken. Before your first
+commit, read them, test what they claim (energy_ref must still match the CNS
+probe), and commit them on their own with a subject that says what they are
+and whether they work. bin/commit.sh runs `git add -A`, so otherwise they
+would be committed unnoticed under another subject.
