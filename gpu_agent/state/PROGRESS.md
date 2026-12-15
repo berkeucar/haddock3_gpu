@@ -173,3 +173,26 @@ triples (probe/pair_probe, single_sweep, mix_probe):
 Code: src/.../rigidbody/gpu/solvation_ref.py (AI-written, unreviewed header).
 Next: generate Gate-1 reference data (CNS rigidbody re-runs on dev pairs with a
 pre-orient coordinate write, REMARKs = same coords), then parity.csv.
+
+## rigidbody — GPU scorer + Gate-1 harness; CNS env/toppar sensitivity — 2026-12-15 ~12:25
+No try used yet.
+- src/.../rigidbody/gpu/energy_gpu.py: batched torch RigidScorer (vdw, elec,
+  air with CV working-set mask, CNS surface, bsa, desolv). On CPU vs the NumPy
+  references: fp64 identical (<=1e-12), fp32 within 3e-3 (bsa) / 2e-3 (air).
+- REMARK air = working-set AIR only (randremoval, npart 2; partition from the
+  CNS Lehmer RNG seeded iniseed+model, protocol_ref.CNSRandom): matches REMARK.
+- src/.../rigidbody/gpu/parity.py: `ref` re-runs CNS rigidbody per model with
+  one extra pre-orient coordinate write; `gpu` scores those coordinates and
+  writes parity.csv (pair,model,term,cns,gpu). Refuses validation pairs.
+- FINDING: the first harness version did NOT reproduce the original models
+  for the same seed (score 5.47 vs -19.28). Bisected: a reference `haddock3`
+  mini-run on hpce705 DOES reproduce them bit for bit; running the same .inp
+  by hand did not. Cause = the CNS environment: with HADDOCK's minimal env
+  (MODULE/MODDIR/TOPPAR only) and the REFERENCE install's TOPPAR the
+  original is reproduced; with this checkout's toppar (carbohydrate.param has
+  5 extra bond/angle lines, irrelevant to proteins) the trajectory diverges in
+  the first minimisation. The rigid-body minimisation is chaotic in the last
+  bits. Harness now uses the reference install + minimal env: 3/3 LoGi1 models
+  give REMARKs and coordinates identical to the originals.
+  Consequence: per-model rigidbody agreement between implementations is
+  impossible in principle; Gate 3's distributional design is the right one.

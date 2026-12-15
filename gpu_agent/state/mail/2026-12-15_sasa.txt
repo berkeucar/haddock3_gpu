@@ -1,0 +1,26 @@
+Progress update (no action needed).
+
+stage0_baseline: all 6 hpce705 lanes are still running. Every emref_only arm has finished (rc=0). The flexref->end arms are on their first pair per lane, at 215-399 of 400 flexref models after about 11 h. ETA is Dec 16-17, inside the 72 h cap. Nothing to collect yet.
+
+rigidbody: the blocker from the last two sessions is solved. Matching CNS's
+`surface` (used for BSA and desolvation) needed reverse-engineering, because
+surfac.f is not in the repo. I probed the CNS binary with single atoms, pairs and triples. I believe CNS works like this:
+  - Lee & Richards z-slicing, with radius = sigma/2 + 1.4 (CNS itself prints
+    "half the sigma value").
+  - One set of planes is shared by all atoms of the selection:
+    dz = 2*min(R)*accu, and z_k = min(z - R) + k*dz.
+  - Each slice is weighted by D = dz/2 + min(dz/2, R - |z_k - z_i|).
+  - The area is R * (exposed arc) * D.
+This model matches all probes to 1e-5 and the whole peptide per atom, to print
+rounding. The -1.6% bias seen earlier comes from the bottom half-slice of every
+sphere never being counted.
+
+One finding you may care about scientifically. The planes are fixed in the lab frame, so CNS BSA/desolv depend on orientation. CNS writes the REMARKs before it re-orients the model (`coor orient`). So the BSA REMARK on a written rigidbody model cannot be reproduced from that model's coordinates: for one model, 601.2 in the REMARK against 608.2 when recomputed. Orientation alone moves BSA by up to ~7 A^2, which is more than the 5 A^2 Gate-1 tolerance.
+
+For Gate 1 I will therefore re-run CNS rigidbody on dev-pair models with one
+extra line that writes the pre-orient coordinates. The REMARKs and the coordinates then come from the same frame: "same input coordinates" as STATS_PLAN asks. The CNS protocol is otherwise unchanged. I checked one model: BSA 540.978 against the REMARK's 540.986, and desolv 7.765 against 7.768.
+
+No rigidbody try has been used yet (0/12). Next: build parity.csv on the 2 dev
+pairs (>=200 models) and run evaluate.py parity.
+
+For human review (later, in the stage report): solvation_ref.py's cns_surface (the slicing rule above) and asp_cns (a transcription of def_solv_param.cns, which matches CNS store1 per atom at 1e-4).
