@@ -9,8 +9,13 @@ for ps in "$@"; do
   pair=${ps%%:*}
   grep -qx "$pair" $GA/panels/dev_pairs.txt || { echo "not a dev pair: $pair"; exit 2; }
 done
-export PYTHONPATH=$GA/../src
 out=${H3GPU_RUN_DIR:?}
+# run from a frozen copy of the source tree, so that edits made while the job
+# runs cannot leak into it (try 5 failed that way)
+mkdir -p $out/src_snapshot
+tar -C $GA/../src --exclude=__pycache__ -cf - haddock | tar -C $out/src_snapshot -xf -
+export PYTHONPATH=$out/src_snapshot
+(cd $GA/.. && git rev-parse HEAD && git status --short src | head -20) > $out/src_snapshot/GIT_STATE.txt
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
 python $GA/runs/rigidbody/eval/scripts/t_gpu.py ${1%%:*} $nbench $out/proj.json
 T0=$(date +%s)

@@ -309,8 +309,8 @@ def run_rigidbody_gpu(module, models_to_dock, sampling_factor, ambig_fnames):
                 bsa[a:a + step], des[a:a + step] = S.surf.bsa_desolv(Xd[a:a + step])
             Ms = np.array([c["R"][0].T @ c["R"][1] for _, c in chosen])
             ts_ = np.array([c["R"][0].T @ (c["p"][1] - c["p"][0]) for _, c in chosen])
-            rep = S.air_report(torch.as_tensor(Ms, device=S.dev, dtype=S.dt),
-                               torch.as_tensor(ts_, device=S.dev, dtype=S.dt),
+            rep = S.air_report(torch.as_tensor(Ms, device=S.dev, dtype=torch.float64),
+                               torch.as_tensor(ts_, device=S.dev, dtype=torch.float64),
                                np.array([r["active"] for r, _ in chosen]))
             t_surf += time.time() - ts
             for (r, c), b, de, Xc, ar in zip(chosen, bsa, des, X, rep):
@@ -319,7 +319,9 @@ def run_rigidbody_gpu(module, models_to_dock, sampling_factor, ambig_fnames):
                 hdr = header_lines(name, inputs, S.w, e, ar, S.npart, const, float(b), float(de))
                 futs.append(pool.submit(_write_one, (name, hdr, orient_segA(Xc, Na), weights)))
 
+        trace_lines = []
         for res in docker.run(models, seeds):
+            trace_lines.append(f"{res['model']}\t" + ",".join(f"{a}:{b}:{c}" for a, b, c in res["trace"]))
             buf.append(res)
             done += 1
             if len(buf) >= flush_at:
@@ -339,6 +341,8 @@ def run_rigidbody_gpu(module, models_to_dock, sampling_factor, ambig_fnames):
             m.unw_energies = energies
         pool.shutdown()
         tpool.shutdown()
+        # minimiser diagnostics: model, then phase:ier:ncalls per minimisation
+        Path("gpu_trace.tsv").write_text("\n".join(trace_lines) + "\n")
         st = docker.stats
         log(f"[gpu] {len(models)} models in {time.time() - t_run:.0f}s (rounds {st['rounds']}, "
             f"evals {st['evals']}, eval {st['t_eval']:.0f}s, host {st['t_host']:.0f}s, "

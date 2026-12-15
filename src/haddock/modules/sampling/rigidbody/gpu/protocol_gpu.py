@@ -210,12 +210,26 @@ class DockSystem:
         self.lo = torch.as_tensor([r.d - r.dminus for r in restraints], **f)
         self.yA = torch.as_tensor(self.y[0], **f)
         self.yB = torch.as_tensor(self.y[1], **f)
+        f64 = dict(device=self.dev, dtype=torch.float64)
+        self.yA64 = torch.as_tensor(self.y[0], **f64)
+        self.yB64 = torch.as_tensor(self.y[1], **f64)
+        self.yA_t64 = torch.as_tensor(yA_t, **f64).view(self.TA, TILE, 3)
+        self.yB_t64 = torch.as_tensor(yB_t, **f64)
+        self.up64 = torch.as_tensor([r.d + r.dplus for r in restraints], **f64)
+        self.lo64 = torch.as_tensor([r.d - r.dminus for r in restraints], **f64)
         counts = np.bincount(np.concatenate(pk), minlength=self.K)
         self.seg = torch.as_tensor(np.concatenate([[0], np.cumsum(counts)]), device=self.dev,
                                    dtype=torch.int32)
         self.pi32 = self.pi.to(torch.int32)
         self.pj32 = self.pj.to(torch.int32)
         import os
+        # nonbonded pair arithmetic in float64 (default; see the note above
+        # evaluate) or float32 on float64 differences (H3GPU_NB_FP32=1)
+        self.nb_fp64 = os.environ.get("H3GPU_NB_FP32", "0") != "1"
+        self.nbdt = torch.float64 if self.nb_fp64 else dtype
+        self.tab64 = torch.as_tensor(tab, device=self.dev, dtype=torch.float64)
+        self.qA_t64 = torch.as_tensor(qA_t, device=self.dev, dtype=torch.float64).view(self.TA, TILE)
+        self.qB_t64 = torch.as_tensor(qB_t, device=self.dev, dtype=torch.float64).view(self.TB, TILE)
         self.triton = (self.dev.type == "cuda" and dtype == torch.float32
                        and os.environ.get("H3GPU_NO_TRITON", "0") != "1")
         if os.environ.get("TRITON_INTERPRET", "0") == "1" and dtype == torch.float32:
@@ -223,7 +237,14 @@ class DockSystem:
         if self.triton:
             from . import kernels_triton as kt
             self.kt = kt
-            self.yA_flat = self.yA_t.reshape(-1, 3).contiguous()
+            self.yA64_flat = self.yA_t64.reshape(-1, 3).contiguous()
+            self.qA64_flat = self.qA_t64.reshape(-1).contiguous()
+            self.qB64_flat = self.qB_t64.reshape(-1).contiguous()
+            self.tab64_flat = torch.as_tensor(tab.reshape(-1), device=self.dev,
+                                              dtype=torch.float64).contiguous()
+            yA64 = self.yA_t64.reshape(-1, 3)
+            self.yA_hi = yA64.float().contiguous()
+            self.yA_lo = (yA64 - self.yA_hi.double()).float().contiguous()
             self.tA_flat = self.tA_t.reshape(-1).contiguous()
             self.qA_flat = self.qA_t.reshape(-1).contiguous()
             self.tB_flat = self.tB_t.reshape(-1).contiguous()
@@ -257,60 +278,84 @@ class DockSystem:
         return np.concatenate([self.y[0] @ RA.T + pA, self.y[1] @ RB.T + pB])
 
     # ---------------------------------------------------------------- energies
+    # Precision (chosen so that the minimiser behaves as in CNS's float64):
+    # the ligand pose and coordinates are float64; the nonbonded pair terms are
+    # float32 on float64 coordinate DIFFERENCES (z - y; a float32 subtraction
+    # of absolute coordinates of ~50 A would add ~3e-6 A of noise per pair),
+    # summed in float64; the AIR term is float64 throughout (its effective
+    # distance r^-6 sum is the noisiest quantity in float32). In plain float32
+    # the full-energy minimisations ended by failed line searches (ier 129)
+    # instead of converging as in float64.
     def evaluate(self, M, t, wv, we, sair, active, grad=True, chunk=16384):
         """Batched energies in the receptor frame.
 
-        M (S,3,3), t (S,3): ligand pose in the A frame (torch, device dtype);
+        M (S,3,3), t (S,3): ligand pose in the A frame (torch, float64);
         wv, we, sair (S,): weights of vdw, elec and the AIR scale (0 = term off);
         active (S,K) bool. Returns float64 (S, 9): vdw, elec, air (scaled,
-        working set only), H = sum_j dE/dz_j (3), Tq = sum_j z_j x dE/dz_j (3)
-        where E = wv*vdw + we*elec + air."""
+        working set only), H = sum_j dE/dz_j (3) and
+        Tq = sum_j (z_j - t) x dE/dz_j (3), the torque about the ligand
+        centroid, where E = wv*vdw + we*elec + air."""
+        M = M.double()
+        t = t.double()
         S = M.shape[0]
         out = torch.zeros(S, 9, device=self.dev, dtype=torch.float64)
         if S == 0:
             return out
         nb = torch.nonzero((wv != 0) | (we != 0)).flatten()
         if nb.numel():
-            self._nonbonded(M[nb], t[nb], wv[nb], we[nb], nb, out, grad, chunk)
+            self._nonbonded(M[nb], t[nb], wv[nb].float(), we[nb].float(), nb, out, grad, chunk)
         ar = torch.nonzero(sair != 0).flatten()
         if ar.numel():
-            step = max(1, int(2 ** 25 // max(1, self.npair_air)))   # bound (S, P) temporaries
+            step = max(1, int(2 ** 24 // max(1, self.npair_air)))   # bound (S, P) temporaries
             if self.triton:
                 step = ar.numel()
             for a0 in range(0, ar.numel(), step):
                 a = ar[a0:a0 + step]
-                self._air(M[a], t[a], sair[a], active[a], a, out)
+                self._air(M[a], t[a], sair[a].double(), active[a], a, out)
         return out
 
     def _nonbonded(self, M, t, wv, we, rows, out, grad, chunk):
         S = M.shape[0]
-        z = torch.einsum("nj,sij->sni", self.yB_t, M) + t[:, None, :]       # (S, NbP, 3)
-        z = z.view(S, self.TB, TILE, 3)
-        cL = torch.einsum("nj,sij->sni", self.cB, M) + t[:, None, :]        # (S, TB, 3)
+        z64 = torch.einsum("nj,sij->sni", self.yB_t64, M) + t[:, None, :]   # (S, NbP, 3)
+        w32 = (z64 - t[:, None, :]).to(self.nbdt)                           # torque arms
+        cL = (torch.einsum("nj,sij->sni", self.cB.double(), M) + t[:, None, :]).to(self.dt)
         dc = torch.cdist(cL.reshape(-1, 3), self.cA).view(S, self.TB, self.TA)
         lim = self.rB[None, :, None] + self.rA[None, None, :] + self.roff
         pairs = torch.nonzero(dc < lim)                                     # (P, 3)
         T = self.T
         if self.triton:
-            W = torch.stack([wv, we], 1)
-            r = self.kt.nonbonded_tiles(pairs, z.reshape(S, -1, 3), self.yA_flat, self.tB_flat,
-                                        self.qB_flat, self.tA_flat, self.qA_flat, self.tab_flat,
-                                        W, T, self.ron2, self.roff2, self.den, grad=grad)
+            if self.nb_fp64:
+                W = torch.stack([wv, we], 1).double()
+                r = self.kt.nonbonded_tiles(pairs, z64.contiguous(), z64, (z64 - t[:, None, :]),
+                                            self.yA64_flat, self.yA64_flat, self.tB_flat,
+                                            self.qB64_flat, self.tA_flat, self.qA64_flat,
+                                            self.tab64_flat, W, T, self.ron2, self.roff2,
+                                            self.den, grad=grad, fp64=True)
+            else:
+                z_hi = z64.float()
+                z_lo = (z64 - z_hi.double()).float()
+                W = torch.stack([wv, we], 1)
+                r = self.kt.nonbonded_tiles(pairs, z_hi, z_lo, w32, self.yA_hi, self.yA_lo,
+                                            self.tB_flat, self.qB_flat, self.tA_flat, self.qA_flat,
+                                            self.tab_flat, W, T, self.ron2, self.roff2, self.den,
+                                            grad=grad)
             dst = rows[pairs[:, 0]]
-            out[:, 0].index_add_(0, dst, r[:, 0].double())
-            out[:, 1].index_add_(0, dst, r[:, 1].double())
+            out[:, 0].index_add_(0, dst, r[:, 0])
+            out[:, 1].index_add_(0, dst, r[:, 1])
             if grad:
-                out[:, 3:9].index_add_(0, dst, r[:, 2:8].double())
+                out[:, 3:9].index_add_(0, dst, r[:, 2:8])
             return
+        z64 = z64.view(S, self.TB, TILE, 3)
+        w32 = w32.view(S, self.TB, TILE, 3)
         for c0 in range(0, pairs.shape[0], chunk):
             pr_ = pairs[c0:c0 + chunk]
             s, lb, ra = pr_[:, 0], pr_[:, 1], pr_[:, 2]
-            zt = z[s, lb]                                  # (P, 32, 3) ligand
-            ya = self.yA_t[ra]                             # (P, 32, 3) receptor
-            d = zt[:, :, None, :] - ya[:, None, :, :]      # (P, 32L, 32R, 3)  z - y
+            zt = z64[s, lb]                                # (P, 32, 3) ligand, float64
+            ya = self.yA_t64[ra]                           # (P, 32, 3) receptor, float64
+            d = (zt[:, :, None, :] - ya[:, None, :, :]).to(self.nbdt)   # z - y
             r2 = (d * d).sum(-1)
             tix = self.tB_t[lb][:, :, None] * T + self.tA_t[ra][:, None, :]
-            prm = self.tab[tix]                            # (P, 32, 32, 3)
+            prm = (self.tab64 if self.nb_fp64 else self.tab)[tix]    # (P, 32, 32, 3)
             Aij, Bij, rm2 = prm[..., 0], prm[..., 1], prm[..., 2]
             inr = r2 < self.roff2
             capped = r2 < rm2
@@ -322,9 +367,10 @@ class DockSystem:
             inv2 = 1.0 / r2m
             inv6 = inv2 * inv2 * inv2
             lj = (Aij * inv6 - Bij) * inv6
-            el = (self.qB_t[lb][:, :, None] * self.qA_t[ra][:, None, :]) * inv2
-            vdw = (lj * sw).sum((1, 2)).double()
-            elec = (el * sw).sum((1, 2)).double()
+            qB_, qA_ = (self.qB_t64, self.qA_t64) if self.nb_fp64 else (self.qB_t, self.qA_t)
+            el = (qB_[lb][:, :, None] * qA_[ra][:, None, :]) * inv2
+            vdw = (lj * sw).sum(2).double().sum(1)
+            elec = (el * sw).sum(2).double().sum(1)
             dst = rows[s]
             out[:, 0].index_add_(0, dst, vdw)
             out[:, 1].index_add_(0, dst, elec)
@@ -334,12 +380,13 @@ class DockSystem:
                                     + 2 * x * x) / self.den, torch.zeros_like(r2m))
             dlj = (-6.0 * Aij * inv6 + 3.0 * Bij) * inv6 * inv2
             dele = -el * inv2
-            wvs, wes = wv[s][:, None, None], we[s][:, None, None]
+            wvs = wv[s][:, None, None].to(self.nbdt)
+            wes = we[s][:, None, None].to(self.nbdt)
             dE = wvs * (dlj * sw + lj * dsw) + wes * (dele * sw + el * dsw)
             dE = torch.where(capped | ~inr, torch.zeros_like(dE), dE)
             h = 2.0 * (dE[..., None] * d).sum(2)           # (P, 32, 3) dE/dz_j
-            H = h.sum(1).double()
-            Tq = torch.cross(zt, h, dim=-1).sum(1).double()
+            H = h.double().sum(1)
+            Tq = torch.cross(w32[s, lb].to(self.nbdt), h, dim=-1).double().sum(1)
             out[:, 3:6].index_add_(0, dst, H)
             out[:, 6:9].index_add_(0, dst, Tq)
 
@@ -353,58 +400,53 @@ class DockSystem:
         return e, de
 
     def air_terms(self, M, t):
-        """Per-restraint effective distance R (S, K) and the per-pair data."""
-        z = torch.einsum("nj,sij->sni", self.yB, M) + t[:, None, :]          # (S, Nb, 3)
+        """Per-restraint effective distance R (S, K) and the per-pair data, float64."""
+        M, t = M.double(), t.double()
+        z = torch.einsum("nj,sij->sni", self.yB64, M) + t[:, None, :]        # (S, Nb, 3)
         zj = z[:, self.pj]                                                   # (S, P, 3)
-        d = zj - self.yA[self.pi][None]
+        d = zj - self.yA64[self.pi][None]
         r2 = (d * d).sum(-1)
         inv6 = 1.0 / (r2 * r2 * r2)
-        Ssum = torch.zeros(M.shape[0], self.K, device=self.dev, dtype=self.dt)
+        Ssum = torch.zeros(M.shape[0], self.K, device=self.dev, dtype=torch.float64)
         Ssum.index_add_(1, self.pk, inv6)
-        return Ssum.pow(-1.0 / 6.0), Ssum, zj, d, r2, inv6
+        return Ssum.pow(-1.0 / 6.0), Ssum, zj - t[:, None, :], d, r2, inv6
 
-    def _air(self, M, t, sair, active, rows, out):
-        if self.triton:
-            z = (torch.einsum("nj,sij->sni", self.yB, M) + t[:, None, :]).contiguous()
-            Ssum = self.kt.air_sums(z, self.yA, self.pi32, self.pj32, self.seg, self.K)
-            R = Ssum.pow(-1.0 / 6.0)
-            up, lo = self.up[None], self.lo[None]
-            e_up, de_up = self._soft_e_de(R - up, 1.0, 2.0)
-            e_lo, de_lo = self._soft_e_de(lo - R, 1.0, -0.1)
-            hi, low = R > up, R < lo
-            zero = torch.zeros_like(R)
-            e = torch.where(hi, e_up, zero) + torch.where(low, e_lo, zero)
-            dEdR = torch.where(hi, de_up, zero) - torch.where(low, de_lo, zero)
-            sc = sair[:, None] * active.to(self.dt)
-            out[:, 2].index_add_(0, rows, (sc * e).sum(1).double())
-            c = sc * dEdR * (-1.0 / 6.0) * Ssum.pow(-7.0 / 6.0)
-            g = self.kt.air_grads(z, self.yA, self.pi32, self.pj32, self.seg, c)
-            out[:, 3:9].index_add_(0, rows, g.double())
-            return
-        R, Ssum, zj, d, r2, inv6 = self.air_terms(M, t)
-        up, lo = self.up[None], self.lo[None]
+    def _air_coef(self, Ssum, sair, active, rows, out):
+        R = Ssum.pow(-1.0 / 6.0)
+        up, lo = self.up64[None], self.lo64[None]
         e_up, de_up = self._soft_e_de(R - up, 1.0, 2.0)
         e_lo, de_lo = self._soft_e_de(lo - R, 1.0, -0.1)
         hi, low = R > up, R < lo
-        e = torch.where(hi, e_up, torch.zeros_like(R)) + torch.where(low, e_lo, torch.zeros_like(R))
-        dEdR = torch.where(hi, de_up, torch.zeros_like(R)) - torch.where(low, de_lo, torch.zeros_like(R))
-        act = active.to(self.dt)
-        sc = sair[:, None] * act
-        out[:, 2].index_add_(0, rows, (sc * e).sum(1).double())
-        c = sc * dEdR * (-1.0 / 6.0) * Ssum.pow(-7.0 / 6.0)                 # (S, K)
+        zero = torch.zeros_like(R)
+        e = torch.where(hi, e_up, zero) + torch.where(low, e_lo, zero)
+        dEdR = torch.where(hi, de_up, zero) - torch.where(low, de_lo, zero)
+        sc = sair[:, None] * active.to(torch.float64)
+        out[:, 2].index_add_(0, rows, (sc * e).sum(1))
+        return sc * dEdR * (-1.0 / 6.0) * Ssum.pow(-7.0 / 6.0)              # (S, K)
+
+    def _air(self, M, t, sair, active, rows, out):
+        if self.triton:
+            z = (torch.einsum("nj,sij->sni", self.yB64, M) + t[:, None, :]).contiguous()
+            Ssum = self.kt.air_sums(z, self.yA64, self.pi32, self.pj32, self.seg, self.K)
+            c = self._air_coef(Ssum, sair, active, rows, out)
+            g = self.kt.air_grads(z, t.contiguous(), self.yA64, self.pi32, self.pj32, self.seg, c)
+            out[:, 3:9].index_add_(0, rows, g)
+            return
+        R, Ssum, w, d, r2, inv6 = self.air_terms(M, t)
+        c = self._air_coef(Ssum, sair, active, rows, out)
         qp = c[:, self.pk] * (-3.0) * inv6 / r2 * 2.0                       # (S, P)
         h = qp[..., None] * d
-        out[:, 3:6].index_add_(0, rows, h.sum(1).double())
-        out[:, 6:9].index_add_(0, rows, torch.cross(zj, h, dim=-1).sum(1).double())
+        out[:, 3:6].index_add_(0, rows, h.sum(1))
+        out[:, 6:9].index_add_(0, rows, torch.cross(w, h, dim=-1).sum(1))
 
     def air_report(self, M, t, active):
         """CNS ``print threshold=0.3 noe`` for working and test sets:
         (rms, nviol, test_rms, test_nviol) per model (numpy)."""
-        step = max(1, int(2 ** 25 // max(1, self.npair_air)))
+        step = max(1, int(2 ** 24 // max(1, self.npair_air)))
         R = torch.cat([self.air_terms(M[a:a + step], t[a:a + step])[0]
-                       for a in range(0, M.shape[0], step)]).double().cpu().numpy()
-        up = self.up.double().cpu().numpy()
-        lo = self.lo.double().cpu().numpy()
+                       for a in range(0, M.shape[0], step)]).cpu().numpy()
+        up = self.up64.cpu().numpy()
+        lo = self.lo64.cpu().numpy()
         viol = np.where(R > up, R - up, np.where(R < lo, lo - R, 0.0))
         out = []
         for v, a in zip(viol, np.asarray(active)):
@@ -418,23 +460,23 @@ class DockSystem:
         any B atom and of B atoms within ``cut`` of any A atom. Returns
         (xa (S,3), xb (S,3), ok (S,) bool) as numpy float64."""
         S = M.shape[0]
-        z = torch.einsum("nj,sij->sni", self.yB, M) + t[:, None, :]
+        z = torch.einsum("nj,sij->sni", self.yB64, M.double()) + t.double()[:, None, :]
         xa = np.zeros((S, 3))
         xb = np.zeros((S, 3))
         ok = np.zeros(S, bool)
         step = 16
         for s0 in range(0, S, step):
             zz = z[s0:s0 + step]
-            dm = torch.cdist(self.yA[None].expand(zz.shape[0], -1, -1), zz) < cut   # (s, Na, Nb)
+            dm = torch.cdist(self.yA64[None].expand(zz.shape[0], -1, -1), zz) < cut  # (s, Na, Nb)
             na = dm.any(2)
             nbm = dm.any(1)
-            ca = (na.to(self.dt)[..., None] * self.yA[None]).sum(1)
-            cb = (nbm.to(self.dt)[..., None] * zz).sum(1)
+            ca = (na.double()[..., None] * self.yA64[None]).sum(1)
+            cb = (nbm.double()[..., None] * zz).sum(1)
             cnt_a = na.sum(1)
             cnt_b = nbm.sum(1)
             good = (cnt_a > 0) & (cnt_b > 0)
-            xa[s0:s0 + step] = (ca / cnt_a.clamp(min=1)[:, None].to(self.dt)).double().cpu().numpy()
-            xb[s0:s0 + step] = (cb / cnt_b.clamp(min=1)[:, None].to(self.dt)).double().cpu().numpy()
+            xa[s0:s0 + step] = (ca / cnt_a.clamp(min=1)[:, None].double()).cpu().numpy()
+            xb[s0:s0 + step] = (cb / cnt_b.clamp(min=1)[:, None].double()).cpu().numpy()
             ok[s0:s0 + step] = good.cpu().numpy()
         return xa, xb, ok
 
@@ -792,7 +834,8 @@ class Docker:
     def _rot180(self, idx):
         RA, pA, RB, pB = self.R[idx, 0], self.p[idx, 0], self.R[idx, 1], self.p[idx, 1]
         Mr, tr = self._rel(RA, pA, RB, pB)
-        xa, xb, ok = self.s.interface_centres(self._dev(Mr), self._dev(tr))
+        d64 = dict(device=self.s.dev, dtype=torch.float64)
+        xa, xb, ok = self.s.interface_centres(torch.as_tensor(Mr, **d64), torch.as_tensor(tr, **d64))
         # no contacts: CNS skips the rotation and its two minimisations; the
         # second bestener then sees the same pose.
         self.phase[idx[~ok]] += 2
@@ -834,8 +877,10 @@ class Docker:
             wv = self.pt.full[ph].astype(float)
             sc = self.pt.scale[ph]
             t1 = time.time()
-            out = self.s.evaluate(self._dev(Mr), self._dev(tr), self._dev(wv), self._dev(wv),
-                                  self._dev(sc), torch.as_tensor(self.active[idx], device=self.s.dev))
+            d64 = dict(device=self.s.dev, dtype=torch.float64)
+            out = self.s.evaluate(torch.as_tensor(Mr, **d64), torch.as_tensor(tr, **d64),
+                                  self._dev(wv), self._dev(wv), torch.as_tensor(sc, **d64),
+                                  torch.as_tensor(self.active[idx], device=self.s.dev))
             buf = self.out_cpu[:idx.size]
             buf.copy_(out, non_blocking=self.stream is not None)
             ev = None
@@ -866,8 +911,10 @@ class Docker:
                 H, Tq = r[:, 3:6], r[:, 6:9]
                 RAm = self.R[mins, 0]
                 FB = np.einsum("sij,sj->si", RAm, H)
-                tauB = np.einsum("sij,sj->si", RAm, Tq - np.cross(tr[:nm], H))
-                tauA = -np.einsum("sij,sj->si", RAm, Tq)
+                # Tq: torque about the ligand centroid (A frame); about A's
+                # centroid the ligand torque is Tq + t x H, and A gets minus that
+                tauB = np.einsum("sij,sj->si", RAm, Tq)
+                tauA = -np.einsum("sij,sj->si", RAm, Tq + np.cross(tr[:nm], H))
                 X = zx.x[mins]
                 G = np.zeros((nm, 12))
                 for k, (tau, F) in enumerate(((tauA, -FB), (tauB, FB))):

@@ -286,3 +286,20 @@ conclusion : rewrite driver: vectorised phase transitions, prepare/complete
              writer processes, CNS constants run in a thread. CPU re-checks:
              phases 0-14 identical traces; GPU runs are not bit-reproducible
              (batch composition / atomics change rounding; chaotic minimiser).
+
+## rigidbody try 5/12 — 2026-12-15 16:26 — partial (my error), utilisation 45 %
+hypothesis : overlapped two-pool driver raises GPU utilisation >= 70 %.
+job        : 9977678 gpu3090short runs/rigidbody/try_005_20261215-162624
+result     : PeNi4 (4096 slots): module 89 s (CPU 6,304 s: 71x), util median
+             45.5 % (was 14 %): ~100 % during surface batches, 30-50 % during
+             docking (fp32 eval too light), ~9 s idle at start/end. The next
+             run in the same job crashed: it imported kernels_triton.py while I
+             was editing it. Tries now run from a frozen copy of src/.
+conclusion : (found in parallel on CPU) plain float32 changes how ZXCGR ends:
+             12 models, phases >= 10: fp64 ier {0:54, 129:3, 131:3}; fp32
+             {0:18, 129:39, 131:3} (line searches fail on ~1e-4 energy noise,
+             mostly from the AIR r^-6 sums and fp32 coordinate subtraction).
+             Fix: AIR fully float64; nonbonded pair arithmetic float64 (default;
+             fp32-on-fp64-differences kept as an option): {0:51, 129:3, 131:6}.
+             Triton fp64 kernels = torch fp64 path to 1e-16 (interpreter).
+             This also makes docking GPU-bound, which should lift utilisation.

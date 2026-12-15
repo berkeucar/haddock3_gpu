@@ -36,7 +36,8 @@ Ms, ts, acts = np.array(Ms), np.array(ts), np.array(acts)
 one = np.ones(64)
 def ev(S, dt):
     T = lambda a: torch.as_tensor(a, device=S.dev, dtype=dt)
-    return S.evaluate(T(Ms), T(ts), T(one), T(one), T(32 * one), torch.as_tensor(acts, device=S.dev)).cpu().numpy()
+    T64 = lambda a: torch.as_tensor(a, device=S.dev, dtype=torch.float64)
+    return S.evaluate(T64(Ms), T64(ts), T(one), T(one), T(32 * one), torch.as_tensor(acts, device=S.dev)).cpu().numpy()
 rg, rc = ev(G, torch.float32), ev(C, torch.float64)
 for j, name in enumerate(["vdw", "elec", "air", "Hx", "Hy", "Hz", "Tx", "Ty", "Tz"]):
     err = np.abs(rg[:, j] - rc[:, j]); rel = err / np.maximum(1.0, np.abs(rc[:, j]))
@@ -46,16 +47,22 @@ import os
 os.environ["H3GPU_NO_TRITON"] = "1"
 Gp = pg.DockSystem(xin, ia, ib, ti, q, A, B, rest, rad, asp, params, device="cuda", dtype=torch.float32)
 os.environ["H3GPU_NO_TRITON"] = "0"
-print("  triton:", G.triton, "torch path:", not Gp.triton)
+os.environ["H3GPU_NB_FP32"] = "1"
+G32 = pg.DockSystem(xin, ia, ib, ti, q, A, B, rest, rad, asp, params, device="cuda", dtype=torch.float32)
+os.environ["H3GPU_NB_FP32"] = "0"
+print("  triton:", G.triton, "torch path:", not Gp.triton, "nb fp64:", G.nb_fp64, "G32 nb fp64:", G32.nb_fp64)
+r32 = ev(G32, torch.float32)
+for j, name in enumerate(["vdw", "elec", "air", "Hx", "Hy", "Hz", "Tx", "Ty", "Tz"]):
+    print(f"  {name:5s} nb-fp32 variant vs fp64 max rel {np.abs(r32[:, j] - rc[:, j]).max() / max(1.0, np.abs(rc[:, j]).max()):.2e}")
 rp = ev(Gp, torch.float32)
 for j, name in enumerate(["vdw", "elec", "air", "Hx", "Hy", "Hz", "Tx", "Ty", "Tz"]):
     print(f"  {name:5s} triton vs torch max rel {np.abs(rg[:, j] - rp[:, j]).max() / max(1.0, np.abs(rp[:, j]).max()):.2e}")
 rep = 32
-TT = lambda a: torch.as_tensor(np.concatenate([a] * rep), device="cuda", dtype=torch.float32)
+TT = lambda a: torch.as_tensor(np.concatenate([a] * rep), device="cuda", dtype=torch.float64)
 Mb, tb_ = TT(Ms), TT(ts)
 ab = torch.as_tensor(np.concatenate([acts] * rep), device="cuda")
 onb = torch.ones(64 * rep, device="cuda"); zb = torch.zeros(64 * rep, device="cuda")
-for lab, S_ in (("triton", G), ("torch", Gp)):
+for lab, S_ in (("triton", G), ("tri-f32", G32), ("torch", Gp)):
     for term, (wv_, sa_) in (("nonbonded", (onb, zb)), ("air", (zb, 32 * onb))):
         S_.evaluate(Mb, tb_, wv_, wv_, sa_, ab); torch.cuda.synchronize()
         t0 = time.time()
@@ -63,7 +70,7 @@ for lab, S_ in (("triton", G), ("torch", Gp)):
             S_.evaluate(Mb, tb_, wv_, wv_, sa_, ab)
         torch.cuda.synchronize()
         print(f"  timing {lab:6s} {term:9s}: {(time.time() - t0) / 3 * 1000:.1f} ms per {64 * rep} models")
-del Gp
+del Gp, G32
 # surfaces
 X = np.stack([G.coords(*G.initial(5918 + k)[1:]) for k in range(4)])
 for k in range(4):   # bring into contact

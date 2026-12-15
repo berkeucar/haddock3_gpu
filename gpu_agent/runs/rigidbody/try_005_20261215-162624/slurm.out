@@ -1,0 +1,244 @@
+name, memory.total [MiB], driver_version
+NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+PeNi4_vs_ompC_ATCC_25922: Na 3415 Nb 127 K 15 AIR pairs 88011 tiles 107x4
+  vdw   max rel err fp32 vs fp64 3.13e-05  (median |ref| 1.67e+07)
+  elec  max rel err fp32 vs fp64 3.77e-05  (median |ref| 2.98)
+  air   max rel err fp32 vs fp64 3.24e-06  (median |ref| 1.09e+03)
+  Hx    max rel err fp32 vs fp64 3.42e-04  (median |ref| 1.61e+06)
+  Hy    max rel err fp32 vs fp64 5.00e-04  (median |ref| 2.13e+06)
+  Hz    max rel err fp32 vs fp64 2.59e-04  (median |ref| 8.63e+05)
+  Tx    max rel err fp32 vs fp64 8.03e-04  (median |ref| 1.11e+07)
+  Ty    max rel err fp32 vs fp64 1.87e-04  (median |ref| 3e+07)
+  Tz    max rel err fp32 vs fp64 1.50e-04  (median |ref| 2.86e+07)
+  triton: True torch path: True
+  vdw   triton vs torch max rel 9.00e-08
+  elec  triton vs torch max rel 4.43e-07
+  air   triton vs torch max rel 1.85e-07
+  Hx    triton vs torch max rel 5.97e-07
+  Hy    triton vs torch max rel 3.62e-07
+  Hz    triton vs torch max rel 7.58e-07
+  Tx    triton vs torch max rel 7.92e-07
+  Ty    triton vs torch max rel 7.17e-07
+  Tz    triton vs torch max rel 5.76e-07
+  timing triton nonbonded: 5.8 ms per 2048 models
+  timing triton air      : 1.7 ms per 2048 models
+  timing torch  nonbonded: 187.9 ms per 2048 models
+  timing torch  air      : 81.9 ms per 2048 models
+  surface (contact poses; gpu fp32 shortcut vs cpu fp64 full) bsa gpu [1580.438 1588.482 1526.433 1363.764 1384.329 1491.77  1520.691 1379.745] cpu [1580.438 1588.481 1526.433 1363.764 1384.329 1491.769 1520.691 1379.745] desolv [-23.7283 -22.6793  -3.9777  -4.3762 -20.5462  -4.0869 -12.6616  -6.4398] [-23.7283 -22.6793  -3.9777  -4.3763 -20.5462  -4.0869 -12.6616  -6.4398]
+bench: 1024 models docked in 6.8s -> 66s per 10000 (no surfaces/IO) {'rounds': 1713, 'evals': 541246, 't_eval': 3.782902717590332, 't_host': 2.955293893814087}
+bench: surfaces for 2048 candidates 8.9s -> 87s per 10000
+peak mem 4458 MiB
+[2026-12-15 16:29:28,128 cli INFO] 
+##############################################
+#                                            #
+#                 HADDOCK3                   #
+#                                            #
+##############################################
+
+!! Some of the HADDOCK3 components use CNS (Crystallographic and NMR System) which is free of use for non-profit applications. !!
+!! For commercial use it is your own responsibility to have a proper license. !!
+!! For details refer to the DISCLAIMER file in the HADDOCK3 repository. !!
+
+Starting HADDOCK3 v2026.5.0 on 2026-12-15 16:29:00
+
+Python 3.11.15 | packaged by conda-forge | (main, Mar  5 2026, 16:45:40) [GCC 14.3.0]
+
+[2026-12-15 16:29:30,136 libworkflow INFO] Reading instructions step 0_topoaa
+[2026-12-15 16:29:30,136 libworkflow INFO] Reading instructions step 1_rigidbody
+[2026-12-15 16:29:30,191 base_cns_module INFO] Running [topoaa] module
+[2026-12-15 16:29:30,191 __init__ INFO] [topoaa] Molecule 1: receptor_rechain.pdb
+[2026-12-15 16:29:30,203 __init__ INFO] [topoaa] Termini of molecule 1:
+ N-ter: uncharged C-ter: uncharged 5'phosphate: no
+[2026-12-15 16:29:30,203 __init__ INFO] [topoaa] Sanitizing molecule receptor_rechain.pdb
+[2026-12-15 16:29:30,221 __init__ INFO] [topoaa] Topology CNS input created
+[2026-12-15 16:29:30,222 __init__ INFO] [topoaa] Molecule 2: peptide_rechain.pdb
+[2026-12-15 16:29:30,228 __init__ INFO] [topoaa] Termini of molecule 2:
+ N-ter: uncharged C-ter: uncharged 5'phosphate: no
+[2026-12-15 16:29:30,228 __init__ INFO] [topoaa] Sanitizing molecule peptide_rechain.pdb
+[2026-12-15 16:29:30,235 __init__ INFO] [topoaa] Topology CNS input created
+[2026-12-15 16:29:30,235 __init__ INFO] [topoaa] Running CNS Jobs n=2
+[2026-12-15 16:29:30,235 libutil INFO] Selected 2 cores to process 2 jobs, with 8 maximum available cores.
+[2026-12-15 16:29:30,255 libparallel INFO] Using 2 cores
+[2026-12-15 16:29:33,299 libparallel INFO] 2 tasks finished
+[2026-12-15 16:29:33,300 __init__ INFO] [topoaa] CNS jobs have finished
+[2026-12-15 16:29:33,307 base_cns_module INFO] Module [topoaa] finished.
+[2026-12-15 16:29:33,307 __init__ INFO] [topoaa] took 3 seconds
+[2026-12-15 16:29:33,796 base_cns_module INFO] Running [rigidbody] module
+[2026-12-15 16:29:33,798 __init__ INFO] [rigidbody] crossdock=true
+[2026-12-15 16:29:33,809 __init__ INFO] [rigidbody] gpu=true: running the rigid-body protocol on the GPU
+[2026-12-15 16:29:37,324 __init__ INFO] [rigidbody] [gpu] system: 3415+127 atoms, 15 restraints, 88011 AIR pairs, 107x4 tiles; setup 1.5s
+[2026-12-15 16:29:44,883 __init__ INFO] [rigidbody] [gpu] CNS constant terms from one CNS run: 7.6s (overlapped)
+[2026-12-15 16:29:51,087 __init__ INFO] [rigidbody] [gpu] 1000/10000 models, 13s (rounds 880, evals 1802240, eval 5s, host 5s, surface 3s)
+[2026-12-15 16:29:57,526 __init__ INFO] [rigidbody] [gpu] 2000/10000 models, 20s (rounds 1050, evals 2150400, eval 6s, host 6s, surface 7s)
+[2026-12-15 16:30:03,808 __init__ INFO] [rigidbody] [gpu] 3000/10000 models, 26s (rounds 1196, evals 2449408, eval 7s, host 7s, surface 11s)
+[2026-12-15 16:30:11,708 __init__ INFO] [rigidbody] [gpu] 4000/10000 models, 34s (rounds 1438, evals 2945024, eval 8s, host 9s, surface 15s)
+[2026-12-15 16:30:21,253 __init__ INFO] [rigidbody] [gpu] 5000/10000 models, 44s (rounds 1842, evals 3772416, eval 10s, host 12s, surface 19s)
+[2026-12-15 16:30:28,812 __init__ INFO] [rigidbody] [gpu] 6000/10000 models, 51s (rounds 2071, evals 4240959, eval 11s, host 14s, surface 24s)
+[2026-12-15 16:30:35,522 __init__ INFO] [rigidbody] [gpu] 7000/10000 models, 58s (rounds 2263, evals 4577931, eval 12s, host 15s, surface 28s)
+[2026-12-15 16:30:42,753 __init__ INFO] [rigidbody] [gpu] 8000/10000 models, 65s (rounds 2506, evals 4878915, eval 13s, host 16s, surface 32s)
+[2026-12-15 16:30:50,022 __init__ INFO] [rigidbody] [gpu] 9000/10000 models, 72s (rounds 2857, evals 5138303, eval 14s, host 18s, surface 36s)
+[2026-12-15 16:30:58,110 __init__ INFO] [rigidbody] [gpu] 10000/10000 models, 80s (rounds 3779, evals 5253389, eval 16s, host 19s, surface 41s)
+[2026-12-15 16:30:58,572 __init__ INFO] [rigidbody] [gpu] 10000 models in 81s (rounds 3779, evals 5253389, eval 16s, host 19s, surface+choice 41s)
+[2026-12-15 16:30:58,588 __init__ INFO] [rigidbody] GPU rigid-body docking has finished
+[2026-12-15 16:31:03,038 base_cns_module INFO] Module [rigidbody] finished.
+[2026-12-15 16:31:03,038 __init__ INFO] [rigidbody] took 1 minute and 29 seconds
+[2026-12-15 16:31:03,038 cli INFO] This HADDOCK3 run took: 1 minute and 35 seconds
+[2026-12-15 16:31:03,038 greetings INFO] Your feedback matters in Haddock3! Share your experience and help us grow:
+[2026-12-15 16:31:03,038 greetings INFO] GitHub issues: https://github.com/haddocking/haddock3/issues
+[2026-12-15 16:31:03,038 greetings INFO] BioExcel feedback: https://www.bonvinlab.org/feedback
+[2026-12-15 16:31:03,038 greetings INFO] BioExcel forum: https://ask.bioexcel.eu/c/haddock/6
+[2026-12-15 16:31:03,038 greetings INFO] BioExcel survey: https://forms.gle/6Y83f4qQgLQnon9VA
+[2026-12-15 16:31:03,038 greetings INFO] Haddock3 user manual: https://www.bonvinlab.org/haddock3-user-manual/
+[2026-12-15 16:31:03,038 cli INFO] Finished at 15/12/2026 16:31:03. Ciao! Do widzenia! Tchau!
+[2026-12-15 16:29:30,136 libworkflow INFO] Reading instructions step 1_rigidbody
+[2026-12-15 16:29:33,796 base_cns_module INFO] Running [rigidbody] module
+[2026-12-15 16:29:33,798 __init__ INFO] [rigidbody] crossdock=true
+[2026-12-15 16:29:33,809 __init__ INFO] [rigidbody] gpu=true: running the rigid-body protocol on the GPU
+[2026-12-15 16:29:37,324 __init__ INFO] [rigidbody] [gpu] system: 3415+127 atoms, 15 restraints, 88011 AIR pairs, 107x4 tiles; setup 1.5s
+[2026-12-15 16:29:44,883 __init__ INFO] [rigidbody] [gpu] CNS constant terms from one CNS run: 7.6s (overlapped)
+[2026-12-15 16:29:51,087 __init__ INFO] [rigidbody] [gpu] 1000/10000 models, 13s (rounds 880, evals 1802240, eval 5s, host 5s, surface 3s)
+[2026-12-15 16:29:57,526 __init__ INFO] [rigidbody] [gpu] 2000/10000 models, 20s (rounds 1050, evals 2150400, eval 6s, host 6s, surface 7s)
+[2026-12-15 16:30:03,808 __init__ INFO] [rigidbody] [gpu] 3000/10000 models, 26s (rounds 1196, evals 2449408, eval 7s, host 7s, surface 11s)
+[2026-12-15 16:30:11,708 __init__ INFO] [rigidbody] [gpu] 4000/10000 models, 34s (rounds 1438, evals 2945024, eval 8s, host 9s, surface 15s)
+[2026-12-15 16:30:21,253 __init__ INFO] [rigidbody] [gpu] 5000/10000 models, 44s (rounds 1842, evals 3772416, eval 10s, host 12s, surface 19s)
+[2026-12-15 16:30:28,812 __init__ INFO] [rigidbody] [gpu] 6000/10000 models, 51s (rounds 2071, evals 4240959, eval 11s, host 14s, surface 24s)
+[2026-12-15 16:30:35,522 __init__ INFO] [rigidbody] [gpu] 7000/10000 models, 58s (rounds 2263, evals 4577931, eval 12s, host 15s, surface 28s)
+[2026-12-15 16:30:42,753 __init__ INFO] [rigidbody] [gpu] 8000/10000 models, 65s (rounds 2506, evals 4878915, eval 13s, host 16s, surface 32s)
+[2026-12-15 16:30:50,022 __init__ INFO] [rigidbody] [gpu] 9000/10000 models, 72s (rounds 2857, evals 5138303, eval 14s, host 18s, surface 36s)
+[2026-12-15 16:30:58,110 __init__ INFO] [rigidbody] [gpu] 10000/10000 models, 80s (rounds 3779, evals 5253389, eval 16s, host 19s, surface 41s)
+[2026-12-15 16:30:58,572 __init__ INFO] [rigidbody] [gpu] 10000 models in 81s (rounds 3779, evals 5253389, eval 16s, host 19s, surface+choice 41s)
+[2026-12-15 16:30:58,588 __init__ INFO] [rigidbody] GPU rigid-body docking has finished
+[2026-12-15 16:31:03,038 base_cns_module INFO] Module [rigidbody] finished.
+[2026-12-15 16:31:03,038 __init__ INFO] [rigidbody] took 1 minute and 29 seconds
+10004
+[2026-12-15 16:31:05,064 cli INFO] 
+##############################################
+#                                            #
+#                 HADDOCK3                   #
+#                                            #
+##############################################
+
+!! Some of the HADDOCK3 components use CNS (Crystallographic and NMR System) which is free of use for non-profit applications. !!
+!! For commercial use it is your own responsibility to have a proper license. !!
+!! For details refer to the DISCLAIMER file in the HADDOCK3 repository. !!
+
+Starting HADDOCK3 v2026.5.0 on 2026-12-15 16:31:00
+
+Python 3.11.15 | packaged by conda-forge | (main, Mar  5 2026, 16:45:40) [GCC 14.3.0]
+
+[2026-12-15 16:31:06,926 libworkflow INFO] Reading instructions step 0_topoaa
+[2026-12-15 16:31:06,927 libworkflow INFO] Reading instructions step 1_rigidbody
+[2026-12-15 16:31:06,963 base_cns_module INFO] Running [topoaa] module
+[2026-12-15 16:31:06,964 __init__ INFO] [topoaa] Molecule 1: receptor_rechain.pdb
+[2026-12-15 16:31:06,976 __init__ INFO] [topoaa] Termini of molecule 1:
+ N-ter: uncharged C-ter: uncharged 5'phosphate: no
+[2026-12-15 16:31:06,976 __init__ INFO] [topoaa] Sanitizing molecule receptor_rechain.pdb
+[2026-12-15 16:31:06,994 __init__ INFO] [topoaa] Topology CNS input created
+[2026-12-15 16:31:06,994 __init__ INFO] [topoaa] Molecule 2: peptide_rechain.pdb
+[2026-12-15 16:31:06,999 __init__ INFO] [topoaa] Termini of molecule 2:
+ N-ter: uncharged C-ter: uncharged 5'phosphate: no
+[2026-12-15 16:31:06,999 __init__ INFO] [topoaa] Sanitizing molecule peptide_rechain.pdb
+[2026-12-15 16:31:07,006 __init__ INFO] [topoaa] Topology CNS input created
+[2026-12-15 16:31:07,006 __init__ INFO] [topoaa] Running CNS Jobs n=2
+[2026-12-15 16:31:07,006 libutil INFO] Selected 2 cores to process 2 jobs, with 8 maximum available cores.
+[2026-12-15 16:31:07,011 libparallel INFO] Using 2 cores
+[2026-12-15 16:31:09,925 libparallel INFO] 2 tasks finished
+[2026-12-15 16:31:09,925 __init__ INFO] [topoaa] CNS jobs have finished
+[2026-12-15 16:31:09,933 base_cns_module INFO] Module [topoaa] finished.
+[2026-12-15 16:31:09,933 __init__ INFO] [topoaa] took 3 seconds
+[2026-12-15 16:31:10,419 base_cns_module INFO] Running [rigidbody] module
+[2026-12-15 16:31:10,420 __init__ INFO] [rigidbody] crossdock=true
+[2026-12-15 16:31:10,424 __init__ INFO] [rigidbody] gpu=true: running the rigid-body protocol on the GPU
+[2026-12-15 16:31:13,652 __init__ INFO] [rigidbody] [gpu] system: 3415+127 atoms, 15 restraints, 88011 AIR pairs, 107x4 tiles; setup 1.5s
+[2026-12-15 16:31:15,689 libutil ERROR] at 8:4:
+def _air_s_kernel(Z, YA, PI, PJ, SEG, SOUT, NbZ, K, BLOCK: tl.constexpr):
+    s = tl.program_id(0).to(tl.int64)
+    k = tl.program_id(1)
+    p0 = tl.load(SEG + k)
+    p1 = tl.load(SEG + k + 1)
+    acc = tl.zeros([BLOCK], dtype=tl.float32)
+    zb = Z + s * NbZ * 3
+    for start in range(p0, p1, BLOCK):
+    ^
+AssertionError("Loop-carried variable acc has initial type <['256'], fp32> but is re-assigned to <['256'], fp64> in loop! Please make sure that the type stays consistent.")
+Traceback (most recent call last):
+  File "/projects/btl_scratch/bucar/haddock3_gpu/src/haddock/libs/libutil.py", line 383, in log_error_and_exit
+    yield
+  File "/projects/btl_scratch/bucar/haddock3_gpu/src/haddock/clis/cli.py", line 193, in main
+    workflow.run()
+  File "/projects/btl_scratch/bucar/haddock3_gpu/src/haddock/libs/libworkflow.py", line 44, in run
+    step.execute()
+  File "/projects/btl_scratch/bucar/haddock3_gpu/src/haddock/libs/libworkflow.py", line 185, in execute
+    self.module.run()  # type: ignore
+    ^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/haddock3_gpu/src/haddock/modules/base_cns_module.py", line 61, in run
+    self._run()
+  File "/projects/btl_scratch/bucar/haddock3_gpu/src/haddock/modules/sampling/rigidbody/__init__.py", line 247, in _run
+    self.output_models = run_rigidbody_gpu(
+                         ^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/haddock3_gpu/src/haddock/modules/sampling/rigidbody/gpu/engine.py", line 322, in run_rigidbody_gpu
+    for res in docker.run(models, seeds):
+  File "/projects/btl_scratch/bucar/haddock3_gpu/src/haddock/modules/sampling/rigidbody/gpu/protocol_gpu.py", line 987, in run
+    yield from run_pools(self.pools)
+  File "/projects/btl_scratch/bucar/haddock3_gpu/src/haddock/modules/sampling/rigidbody/gpu/protocol_gpu.py", line 956, in run_pools
+    handles = [D.prepare() for D in pools]
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/haddock3_gpu/src/haddock/modules/sampling/rigidbody/gpu/protocol_gpu.py", line 956, in <listcomp>
+    handles = [D.prepare() for D in pools]
+               ^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/haddock3_gpu/src/haddock/modules/sampling/rigidbody/gpu/protocol_gpu.py", line 859, in prepare
+    out = self.s.evaluate(torch.as_tensor(Mr, **d64), torch.as_tensor(tr, **d64),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/haddock3_gpu/src/haddock/modules/sampling/rigidbody/gpu/protocol_gpu.py", line 302, in evaluate
+    self._air(M[a], t[a], sair[a].double(), active[a], a, out)
+  File "/projects/btl_scratch/bucar/haddock3_gpu/src/haddock/modules/sampling/rigidbody/gpu/protocol_gpu.py", line 408, in _air
+    Ssum = self.kt.air_sums(z, self.yA64, self.pi32, self.pj32, self.seg, self.K)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/haddock3_gpu/src/haddock/modules/sampling/rigidbody/gpu/kernels_triton.py", line 172, in air_sums
+    _air_s_kernel[(S, K)](z.contiguous(), yA, pi, pj, seg, out, z.shape[1], K, BLOCK=block)
+  File "/projects/btl_scratch/bucar/.conda/envs_dir/docking/lib/python3.11/site-packages/triton/runtime/jit.py", line 370, in <lambda>
+    return lambda *args, **kwargs: self.run(grid=grid, warmup=False, *args, **kwargs)
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/.conda/envs_dir/docking/lib/python3.11/site-packages/triton/runtime/jit.py", line 739, in run
+    kernel = self._do_compile(key, signature, device, constexprs, options, attrs, warmup)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/.conda/envs_dir/docking/lib/python3.11/site-packages/triton/runtime/jit.py", line 884, in _do_compile
+    kernel = self.compile(src, target=target, options=options.__dict__)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/.conda/envs_dir/docking/lib/python3.11/site-packages/triton/compiler/compiler.py", line 307, in compile
+    module = src.make_ir(target, options, codegen_fns, module_map, context)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/.conda/envs_dir/docking/lib/python3.11/site-packages/triton/compiler/compiler.py", line 80, in make_ir
+    return ast_to_ttir(self.fn, self, context=context, options=options, codegen_fns=codegen_fns,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+triton.compiler.errors.CompilationError: at 8:4:
+def _air_s_kernel(Z, YA, PI, PJ, SEG, SOUT, NbZ, K, BLOCK: tl.constexpr):
+    s = tl.program_id(0).to(tl.int64)
+    k = tl.program_id(1)
+    p0 = tl.load(SEG + k)
+    p1 = tl.load(SEG + k + 1)
+    acc = tl.zeros([BLOCK], dtype=tl.float32)
+    zb = Z + s * NbZ * 3
+    for start in range(p0, p1, BLOCK):
+    ^
+AssertionError("Loop-carried variable acc has initial type <['256'], fp32> but is re-assigned to <['256'], fp64> in loop! Please make sure that the type stays consistent.")
+[2026-12-15 16:31:15,729 libutil ERROR] at 8:4:
+def _air_s_kernel(Z, YA, PI, PJ, SEG, SOUT, NbZ, K, BLOCK: tl.constexpr):
+    s = tl.program_id(0).to(tl.int64)
+    k = tl.program_id(1)
+    p0 = tl.load(SEG + k)
+    p1 = tl.load(SEG + k + 1)
+    acc = tl.zeros([BLOCK], dtype=tl.float32)
+    zb = Z + s * NbZ * 3
+    for start in range(p0, p1, BLOCK):
+    ^
+AssertionError("Loop-carried variable acc has initial type <['256'], fp32> but is re-assigned to <['256'], fp64> in loop! Please make sure that the type stays consistent.")
+[2026-12-15 16:31:15,729 libutil ERROR] An error has occurred, see log file. And contact the developers if needed.
+[2026-12-15 16:31:15,729 libutil INFO] Finished at 15/12/2026 16:31:15. For any help contact us at https://github.com/haddocking/haddock3/issues. Auf Wiedersehen! Tchau! Do widzenia!.
