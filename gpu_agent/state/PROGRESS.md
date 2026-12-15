@@ -247,3 +247,19 @@ hypothesis : GPU engine runs 10,000 models on a dev pair well under the 5x
              budget (PeNi4 CPU stage 6,304 s -> need < 1,260 s), fp32 energies
              agree with fp64.
 job        : 9977627 gpu3090short runs/rigidbody/try_003_20261215-152714
+result     : works end to end. fp32 vs fp64 energies <= 3e-5 rel, gradients
+             <= 8e-4 rel. 10,000 models, rigidbody module 1,017 s (CPU 6,304 s:
+             6.2x). Split: docking eval 381 s, surfaces+choice 542 s, host ~45 s,
+             scoring/io.json 39 s. GPU peak 2.3 GiB.
+             Dev-pair ensemble vs CPU (all 10,000 per arm): primary metrics
+             within seed noise, BUT term distributions clearly differ: desolv
+             median 2.0 vs 3.3 (KS p 3e-29), elec, air, vdw shifted; bsa equal.
+conclusion : BUG (mine): bestener.cns zeroes $bsa/$desolv and bsa.cns writes
+             $saburied/$edesolv, so CNS's bestener chooses on vdw/elec/air only;
+             my engine used real bsa/desolv. protocol_ref had it right. Fixed
+             (choose_best), which also halves surface work (chosen pose only).
+             Also: exact surface shortcut (atoms of the molecule that owns the
+             lowest slicing plane and have no partner cancel bit-exactly in
+             bsa/desolv; verified = full = NumPy ref, both cases, 7x faster) and
+             fused Triton kernels for nonbonded tiles and AIR (= torch path to
+             3e-7 in TRITON_INTERPRET).

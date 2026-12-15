@@ -31,8 +31,10 @@
    "desc": "bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/rigidbody/eval/scripts/rb_gpu_try.sh PeNi4_vs_ompC_ATCC_25922 1024",
    "kind": "try",
    "n": 3,
+   "note": "10000 models PeNi4 in 1017s module (6.2x); found bestener bias",
    "partition": "gpu3090short",
-   "result": null,
+   "recorded": "2026-12-15 15:58:52",
+   "result": "success",
    "stage": "rigidbody",
    "submitted": "2026-12-15 15:27:17"
   },

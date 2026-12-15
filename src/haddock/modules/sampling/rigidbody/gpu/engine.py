@@ -282,37 +282,27 @@ def run_rigidbody_gpu(module, models_to_dock, sampling_factor, ambig_fnames):
         def flush(buf):
             nonlocal t_surf
             ts = time.time()
-            cand = [(r, c) for r in buf for c in r["best"]]
-            X = np.stack([S.coords(c["R"][0], c["p"][0], c["R"][1], c["p"][1]) for _, c in cand])
+            # bestener: choose on vdw/elec/air (see protocol_gpu.choose_best),
+            # then surfaces and the AIR report for the chosen pose only
+            chosen = [(r, r["best"][choose_best(S, r["best"])]) for r in buf]
+            X = np.stack([S.coords(c["R"][0], c["p"][0], c["R"][1], c["p"][1]) for _, c in chosen])
             Xd = torch.as_tensor(X, device=S.dev, dtype=S.dt)
-            bsa = np.zeros(len(cand))
-            des = np.zeros(len(cand))
-            step = 32
-            for a in range(0, len(cand), step):
+            bsa = np.zeros(len(chosen))
+            des = np.zeros(len(chosen))
+            step = 64
+            for a in range(0, len(chosen), step):
                 bsa[a:a + step], des[a:a + step] = S.surf.bsa_desolv(Xd[a:a + step])
-            # choose, then AIR report for the chosen pose
-            k = 0
-            chosen = []
-            for r in buf:
-                n = len(r["best"])
-                bi = choose_best(S, r["best"], bsa[k:k + n], des[k:k + n])
-                chosen.append((r, r["best"][bi], bsa[k + bi], des[k + bi], X[k + bi]))
-                k += n
-            Ms, ts_ = [], []
-            for r, c, *_ in chosen:
-                RA, pA, RB, pB = c["R"][0], c["p"][0], c["R"][1], c["p"][1]
-                Ms.append(RA.T @ RB)
-                ts_.append(RA.T @ (pB - pA))
-            rep = S.air_report(torch.as_tensor(np.array(Ms), device=S.dev, dtype=S.dt),
-                               torch.as_tensor(np.array(ts_), device=S.dev, dtype=S.dt),
-                               np.array([r["active"] for r, *_ in chosen]))
+            Ms = np.array([c["R"][0].T @ c["R"][1] for _, c in chosen])
+            ts_ = np.array([c["R"][0].T @ (c["p"][1] - c["p"][0]) for _, c in chosen])
+            rep = S.air_report(torch.as_tensor(Ms, device=S.dev, dtype=S.dt),
+                               torch.as_tensor(ts_, device=S.dev, dtype=S.dt),
+                               np.array([r["active"] for r, _ in chosen]))
             t_surf += time.time() - ts
-            for (r, c, b, de, Xc), ar in zip(chosen, rep):
+            for (r, c), b, de, Xc, ar in zip(chosen, bsa, des, X, rep):
                 name = f"{module.name}_{r['model']}.pdb"
                 e = dict(vdw=float(c["vdw"]), elec=float(c["elec"]), air=float(c["air"]))
                 hdr = header_lines(name, inputs, S.w, e, ar, S.npart, const, float(b), float(de))
-                futs.append(pool.submit(_write_one, (name, hdr,
-                                                     orient_segA(Xc, Na))))
+                futs.append(pool.submit(_write_one, (name, hdr, orient_segA(Xc, Na))))
 
         for res in docker.run(models, seeds):
             buf.append(res)

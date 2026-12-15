@@ -6,3 +6,86 @@ NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
 NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
 NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
 NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+PeNi4_vs_ompC_ATCC_25922: Na 3415 Nb 127 K 15 AIR pairs 88011 tiles 107x4
+  vdw   max rel err fp32 vs fp64 3.16e-05  (median |ref| 1.67e+07)
+  elec  max rel err fp32 vs fp64 2.79e-05  (median |ref| 2.98)
+  air   max rel err fp32 vs fp64 1.09e-05  (median |ref| 1.09e+03)
+  Hx    max rel err fp32 vs fp64 3.44e-04  (median |ref| 1.61e+06)
+  Hy    max rel err fp32 vs fp64 4.95e-04  (median |ref| 2.13e+06)
+  Hz    max rel err fp32 vs fp64 2.63e-04  (median |ref| 8.63e+05)
+  Tx    max rel err fp32 vs fp64 8.22e-04  (median |ref| 1.11e+07)
+  Ty    max rel err fp32 vs fp64 2.29e-04  (median |ref| 3e+07)
+  Tz    max rel err fp32 vs fp64 1.51e-04  (median |ref| 2.86e+07)
+  surface (separated poses) bsa gpu [ 4.426  6.236 -9.992 -4.781] cpu [ 4.419  6.238 -9.993 -4.78 ] desolv [ 1.0748  0.0382 -0.6837 -1.2739] [ 1.0749  0.0381 -0.6836 -1.2739]
+bench: 1024 models docked in 44.1s -> 431s per 10000 (no surfaces/IO) {'rounds': 727, 'evals': 378886, 't_eval': 39.96755003929138, 't_host': 4.056962728500366}
+bench: surfaces for 2048 candidates 54.7s -> 534s per 10000
+peak mem 2322 MiB
+projected 964s per 10000 -> sampling=10000
+[2026-12-15 15:33:09,890 cli INFO] 
+##############################################
+#                                            #
+#                 HADDOCK3                   #
+#                                            #
+##############################################
+
+!! Some of the HADDOCK3 components use CNS (Crystallographic and NMR System) which is free of use for non-profit applications. !!
+!! For commercial use it is your own responsibility to have a proper license. !!
+!! For details refer to the DISCLAIMER file in the HADDOCK3 repository. !!
+
+Starting HADDOCK3 v2026.5.0 on 2026-12-15 15:33:00
+
+Python 3.11.15 | packaged by conda-forge | (main, Mar  5 2026, 16:45:40) [GCC 14.3.0]
+
+[2026-12-15 15:33:12,824 libworkflow INFO] Reading instructions step 0_topoaa
+[2026-12-15 15:33:12,824 libworkflow INFO] Reading instructions step 1_rigidbody
+[2026-12-15 15:33:12,942 base_cns_module INFO] Running [topoaa] module
+[2026-12-15 15:33:12,942 __init__ INFO] [topoaa] Molecule 1: receptor_rechain.pdb
+[2026-12-15 15:33:12,958 __init__ INFO] [topoaa] Termini of molecule 1:
+ N-ter: uncharged C-ter: uncharged 5'phosphate: no
+[2026-12-15 15:33:12,959 __init__ INFO] [topoaa] Sanitizing molecule receptor_rechain.pdb
+[2026-12-15 15:33:12,981 __init__ INFO] [topoaa] Topology CNS input created
+[2026-12-15 15:33:12,982 __init__ INFO] [topoaa] Molecule 2: peptide_rechain.pdb
+[2026-12-15 15:33:12,987 __init__ INFO] [topoaa] Termini of molecule 2:
+ N-ter: uncharged C-ter: uncharged 5'phosphate: no
+[2026-12-15 15:33:12,987 __init__ INFO] [topoaa] Sanitizing molecule peptide_rechain.pdb
+[2026-12-15 15:33:12,995 __init__ INFO] [topoaa] Topology CNS input created
+[2026-12-15 15:33:12,995 __init__ INFO] [topoaa] Running CNS Jobs n=2
+[2026-12-15 15:33:12,995 libutil INFO] Selected 2 cores to process 2 jobs, with 8 maximum available cores.
+[2026-12-15 15:33:13,043 libparallel INFO] Using 2 cores
+[2026-12-15 15:33:17,905 libparallel INFO] 2 tasks finished
+[2026-12-15 15:33:17,905 __init__ INFO] [topoaa] CNS jobs have finished
+[2026-12-15 15:33:17,916 base_cns_module INFO] Module [topoaa] finished.
+[2026-12-15 15:33:17,916 __init__ INFO] [topoaa] took 5 seconds
+[2026-12-15 15:33:18,775 base_cns_module INFO] Running [rigidbody] module
+[2026-12-15 15:33:18,776 __init__ INFO] [rigidbody] crossdock=true
+[2026-12-15 15:33:18,822 __init__ INFO] [rigidbody] gpu=true: running the rigid-body protocol on the GPU
+[2026-12-15 15:33:23,127 __init__ INFO] [rigidbody] [gpu] system: 3415+127 atoms, 15 restraints, 88011 AIR pairs, 107x4 tiles; setup 2.1s
+[2026-12-15 15:33:28,209 __init__ INFO] [rigidbody] [gpu] CNS constant terms from one CNS run: 5.1s
+[2026-12-15 15:35:31,608 __init__ INFO] [rigidbody] [gpu] 1000/10000 models, 123s (rounds 356, evals 729088, eval 73s, host 50s, surface 42s)
+[2026-12-15 15:37:04,504 __init__ INFO] [rigidbody] [gpu] 2000/10000 models, 216s (rounds 517, evals 1058816, eval 107s, host 109s, surface 97s)
+[2026-12-15 15:38:45,088 __init__ INFO] [rigidbody] [gpu] 3000/10000 models, 316s (rounds 710, evals 1454080, eval 148s, host 169s, surface 152s)
+[2026-12-15 15:40:22,002 __init__ INFO] [rigidbody] [gpu] 4000/10000 models, 413s (rounds 885, evals 1812480, eval 185s, host 228s, surface 207s)
+[2026-12-15 15:41:59,982 __init__ INFO] [rigidbody] [gpu] 5000/10000 models, 511s (rounds 1065, evals 2181120, eval 223s, host 288s, surface 263s)
+[2026-12-15 15:43:37,406 __init__ INFO] [rigidbody] [gpu] 6000/10000 models, 609s (rounds 1245, evals 2549760, eval 261s, host 348s, surface 318s)
+[2026-12-15 15:45:14,226 __init__ INFO] [rigidbody] [gpu] 7000/10000 models, 706s (rounds 1422, evals 2912256, eval 298s, host 407s, surface 373s)
+[2026-12-15 15:46:53,411 __init__ INFO] [rigidbody] [gpu] 8000/10000 models, 805s (rounds 1606, evals 3288884, eval 337s, host 468s, surface 429s)
+[2026-12-15 15:48:21,772 __init__ INFO] [rigidbody] [gpu] 9000/10000 models, 893s (rounds 1782, evals 3552433, eval 366s, host 527s, surface 485s)
+[2026-12-15 15:49:35,606 __init__ INFO] [rigidbody] [gpu] 10000/10000 models, 967s (rounds 2318, evals 3676112, eval 381s, host 586s, surface 541s)
+[2026-12-15 15:49:36,587 __init__ INFO] [rigidbody] [gpu] 10000 models in 968s (rounds 2318, evals 3676112, eval 381s, host 586s, surface+choice 542s)
+[2026-12-15 15:49:36,606 __init__ INFO] [rigidbody] GPU rigid-body docking has finished
+[2026-12-15 15:50:15,330 base_cns_module INFO] Module [rigidbody] finished.
+[2026-12-15 15:50:15,330 __init__ INFO] [rigidbody] took 16 minutes and 57 seconds
+[2026-12-15 15:50:15,330 cli_analyse INFO] Running haddock3-analyse on ./, modules [], with top_clusters = 10
+[2026-12-15 15:50:15,371 cli_analyse INFO] Created directory: /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/rigidbody/try_003_20261215-152714/hrun/run/analysis
+[2026-12-15 15:50:15,371 cli_analyse INFO] Reading input run directory
+[2026-12-15 15:50:15,375 cli_analyse INFO] selected steps: 0_topoaa, 1_rigidbody
+[2026-12-15 15:50:15,376 cli_analyse INFO] Analysing step 0_topoaa
+[2026-12-15 15:50:15,381 cli_analyse WARNING] Could not execute the analysis for step 0_topoaa. The following error occurred: 'dict' object has no attribute 'rel_path'
+[2026-12-15 15:50:15,381 cli_analyse INFO] Analysing step 1_rigidbody
+[2026-12-15 15:50:16,691 cli_unpack INFO] Unpacking '../1_rigidbody' folder
+[2026-12-15 15:50:16,777 libtimer INFO] unpacking took 0 seconds
+[2026-12-15 15:50:16,813 capri INFO] Found previous CNS step: 1_rigidbody
+[2026-12-15 15:50:17,120 capri INFO] Saved scoring weights to: weights_params.json
+[2026-12-15 15:50:17,120 __init__ INFO] [caprieval] No reference structure provided. Using the structure with the lowest score from previous step
+[2026-12-15 15:51:27,159 libutil INFO] Selected 8 cores to process 10000 jobs, with 8 maximum available cores.
+[2026-12-15 15:51:27,160 libparallel INFO] Using 8 cores

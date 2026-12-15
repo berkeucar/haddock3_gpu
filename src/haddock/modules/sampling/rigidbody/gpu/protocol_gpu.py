@@ -14,8 +14,9 @@ the reference modules named):
 * the energy terms: same formulas as ``energy_ref``/``energy_gpu`` (Gate 1):
   intermolecular OPLSX vdw + rdie elec with CNS switching (6.5-8.5 A) and
   INHIbit, AIR soft-square sum-averaged restraints with CV partition;
-* bestener's choice uses w_vdw*vdw + w_elec*elec + w_air*air + w_bsa*bsa +
-  w_desolv*desolv with bsa.cns' rule bsa < 15 -> -999999 (bestener.cns).
+* bestener's choice uses w_vdw*vdw + w_elec*elec + w_air*air only: the bsa
+  and desolv terms of its etot are zero as CNS executes the script (see
+  ``choose_best``).
 
 How it differs from CNS in arithmetic, not in the function minimised:
 energies and gradients are evaluated in float32 on the GPU (accumulated in
@@ -209,6 +210,25 @@ class DockSystem:
         self.lo = torch.as_tensor([r.d - r.dminus for r in restraints], **f)
         self.yA = torch.as_tensor(self.y[0], **f)
         self.yB = torch.as_tensor(self.y[1], **f)
+        counts = np.bincount(np.concatenate(pk), minlength=self.K)
+        self.seg = torch.as_tensor(np.concatenate([[0], np.cumsum(counts)]), device=self.dev,
+                                   dtype=torch.int32)
+        self.pi32 = self.pi.to(torch.int32)
+        self.pj32 = self.pj.to(torch.int32)
+        import os
+        self.triton = (self.dev.type == "cuda" and dtype == torch.float32
+                       and os.environ.get("H3GPU_NO_TRITON", "0") != "1")
+        if os.environ.get("TRITON_INTERPRET", "0") == "1" and dtype == torch.float32:
+            self.triton = os.environ.get("H3GPU_NO_TRITON", "0") != "1"
+        if self.triton:
+            from . import kernels_triton as kt
+            self.kt = kt
+            self.yA_flat = self.yA_t.reshape(-1, 3).contiguous()
+            self.tA_flat = self.tA_t.reshape(-1).contiguous()
+            self.qA_flat = self.qA_t.reshape(-1).contiguous()
+            self.tB_flat = self.tB_t.reshape(-1).contiguous()
+            self.qB_flat = self.qB_t.reshape(-1).contiguous()
+            self.tab_flat = self.tab.reshape(-1).contiguous()
         # ---------------- surface
         self.surf = SurfaceBatch(self, rad, asp, accu)
 
@@ -255,6 +275,8 @@ class DockSystem:
         ar = torch.nonzero(sair != 0).flatten()
         if ar.numel():
             step = max(1, int(2 ** 25 // max(1, self.npair_air)))   # bound (S, P) temporaries
+            if self.triton:
+                step = ar.numel()
             for a0 in range(0, ar.numel(), step):
                 a = ar[a0:a0 + step]
                 self._air(M[a], t[a], sair[a], active[a], a, out)
@@ -269,6 +291,17 @@ class DockSystem:
         lim = self.rB[None, :, None] + self.rA[None, None, :] + self.roff
         pairs = torch.nonzero(dc < lim)                                     # (P, 3)
         T = self.T
+        if self.triton:
+            W = torch.stack([wv, we], 1)
+            r = self.kt.nonbonded_tiles(pairs, z.reshape(S, -1, 3), self.yA_flat, self.tB_flat,
+                                        self.qB_flat, self.tA_flat, self.qA_flat, self.tab_flat,
+                                        W, T, self.ron2, self.roff2, self.den, grad=grad)
+            dst = rows[pairs[:, 0]]
+            out[:, 0].index_add_(0, dst, r[:, 0].double())
+            out[:, 1].index_add_(0, dst, r[:, 1].double())
+            if grad:
+                out[:, 3:9].index_add_(0, dst, r[:, 2:8].double())
+            return
         for c0 in range(0, pairs.shape[0], chunk):
             pr_ = pairs[c0:c0 + chunk]
             s, lb, ra = pr_[:, 0], pr_[:, 1], pr_[:, 2]
@@ -331,6 +364,23 @@ class DockSystem:
         return Ssum.pow(-1.0 / 6.0), Ssum, zj, d, r2, inv6
 
     def _air(self, M, t, sair, active, rows, out):
+        if self.triton:
+            z = (torch.einsum("nj,sij->sni", self.yB, M) + t[:, None, :]).contiguous()
+            Ssum = self.kt.air_sums(z, self.yA, self.pi32, self.pj32, self.seg, self.K)
+            R = Ssum.pow(-1.0 / 6.0)
+            up, lo = self.up[None], self.lo[None]
+            e_up, de_up = self._soft_e_de(R - up, 1.0, 2.0)
+            e_lo, de_lo = self._soft_e_de(lo - R, 1.0, -0.1)
+            hi, low = R > up, R < lo
+            zero = torch.zeros_like(R)
+            e = torch.where(hi, e_up, zero) + torch.where(low, e_lo, zero)
+            dEdR = torch.where(hi, de_up, zero) - torch.where(low, de_lo, zero)
+            sc = sair[:, None] * active.to(self.dt)
+            out[:, 2].index_add_(0, rows, (sc * e).sum(1).double())
+            c = sc * dEdR * (-1.0 / 6.0) * Ssum.pow(-7.0 / 6.0)
+            g = self.kt.air_grads(z, self.yA, self.pi32, self.pj32, self.seg, c)
+            out[:, 3:9].index_add_(0, rows, g.double())
+            return
         R, Ssum, zj, d, r2, inv6 = self.air_terms(M, t)
         up, lo = self.up[None], self.lo[None]
         e_up, de_up = self._soft_e_de(R - up, 1.0, 2.0)
@@ -431,22 +481,50 @@ class SurfaceBatch:
             nb[i, :len(v)] = v
         return torch.as_tensor(nb, device=self.s.dev)
 
-    def bsa_desolv(self, X, chunk_entries=4096):
+    def bsa_desolv(self, X, chunk_entries=8192, shortcut=True):
         """X: (M, N, 3) lab coordinates (device dtype). Returns float64 numpy
-        (bsa, desolv) per model, as print_coorheader.cns (no bsa clamping)."""
+        (bsa, desolv) per model, as print_coorheader.cns (no bsa clamping).
+
+        Exact shortcut (``shortcut=True``): when one molecule owns the lowest
+        slicing plane of the complex (and the plane spacing is the same), the
+        complex and that free molecule are sliced by identical planes, so each
+        of its atoms without a neighbour in the other molecule gets a
+        bit-identical area in both calculations and cancels in bsa and desolv.
+        Only the remaining atoms are computed."""
         s = self.s
-        Na = s.Na
+        Na, N = s.Na, s.N
         M = X.shape[0]
-        XA, XB = X[:, :Na], X[:, Na:]
-        sA = self._surface(XA, self.rad[:Na], self.nbA, None, self.dz["A"], chunk_entries)
-        sB = self._surface(XB, self.rad[Na:], self.nbB, None, self.dz["B"], chunk_entries)
-        # complex: intramolecular lists + intermolecular neighbours of this pose
-        nbC = torch.cat([self.nbA_c(), self.nbB_c()], 0)                    # (N, Ks)
-        dyn = self._inter_nb(X)                                              # (M, N, KI)
-        sC = self._surface(X, self.rad, nbC, dyn, self.dz["C"], chunk_entries)
-        free = torch.cat([sA, sB], 1)
-        bsa = (free.sum(1) - sC.sum(1)).double()
-        des = ((self.asp[None] * sC).sum(1) - (self.asp[None] * free).sum(1)).double()
+        dev = X.device
+        zA = (X[:, :Na, 2] - self.rad[None, :Na]).min(1).values
+        zB = (X[:, Na:, 2] - self.rad[None, Na:]).min(1).values
+        zC = torch.minimum(zA, zB)
+        dyn, ifA, ifB = self._inter_nb(X)
+        ones_a = torch.ones(M, Na, dtype=torch.bool, device=dev)
+        ones_b = torch.ones(M, s.Nb, dtype=torch.bool, device=dev)
+        if shortcut:
+            caseA = (zA <= zB) & (self.dz["A"] == self.dz["C"])
+            caseB = (zB < zA) & (self.dz["B"] == self.dz["C"])
+            full = ~(caseA | caseB)
+            needA = (full | caseB)[:, None] | (caseA[:, None] & ifA)
+            needB = (full | caseA)[:, None] | (caseB[:, None] & ifB)
+        else:
+            needA, needB = ones_a, ones_b
+        ma, aa = torch.nonzero(needA, as_tuple=True)
+        mb, bb = torch.nonzero(needB, as_tuple=True)
+        bb = bb + Na
+        # entries: free A, free B, complex A, complex B
+        m_e = torch.cat([ma, mb, ma, mb])
+        a_e = torch.cat([aa, bb, aa, bb])
+        kind = torch.cat([torch.zeros_like(ma), torch.ones_like(mb),
+                          torch.full_like(ma, 2), torch.full_like(mb, 2)])
+        zo = torch.where(kind == 0, zA[m_e], torch.where(kind == 1, zB[m_e], zC[m_e]))
+        dzt = torch.tensor([self.dz["A"], self.dz["B"], self.dz["C"]], device=dev, dtype=X.dtype)
+        sa = self._surface_entries(X, m_e, a_e, zo, dzt[kind], kind == 2, dyn, chunk_entries)
+        sign = torch.where(kind == 2, -1.0, 1.0).to(X.dtype)
+        bsa = torch.zeros(M, device=dev, dtype=torch.float64)
+        des = torch.zeros(M, device=dev, dtype=torch.float64)
+        bsa.index_add_(0, m_e, (sign * sa).double())
+        des.index_add_(0, m_e, (-sign * self.asp[a_e] * sa).double())
         return bsa.cpu().numpy(), des.cpu().numpy()
 
     def nbA_c(self):
@@ -476,6 +554,8 @@ class SurfaceBatch:
             d = torch.cdist(xa, xb, compute_mode="donot_use_mm_for_euclid_dist")
             out_masks.append(d < rA[None, :, None] + rB[None, None, :])    # (m, Na, Nb)
             KI = max(KI, int(out_masks[-1].sum(2).max()), int(out_masks[-1].sum(1).max()))
+        ifA = torch.cat([mk.any(2) for mk in out_masks])
+        ifB = torch.cat([mk.any(1) for mk in out_masks])
         dyn = -torch.ones(M, s.N, KI, dtype=torch.int64, device=s.dev)
         m0 = 0
         ar_b = torch.arange(s.Nb, device=s.dev)
@@ -491,35 +571,38 @@ class SurfaceBatch:
             v = torch.gather(mt, 2, o)
             dyn[m0:m0 + m, Na:] = torch.where(v, ar_a[o], torch.full_like(o, -1))
             m0 += m
-        return dyn
+        return dyn, ifA, ifB
 
-    def _surface(self, X, rad, nb, dyn, dz, chunk):
-        """Per-atom CNS surface. X (M, n, 3); nb (n, Ks) static neighbours
-        (-1 pad); dyn (M, n, KI) or None. Returns (M, n)."""
-        M, n = X.shape[0], X.shape[1]
+    def _surface_entries(self, X, m_e, a_e, zo, dz_e, cplx, dyn, chunk):
+        """CNS surface of atom a_e[i] of model m_e[i], sliced by the planes
+        zo[i] + k dz_e[i]; neighbours: its own molecule (static lists) plus, if
+        cplx[i], the other molecule (dyn). Same arithmetic as
+        energy_gpu.RigidScorer.surface. Returns (E,)."""
         dev, dt = X.device, X.dtype
+        rad = self.rad
+        nbC = torch.cat([self.nbA_c(), self.nbB_c()], 0)                    # (N, Ks)
+        KI = dyn.shape[2]
         two_pi = 2.0 * math.pi
-        zorg = (X[:, :, 2] - rad[None]).min(1).values                        # (M,)
-        S = int(math.ceil(2.0 * float(rad.max()) / dz)) + 2
-        out = torch.zeros(M * n, device=dev, dtype=dt)
-        Xf = X.reshape(M * n, 3)
+        S = int(math.ceil(2.0 * float(rad.max()) / float(dz_e.min()))) + 2 if dz_e.numel() else 0
+        E = m_e.numel()
+        out = torch.zeros(E, device=dev, dtype=dt)
         ar = torch.arange(S, device=dev, dtype=dt)
-        for c0 in range(0, M * n, chunk):
-            c1 = min(M * n, c0 + chunk)
-            e = torch.arange(c0, c1, device=dev)
-            mi, ai = e // n, e % n
-            xi, Ri = Xf[e], rad[ai]
-            zo = zorg[mi]
-            k_lo = torch.floor((xi[:, 2] - Ri - zo) / dz) + 1.0
+        for c0 in range(0, E, chunk):
+            c1 = min(E, c0 + chunk)
+            mi, ai = m_e[c0:c1], a_e[c0:c1]
+            xi, Ri = X[mi, ai], rad[ai]
+            zor, dz = zo[c0:c1], dz_e[c0:c1]
+            k_lo = torch.floor((xi[:, 2] - Ri - zor) / dz) + 1.0
             k = k_lo[:, None] + ar[None, :]
-            z = zo[:, None] + k * dz                                         # (m, S)
+            z = zor[:, None] + k * dz[:, None]                               # (m, S)
             dzi = (z - xi[:, 2:3]).abs()
             pv = (z > xi[:, 2:3] - Ri[:, None]) & (z < xi[:, 2:3] + Ri[:, None]) & (k >= 1)
-            D = dz / 2.0 + torch.minimum(torch.full_like(dzi, dz / 2.0), Ri[:, None] - dzi)
+            hdz = (dz / 2.0)[:, None]
+            D = hdz + torch.minimum(hdz.expand_as(dzi), Ri[:, None] - dzi)
             r = torch.sqrt(torch.clamp(Ri[:, None] ** 2 - dzi ** 2, min=0.0))
-            o = nb[ai]                                                       # (m, Ks)
-            if dyn is not None:
-                o = torch.cat([o, dyn[mi, ai]], 1)
+            dy_ = torch.where(cplx[c0:c1, None], dyn[mi, ai], torch.full((c1 - c0, KI), -1,
+                                                                          dtype=torch.int64, device=dev))
+            o = torch.cat([nbC[ai], dy_], 1)
             v = o >= 0
             oc = o.clamp(min=0)
             xn = X[mi[:, None], oc]                                          # (m, K, 3)
@@ -557,7 +640,7 @@ class SurfaceBatch:
             buried = seg.sum(-1)
             phi = torch.where(inside_nb.any(-1), torch.zeros_like(buried), two_pi - buried)
             out[c0:c1] = Ri * (phi * D * pv).sum(-1)
-        return out.view(M, n)
+        return out
 
 
 # ----------------------------------------------------------------------------
@@ -793,16 +876,21 @@ class Docker:
             self.p[i, 1] = R180 @ (pB[a] - xa_l) + xa_l
 
 
-def choose_best(sysm, cands, bsa, desolv):
+def choose_best(sysm, cands):
     """bestener.cns: the first candidate is kept unless a later one has a
-    strictly lower etot. cands: list of dicts with vdw, elec, air; bsa/desolv
-    per candidate. Returns the index of the kept candidate."""
+    strictly lower etot = w_vdw*vdw + w_elec*elec + w_air*air.
+
+    The bsa and desolvation terms of bestener's etot are ZERO as the CNS
+    script executes: bestener.cns sets $bsa = $desolv = 0 and then inlines
+    bsa.cns, which stores its results in $saburied and $edesolv (it assigns
+    $bsa/$desolv only when there is a single molecule). A first GPU version
+    that used the real bsa/desolv here gave a visibly different ensemble on a
+    dev pair (desolvation median -1.3 lower, AIR and elec worse; KS p ~ 1e-29),
+    which is how this was found. Returns the index of the kept candidate."""
     w = sysm.w
     best, bi = None, 0
     for k, c in enumerate(cands):
-        b = bsa[k] if bsa[k] >= 15 else -999999.0
-        e = (w["vdw"] * c["vdw"] + w["elec"] * c["elec"] + w["air"] * c["air"]
-             + w["bsa"] * b + w["desolv"] * desolv[k])
+        e = w["vdw"] * c["vdw"] + w["elec"] * c["elec"] + w["air"] * c["air"]
         if best is None or e < best:
             best, bi = e, k
     return bi

@@ -41,13 +41,42 @@ rg, rc = ev(G, torch.float32), ev(C, torch.float64)
 for j, name in enumerate(["vdw", "elec", "air", "Hx", "Hy", "Hz", "Tx", "Ty", "Tz"]):
     err = np.abs(rg[:, j] - rc[:, j]); rel = err / np.maximum(1.0, np.abs(rc[:, j]))
     print(f"  {name:5s} max rel err fp32 vs fp64 {rel.max():.2e}  (median |ref| {np.median(np.abs(rc[:, j])):.3g})")
+# Triton kernels vs the PyTorch path (same device, fp32), and timing split
+import os
+os.environ["H3GPU_NO_TRITON"] = "1"
+Gp = pg.DockSystem(xin, ia, ib, ti, q, A, B, rest, rad, asp, params, device="cuda", dtype=torch.float32)
+os.environ["H3GPU_NO_TRITON"] = "0"
+print("  triton:", G.triton, "torch path:", not Gp.triton)
+rp = ev(Gp, torch.float32)
+for j, name in enumerate(["vdw", "elec", "air", "Hx", "Hy", "Hz", "Tx", "Ty", "Tz"]):
+    print(f"  {name:5s} triton vs torch max rel {np.abs(rg[:, j] - rp[:, j]).max() / max(1.0, np.abs(rp[:, j]).max()):.2e}")
+rep = 32
+TT = lambda a: torch.as_tensor(np.concatenate([a] * rep), device="cuda", dtype=torch.float32)
+Mb, tb_ = TT(Ms), TT(ts)
+ab = torch.as_tensor(np.concatenate([acts] * rep), device="cuda")
+onb = torch.ones(64 * rep, device="cuda"); zb = torch.zeros(64 * rep, device="cuda")
+for lab, S_ in (("triton", G), ("torch", Gp)):
+    for term, (wv_, sa_) in (("nonbonded", (onb, zb)), ("air", (zb, 32 * onb))):
+        S_.evaluate(Mb, tb_, wv_, wv_, sa_, ab); torch.cuda.synchronize()
+        t0 = time.time()
+        for _ in range(3):
+            S_.evaluate(Mb, tb_, wv_, wv_, sa_, ab)
+        torch.cuda.synchronize()
+        print(f"  timing {lab:6s} {term:9s}: {(time.time() - t0) / 3 * 1000:.1f} ms per {64 * rep} models")
+del Gp
 # surfaces
 X = np.stack([G.coords(*G.initial(5918 + k)[1:]) for k in range(4)])
 for k in range(4):   # bring into contact
     pass
+Xc0 = []
+for k in range(8):   # contact poses for the surface check
+    act, RA, pA, RB, pB = G.initial(6918 + k)
+    pB = pA + (pB - pA) / np.linalg.norm(pB - pA) * (14.0 + k)
+    Xc0.append(G.coords(RA, pA, RB, pB))
+X = np.array(Xc0)
 bg, dg = G.surf.bsa_desolv(torch.as_tensor(X, device="cuda", dtype=torch.float32))
-bc, dc = C.surf.bsa_desolv(torch.as_tensor(X, dtype=torch.float64))
-print("  surface (separated poses) bsa gpu", np.round(bg, 3), "cpu", np.round(bc, 3), "desolv", np.round(dg, 4), np.round(dc, 4))
+bc, dc = C.surf.bsa_desolv(torch.as_tensor(X, dtype=torch.float64), shortcut=False)
+print("  surface (contact poses; gpu fp32 shortcut vs cpu fp64 full) bsa gpu", np.round(bg, 3), "cpu", np.round(bc, 3), "desolv", np.round(dg, 4), np.round(dc, 4))
 # throughput probe
 D = pg.Docker(G, nslots=min(2048, nbench))
 t0 = time.time(); res = []
