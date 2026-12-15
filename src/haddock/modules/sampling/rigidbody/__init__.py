@@ -237,6 +237,22 @@ class HaddockModule(BaseCNSModule):
 
         self.restraints_guardrail(ambig_fnames)
 
+        if self.params.get("gpu", False):
+            # Experimental GPU path (AI-written, not yet reviewed by a human):
+            # same models, seeds, names and REMARKs as the CNS jobs below.
+            from haddock.modules.sampling.rigidbody.gpu.engine import run_rigidbody_gpu
+
+            self.log("gpu=true: running the rigid-body protocol on the GPU")
+            try:
+                self.output_models = run_rigidbody_gpu(
+                    self, models_to_dock, sampling_factor, ambig_fnames
+                )
+            except NotImplementedError as e:
+                self.finish_with_error(e)
+            self.log("GPU rigid-body docking has finished")
+            self._score_and_export()
+            return
+
         self.log("Preparing CNS jobs...")
         if self.params["mode"] != "local":
             # Note: `batch` and (pseudo)-`mpi` mode uses files to communicate and cannot extract the information from the task object.
@@ -261,7 +277,10 @@ class HaddockModule(BaseCNSModule):
         engine = Engine(jobs)
         engine.run()
         self.log("CNS jobs have finished")
+        self._score_and_export()
 
+    def _score_and_export(self) -> None:
+        """Score the output models from their REMARKs and write io.json."""
         # Get the weights according to CNS parameters
         _weight_keys = ("w_vdw", "w_elec", "w_desolv", "w_air", "w_bsa")
         weights = {e: self.params[e] for e in _weight_keys}

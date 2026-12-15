@@ -216,3 +216,34 @@ conclusion : energy function parity established. Next: GPU rigid-body docking
              protocol (random start, it0 minimisation) producing CNS-format
              models 1..N with seed iniseed+model, then Gate 2/3.
 (Result recorded in session 5, 15:05; the session that ran it ended first.)
+
+## rigidbody — batched GPU docking engine written; CPU-verified — 2026-12-15 15:25
+No try used for this (interactive CPU checks, light).
+- New: gpu/zxcgr_batch.py (vectorised ZXCGR state machine), gpu/protocol_gpu.py
+  (DockSystem: tile-culled vdw/elec + AIR with analytic rigid-body force/torque
+  in the receptor frame; Docker: slot pool running the full rigidbody.cns
+  protocol per model; SurfaceBatch: CNS surface batched over poses),
+  gpu/engine.py (module glue: PDB/REMARK writing, CNS run for the pose-
+  independent REMARK constants), rigidbody `gpu` parameter (default false).
+- Checks (float64 on CPU): batched ZXCGR = scalar zxcgr_ref call for call on 192
+  test problems (same ier and ncalls, x to 5e-12); energies vs energy_ref exact,
+  forces/torques to 1e-13 relative; bsa/desolv = solvation_ref exactly.
+- Protocol vs protocol_ref (same seeds 918-920): the 10 AIR-only phases match
+  call for call; the first full-energy minimisation diverges. Per-call energy
+  trace shows textbook chaos (rel. diff 1e-15 at call 0, 1e-13 at 30, 1e-9 at
+  70, 1e-5 at 110, 1e-3 at 150): same algorithm, different rounding order.
+- End-to-end haddock3 run (topoaa + rigidbody gpu=true on CPU, 6 models)
+  completes; io.json, names, seeds 918-923, REMARKs as CNS.
+- FINDING for later stages: this checkout's (3105ef38) toppar differs from the
+  installed 2026.5.0 reference (carbohydrate.param/.top: 9 extra lines). It is
+  not cosmetic: CNS's protein bond energy on PeNi4 is 458.807 with it vs
+  458.822 with the reference toppar (same binary, md5 identical). Irrelevant to
+  rigidbody scores (bonds are not in score/metrics; nonbonded params come from
+  protein-allhdg5-4.param, identical), but GPU flexref/emref parity on bonded
+  terms must use the reference toppar or it measures a parameter change.
+
+## rigidbody try 3/12 — 2026-12-15 15:27 — submitted
+hypothesis : GPU engine runs 10,000 models on a dev pair well under the 5x
+             budget (PeNi4 CPU stage 6,304 s -> need < 1,260 s), fp32 energies
+             agree with fp64.
+job        : 9977627 gpu3090short runs/rigidbody/try_003_20261215-152714

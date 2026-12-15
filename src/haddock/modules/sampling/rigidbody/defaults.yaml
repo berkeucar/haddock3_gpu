@@ -4514,3 +4514,56 @@ int_20_20:
     This can be used for example in ensemble docking to have two molecules binding to the same site without seeing eachother.
   group: 'interaction matrix'
   explevel: hidden
+gpu:
+  default: false
+  type: boolean
+  title: Run the rigid-body protocol on a GPU (experimental)
+  short: Experimental batched GPU implementation of the rigidbody protocol (AI-written, not yet reviewed by a human).
+  long: If true, the rigid-body docking protocol of rigidbody.cns is run for all
+    models at once on a CUDA GPU with PyTorch instead of one CNS job per model.
+    Same seeds (iniseed + model number), output names, REMARK lines and io.json
+    as the CNS path. Supports only two molecules with ambiguous restraints and
+    the default protocol options; anything else stops with an error. Written by
+    an AI agent and not yet reviewed by a human; CNS remains the reference.
+  group: 'gpu'
+  explevel: guru
+gpu_slots:
+  default: 2048
+  type: integer
+  min: 1
+  max: 65536
+  title: Number of models minimised concurrently on the GPU
+  short: Number of models minimised concurrently on the GPU.
+  long: Number of models minimised concurrently on the GPU (gpu = true only).
+  group: 'gpu'
+  explevel: guru
+gpu_surface_batch:
+  default: 256
+  type: integer
+  min: 1
+  max: 65536
+  title: Models per surface batch
+  short: Finished models whose surfaces are computed together (gpu = true only).
+  long: Finished models whose buried surface and desolvation are computed together (gpu = true only).
+  group: 'gpu'
+  explevel: guru
+gpu_writers:
+  default: 4
+  type: integer
+  min: 1
+  max: 64
+  title: PDB writer processes
+  short: Number of processes writing output PDB files (gpu = true only).
+  long: Number of processes writing output PDB files (gpu = true only).
+  group: 'gpu'
+  explevel: guru
+gpu_device:
+  default: cuda
+  type: string
+  minchars: 1
+  maxchars: 20
+  title: Torch device
+  short: Torch device for gpu = true (e.g. cuda, cuda:1, cpu for testing).
+  long: Torch device for gpu = true (e.g. cuda, cuda:1, cpu for testing).
+  group: 'gpu'
+  explevel: guru
