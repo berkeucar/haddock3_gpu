@@ -1,0 +1,17 @@
+Traceback (most recent call last):
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/rigidbody/eval/scripts/t_gpu.py", line 15, in <module>
+    params, names = parity.setup(pair, work)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/rigidbody/try_006_20261215-164318/src_snapshot/haddock/modules/sampling/rigidbody/gpu/parity.py", line 79, in setup
+    run = Path(pair_row(pair)["haddock_run"])
+               ^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/rigidbody/try_006_20261215-164318/src_snapshot/haddock/modules/sampling/rigidbody/gpu/parity.py", line 55, in pair_row
+    held = set((GA / "panels" / "validation_pairs.txt").read_text().split())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/.conda/envs_dir/docking/lib/python3.11/pathlib.py", line 1058, in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/.conda/envs_dir/docking/lib/python3.11/pathlib.py", line 1044, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/rigidbody/try_006_20261215-164318/gpu_agent/panels/validation_pairs.txt'

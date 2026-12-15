@@ -34,7 +34,8 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 SRC = HERE.parents[4]                     # .../src
 REPO = SRC.parent
-GA = REPO / "gpu_agent"
+# the campaign folder; set H3GPU_GA when running from a copy of src/
+GA = Path(os.environ.get("H3GPU_GA", str(REPO / "gpu_agent")))
 CNS_DIR = HERE.parent / "cns"
 # CNS is run from the unmodified reference install that made the original
 # runs, with the same minimal environment HADDOCK's CNSJob gives it (only

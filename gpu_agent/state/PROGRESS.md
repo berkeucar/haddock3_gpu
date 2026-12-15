@@ -303,3 +303,9 @@ conclusion : (found in parallel on CPU) plain float32 changes how ZXCGR ends:
              fp32-on-fp64-differences kept as an option): {0:51, 129:3, 131:6}.
              Triton fp64 kernels = torch fp64 path to 1e-16 (interpreter).
              This also makes docking GPU-bound, which should lift utilisation.
+
+## rigidbody try 6/12 — 2026-12-15 16:43 — wasted (my error)
+job        : 9977690 — failed after 29 s: parity.py located gpu_agent/ relative to
+             its own file, which inside the new src snapshot is wrong. Fixed
+             (H3GPU_GA env var); the snapshot path of the try script is now
+             dry-run on hpce705 (CPU emulation of t_gpu.py) before submitting.

@@ -60,6 +60,17 @@
    "stage": "rigidbody",
    "submitted": "2026-12-15 16:26:28"
   },
+  "9977690": {
+   "desc": "bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/rigidbody/eval/scripts/rb_gpu_try.sh 1024 PeNi4_vs_ompC_ATCC_25922:4096 LoGi1_vs_sltY_BAA_2469:4096",
+   "kind": "try",
+   "n": 6,
+   "note": "wasted: parity.py GA path wrong inside src snapshot (my error)",
+   "partition": "gpu3090short",
+   "recorded": "2026-12-15 16:46:01",
+   "result": "fail",
+   "stage": "rigidbody",
+   "submitted": "2026-12-15 16:43:21"
+  },
   "hpce705:2931576": {
    "acct_state": "COMPLETED",
    "desc": "bash gpu_agent/runs/stage0_baseline/eval/scripts/try_platform.sh PeNi4_vs_ompC_ATCC_25922",

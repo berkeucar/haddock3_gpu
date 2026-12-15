@@ -15,6 +15,7 @@ out=${H3GPU_RUN_DIR:?}
 mkdir -p $out/src_snapshot
 tar -C $GA/../src --exclude=__pycache__ -cf - haddock | tar -C $out/src_snapshot -xf -
 export PYTHONPATH=$out/src_snapshot
+export H3GPU_GA=$GA
 (cd $GA/.. && git rev-parse HEAD && git status --short src | head -20) > $out/src_snapshot/GIT_STATE.txt
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
 python $GA/runs/rigidbody/eval/scripts/t_gpu.py ${1%%:*} $nbench $out/proj.json
