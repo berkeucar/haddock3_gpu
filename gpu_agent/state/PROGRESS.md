@@ -263,3 +263,26 @@ conclusion : BUG (mine): bestener.cns zeroes $bsa/$desolv and bsa.cns writes
              bsa/desolv; verified = full = NumPy ref, both cases, 7x faster) and
              fused Triton kernels for nonbonded tiles and AIR (= torch path to
              3e-7 in TRITON_INTERPRET).
+
+## rigidbody try 4/12 — 2026-12-15 15:59 — speed OK, ensemble OK, utilisation too low
+hypothesis : bestener fix removes the ensemble bias; surface shortcut + Triton
+             make the module much faster.
+job        : 9977643 gpu3090short runs/rigidbody/try_004_20261215-155900
+result     : Triton vs torch on GPU <= 8e-7 rel, 30x (nonbonded) / 45x (AIR)
+             faster. Module time PeNi4 168 s (CPU 6,304 s: 37.5x), LoGi1 352 s
+             (CPU 25,539 s: 72x). Dev ensembles vs CPU (KS, all 10,000 models):
+             PeNi4 score .14 vdw .10 elec .0035 air .60 desolv .56 bsa .99;
+             LoGi1 score .11 vdw .72 elec .90 air .063 desolv .59 bsa .39 --
+             the bias is gone (PeNi4 elec p=.0035 is 1 of 12 tests; watch it).
+             Gate-2 utilisation in the module window: PeNi4 14 %, LoGi1 52 %
+             (need >= 70 %). GPU eval is now ~20 % of docking time; the rest
+             is host Python (per-slot phase transitions ~200 us each, ~57 per
+             round), serial post-scoring of 10,000 PDBs (37 s) and setup/CNS.
+             Also: evals/model 525 vs 368 in try 3 (torch path); unexplained,
+             to be checked with per-phase traces.
+conclusion : rewrite driver: vectorised phase transitions, prepare/complete
+             split with two pools on separate CUDA streams (host works on one
+             while GPU evaluates the other), HaddockModel scoring inside the
+             writer processes, CNS constants run in a thread. CPU re-checks:
+             phases 0-14 identical traces; GPU runs are not bit-reproducible
+             (batch composition / atomics change rounding; chaotic minimiser).

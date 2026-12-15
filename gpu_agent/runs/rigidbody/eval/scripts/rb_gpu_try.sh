@@ -5,17 +5,19 @@
 set -euo pipefail
 GA=/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent
 nbench=${1:?nbench}; shift
-for pair in "$@"; do
+for ps in "$@"; do
+  pair=${ps%%:*}
   grep -qx "$pair" $GA/panels/dev_pairs.txt || { echo "not a dev pair: $pair"; exit 2; }
 done
 export PYTHONPATH=$GA/../src
 out=${H3GPU_RUN_DIR:?}
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
-python $GA/runs/rigidbody/eval/scripts/t_gpu.py $1 $nbench $out/proj.json
+python $GA/runs/rigidbody/eval/scripts/t_gpu.py ${1%%:*} $nbench $out/proj.json
 T0=$(date +%s)
-for pair in "$@"; do
+for ps in "$@"; do
+pair=${ps%%:*}; slots=${ps##*:}; [ "$slots" = "$ps" ] && slots=2048
 el=$(( $(date +%s) - T0 ))
-if [ "$el" -gt 900 ]; then echo "skip $pair: ${el}s used"; continue; fi
+if [ "$el" -gt 1200 ]; then echo "skip $pair: ${el}s used"; continue; fi
 samp=10000
 W=$(python - <<PY
 import csv
@@ -23,12 +25,13 @@ for r in csv.DictReader(open("$GA/panels/pair_index.csv")):
     if r["pair"] == "$pair": print(r["work_dir"])
 PY
 )
-R=$out/hrun_$pair; mkdir -p $R
+R=$out/hrun_${pair}_$slots; mkdir -p $R
 cp $W/receptor_rechain.pdb $W/peptide_rechain.pdb $W/${pair}_ambig.tbl $R/
 cat > $R/gpu.cfg <<CFG
 run_dir = "run"
 mode = "local"
 postprocess = false
+clean = false
 ncores = ${SLURM_CPUS_PER_TASK:-8}
 molecules = ["receptor_rechain.pdb", "peptide_rechain.pdb"]
 [topoaa]
@@ -38,7 +41,7 @@ ntrials = 1
 ambig_fname = "${pair}_ambig.tbl"
 npart = 2
 gpu = true
-gpu_slots = 2048
+gpu_slots = $slots
 gpu_writers = 6
 CFG
 cd $R

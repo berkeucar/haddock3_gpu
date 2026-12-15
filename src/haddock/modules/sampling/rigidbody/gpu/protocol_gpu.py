@@ -677,40 +677,46 @@ def dof_mask(groups, trans):
     return m
 
 
+KIND_MIN, KIND_BEST, KIND_ROT, KIND_DONE = 0, 1, 2, 3
+
+
+class PhaseTable:
+    """build_phases() as arrays indexed by phase number (last entry = done)."""
+
+    def __init__(self, phases, ambig_scale):
+        code = {"min": KIND_MIN, "best": KIND_BEST, "rot180": KIND_ROT}
+        self.kind = np.array([code[p["kind"]] for p in phases] + [KIND_DONE])
+        self.mask = np.array([dof_mask(p["groups"], p["trans"]) if p["kind"] == "min"
+                              else np.zeros(12) for p in phases] + [np.zeros(12)])
+        self.nvar = self.mask.sum(1).astype(np.int64)
+        self.acc = np.array([3 * len(p["groups"]) * p["tole"] ** 2 if p["kind"] == "min" else 0.0
+                             for p in phases] + [0.0])
+        self.nstep = np.array([p.get("nstep", 0) for p in phases] + [0], dtype=np.int64)
+        self.drop = np.array([p.get("drop", 0.0) for p in phases] + [0.0])
+        self.full = np.array([p.get("full", True) for p in phases] + [True])
+        self.scale = np.array([p.get("scale", ambig_scale) if p["kind"] == "min" else ambig_scale
+                               for p in phases] + [ambig_scale])
+
+
 class Docker:
-    """Run the rigidbody protocol for many models, ``nslots`` at a time.
+    """One pool of ``nslots`` models advancing through the rigidbody protocol.
 
-    ``run(models)`` yields one dict per finished model (order of completion):
-    model, seed, active, poses + energies of the two bestener candidates."""
+    Work is split in ``prepare()`` (build this round's energy requests and
+    launch them on the GPU, on this pool's CUDA stream) and ``complete()``
+    (wait, feed the minimisers, advance phases, return finished models), so
+    that two pools can alternate: the host works on one while the GPU
+    evaluates the other (``run_pools``). The arithmetic does not depend on
+    how pools are interleaved."""
 
-    def __init__(self, sysm, nslots=1024, log=None):
+    def __init__(self, sysm, nslots=1024, queue=None, stream=None):
         self.s = sysm
-        self.P = nslots
-        self.ph = build_phases(sysm.ambig_scale)
-        self.zx = BatchZXCGR(nslots, 12)
-        self.log = log or (lambda *a: None)
+        self.P = P = nslots
+        self.pt = PhaseTable(build_phases(sysm.ambig_scale), sysm.ambig_scale)
+        self.zx = BatchZXCGR(P, 12)
+        self.queue = queue if queue is not None else []
+        self.stream = stream
         self.stats = dict(rounds=0, evals=0, t_eval=0.0, t_host=0.0)
-
-    def _pose_from_x(self, i):
-        X = self.zx.x[i]
-        RA = euler_b(X[:, 0:3]) @ self.R0[i, 0]
-        RB = euler_b(X[:, 6:9]) @ self.R0[i, 1]
-        pA = self.p0[i, 0] + X[:, 3:6]
-        pB = self.p0[i, 1] + X[:, 9:12]
-        return RA, pA, RB, pB
-
-    def _rel(self, RA, pA, RB, pB):
-        Mr = np.einsum("sji,sjk->sik", RA, RB)                 # RA^T RB
-        tr = np.einsum("sji,sj->si", RA, pB - pA)              # RA^T (pB - pA)
-        return Mr, tr
-
-    def _to_dev(self, a):
-        return torch.as_tensor(a, device=self.s.dev, dtype=self.s.dt)
-
-    def run(self, models, seeds):
-        s, P, zx = self.s, self.P, self.zx
-        K = s.K
-        queue = list(zip(models, seeds))[::-1]
+        K = sysm.K
         self.model = -np.ones(P, dtype=np.int64)
         self.seed = np.zeros(P, dtype=np.int64)
         self.phase = np.zeros(P, dtype=np.int64)
@@ -720,95 +726,141 @@ class Docker:
         self.R0 = np.zeros((P, 2, 3, 3))
         self.p0 = np.zeros((P, 2, 3))
         self.mask = np.zeros((P, 12))
-        self.best = [[] for _ in range(P)]
-        self.pending_best = np.zeros(P, bool)     # waiting for a bestener evaluation
-        self.trace = [[] for _ in range(P)]       # (phase, ier, ncalls) per minimisation
+        self.pending_best = np.zeros(P, bool)
+        self.nbest = np.zeros(P, dtype=np.int64)
+        self.bR = np.zeros((P, 2, 2, 3, 3))
+        self.bp = np.zeros((P, 2, 2, 3))
+        self.be = np.zeros((P, 2, 3))
+        self.trace = [[] for _ in range(P)]
+        cuda = sysm.dev.type == "cuda"
+        self.out_cpu = torch.empty((P, 9), dtype=torch.float64, pin_memory=cuda)
 
-        def load(i):
-            if not queue:
+    # -------------------------------------------------------------- helpers
+    def _poses(self, i):
+        X = self.zx.x[i]
+        RA = euler_b(X[:, 0:3]) @ self.R0[i, 0]
+        RB = euler_b(X[:, 6:9]) @ self.R0[i, 1]
+        return RA, self.p0[i, 0] + X[:, 3:6], RB, self.p0[i, 1] + X[:, 9:12]
+
+    @staticmethod
+    def _rel(RA, pA, RB, pB):
+        return (np.einsum("sji,sjk->sik", RA, RB),            # RA^T RB
+                np.einsum("sji,sj->si", RA, pB - pA))          # RA^T (pB - pA)
+
+    def _dev(self, a):
+        return torch.as_tensor(a, device=self.s.dev, dtype=self.s.dt)
+
+    def _kind(self, i):
+        return self.pt.kind[np.clip(self.phase[i], 0, len(self.pt.kind) - 1)]
+
+    def fill(self, idx=None):
+        """Load queued models into free slots idx (default: all free)."""
+        if idx is None:
+            idx = np.nonzero(self.model < 0)[0]
+        loaded = []
+        for i in idx:
+            if not self.queue:
                 self.model[i] = -1
-                return False
-            m, sd = queue.pop()
-            act, RA, pA, RB, pB = s.initial(sd)
-            self.model[i], self.seed[i], self.active[i] = m, sd, act
-            self.R[i] = (RA, RB)
-            self.p[i] = (pA, pB)
-            self.phase[i] = -1
-            self.best[i] = []
-            self.trace[i] = []
-            return True
-
-        def enter(i):
-            """Advance slot i to its next phase until it needs the GPU."""
-            while True:
-                self.phase[i] += 1
-                if self.phase[i] >= len(self.ph):
-                    return "done"
-                ph = self.ph[self.phase[i]]
-                if ph["kind"] == "min":
-                    self.R0[i] = self.R[i]
-                    self.p0[i] = self.p[i]
-                    self.mask[i] = dof_mask(ph["groups"], ph["trans"])
-                    ng = len(ph["groups"])
-                    zx.start([i], 3 * ng * ph["tole"] ** 2, ph["nstep"], ph["drop"],
-                             int(self.mask[i].sum()))
-                    return "min"
-                if ph["kind"] == "best":
-                    self.pending_best[i] = True
-                    return "best"
-                if ph["kind"] == "rot180":
-                    return "rot180"
-
-        for i in range(P):
-            if load(i):
-                enter(i)
-        finished = []
-        stall = 0
-        while True:
-            t0 = time.time()
-            # ---- slots that need a rotation180 step (batched geometry)
-            rot = np.nonzero((self.model >= 0) & ~self.pending_best
-                             & (zx.lab != -1) & self._is_kind("rot180"))[0]
-            if rot.size:
-                self._rot180(rot)
-                for i in rot:
-                    enter(i)
-            # ---- requests for this round
-            mins = np.nonzero((self.model >= 0) & (zx.lab == -1) & self._is_kind("min"))[0]
-            bests = np.nonzero((self.model >= 0) & self.pending_best)[0]
-            if mins.size == 0 and bests.size == 0:
-                if not (self.model >= 0).any():
-                    break
-                stall += 1
-                if stall > 3:
-                    raise RuntimeError("rigidbody GPU driver stalled")
                 continue
-            stall = 0
+            m, sd = self.queue.pop()
+            act, RA, pA, RB, pB = self.s.initial(sd)
+            self.model[i], self.seed[i], self.active[i] = m, sd, act
+            self.R[i, 0], self.R[i, 1], self.p[i, 0], self.p[i, 1] = RA, RB, pA, pB
+            self.phase[i] = -1
+            self.nbest[i] = 0
+            self.trace[i] = []
+            loaded.append(i)
+        if loaded:
+            self._enter(np.array(loaded))
+
+    def _enter(self, idx):
+        """Advance slots idx to their next phase. Returns slots that are done."""
+        pt = self.pt
+        self.phase[idx] += 1
+        ph = self.phase[idx]
+        k = pt.kind[ph]
+        mi = idx[k == KIND_MIN]
+        if mi.size:
+            phm = self.phase[mi]
+            self.R0[mi] = self.R[mi]
+            self.p0[mi] = self.p[mi]
+            self.mask[mi] = pt.mask[phm]
+            self.zx.start(mi, pt.acc[phm], pt.nstep[phm], pt.drop[phm], pt.nvar[phm])
+        self.pending_best[idx[k == KIND_BEST]] = True
+        return idx[k == KIND_DONE]
+
+    def _rot180(self, idx):
+        RA, pA, RB, pB = self.R[idx, 0], self.p[idx, 0], self.R[idx, 1], self.p[idx, 1]
+        Mr, tr = self._rel(RA, pA, RB, pB)
+        xa, xb, ok = self.s.interface_centres(self._dev(Mr), self._dev(tr))
+        # no contacts: CNS skips the rotation and its two minimisations; the
+        # second bestener then sees the same pose.
+        self.phase[idx[~ok]] += 2
+        g = np.nonzero(ok)[0]
+        if g.size:
+            i = idx[g]
+            xa_l = np.einsum("sij,sj->si", RA[g], xa[g]) + pA[g]
+            xb_l = np.einsum("sij,sj->si", RA[g], xb[g]) + pA[g]
+            u = xa_l - xb_l
+            u /= np.linalg.norm(u, axis=1)[:, None]
+            R180 = 2.0 * u[:, :, None] * u[:, None, :] - np.eye(3)[None]
+            self.R[i, 1] = R180 @ RB[g]
+            self.p[i, 1] = np.einsum("sij,sj->si", R180, pB[g] - xa_l) + xa_l
+        return self._enter(idx)
+
+    # ------------------------------------------------------------ the round
+    def prepare(self):
+        """Launch this round's evaluations. Returns a handle or None (idle)."""
+        t0 = time.time()
+        ctx = torch.cuda.stream(self.stream) if self.stream is not None else _null()
+        with ctx:
+            live = self.model >= 0
+            kind = self._kind(np.arange(self.P))
+            rot = np.nonzero(live & (kind == KIND_ROT) & ~self.pending_best)[0]
+            done_early = self._rot180(rot) if rot.size else np.zeros(0, dtype=np.int64)
+            kind = self._kind(np.arange(self.P))
+            mins = np.nonzero(live & (self.zx.lab == -1) & (kind == KIND_MIN))[0]
+            bests = np.nonzero(live & self.pending_best)[0]
             idx = np.concatenate([mins, bests])
+            if idx.size == 0:
+                self.stats["t_host"] += time.time() - t0
+                return None if not live.any() else dict(idle=True, done=done_early)
             nm = mins.size
-            RA, pA, RB, pB = self._pose_from_x(mins) if nm else (np.zeros((0, 3, 3)),) * 4
             if nm:
+                RA, pA, RB, pB = self._poses(mins)
                 self.R[mins, 0], self.p[mins, 0], self.R[mins, 1], self.p[mins, 1] = RA, pA, RB, pB
-            RA = self.R[idx, 0]
-            RB = self.R[idx, 1]
-            pA = self.p[idx, 0]
-            pB = self.p[idx, 1]
-            Mr, tr = self._rel(RA, pA, RB, pB)
-            full = np.array([self.ph[self.phase[i]].get("full", True) for i in idx])
-            scale = np.array([self.ph[self.phase[i]].get("scale", s.ambig_scale)
-                              if self.ph[self.phase[i]]["kind"] == "min" else s.ambig_scale
-                              for i in idx])
-            wv = full.astype(float)
+            Mr, tr = self._rel(self.R[idx, 0], self.p[idx, 0], self.R[idx, 1], self.p[idx, 1])
+            ph = np.clip(self.phase[idx], 0, len(self.pt.kind) - 1)
+            wv = self.pt.full[ph].astype(float)
+            sc = self.pt.scale[ph]
             t1 = time.time()
-            res = s.evaluate(self._to_dev(Mr), self._to_dev(tr), self._to_dev(wv), self._to_dev(wv),
-                             self._to_dev(scale), torch.as_tensor(self.active[idx], device=s.dev),
-                             grad=True).cpu().numpy()
-            t2 = time.time()
-            self.stats["t_eval"] += t2 - t1
+            out = self.s.evaluate(self._dev(Mr), self._dev(tr), self._dev(wv), self._dev(wv),
+                                  self._dev(sc), torch.as_tensor(self.active[idx], device=self.s.dev))
+            buf = self.out_cpu[:idx.size]
+            buf.copy_(out, non_blocking=self.stream is not None)
+            ev = None
+            if self.stream is not None:
+                ev = torch.cuda.Event()
+                ev.record(self.stream)
+            self.stats["t_eval"] += time.time() - t1
+        self.stats["t_host"] += t1 - t0
+        return dict(idle=False, idx=idx, nm=nm, tr=tr, wv=wv, ev=ev, buf=buf, out=out,
+                    done=done_early)
+
+    def complete(self, h):
+        """Consume a handle from prepare(); returns finished-model dicts."""
+        t0 = time.time()
+        finished = [h["done"]]
+        if not h["idle"]:
+            if h["ev"] is not None:
+                h["ev"].synchronize()
+            res = h["buf"].numpy().copy()
             self.stats["rounds"] += 1
-            self.stats["evals"] += len(idx)
-            # ---- minimisation results -> gradients in the minimiser's variables
+            self.stats["evals"] += len(h["idx"])
+            idx, nm, tr, wv = h["idx"], h["nm"], h["tr"], h["wv"]
+            zx = self.zx
             if nm:
+                mins = idx[:nm]
                 r = res[:nm]
                 fval = r[:, 0] * wv[:nm] + r[:, 1] * wv[:nm] + r[:, 2]
                 H, Tq = r[:, 3:6], r[:, 6:9]
@@ -827,53 +879,87 @@ class Docker:
                 G *= self.mask[mins]
                 zx.put(mins, fval, G)
                 ended = zx.advance()
-                for i in ended:
-                    self.trace[i].append((int(self.phase[i]), int(zx.ier[i]), int(zx.ncalls[i])))
-                    RA_, pA_, RB_, pB_ = self._pose_from_x(np.array([i]))
-                    self.R[i] = (RA_[0], RB_[0])
-                    self.p[i] = (pA_[0], pB_[0])
-                    if enter(i) == "done":
-                        finished.append(i)
-            # ---- bestener evaluations
-            for a, i in enumerate(bests):
-                r = res[nm + a]
-                self.best[i].append(dict(R=self.R[i].copy(), p=self.p[i].copy(),
-                                         vdw=r[0], elec=r[1], air=r[2]))
-                self.pending_best[i] = False
-                if enter(i) == "done":
-                    finished.append(i)
-            for i in finished:
-                yield dict(model=int(self.model[i]), seed=int(self.seed[i]),
-                           active=self.active[i].copy(), best=self.best[i],
-                           trace=self.trace[i])
-                if load(i):
-                    enter(i)
-            finished = []
-            self.stats["t_host"] += time.time() - t0 - (t2 - t1)
+                if ended.size:
+                    for i in ended:
+                        self.trace[i].append((int(self.phase[i]), int(zx.ier[i]), int(zx.ncalls[i])))
+                    RA, pA, RB, pB = self._poses(ended)
+                    self.R[ended, 0], self.p[ended, 0] = RA, pA
+                    self.R[ended, 1], self.p[ended, 1] = RB, pB
+                    finished.append(self._enter(ended))
+            bi = idx[nm:]
+            if bi.size:
+                r = res[nm:]
+                nb_ = self.nbest[bi]
+                self.bR[bi, nb_] = self.R[bi]
+                self.bp[bi, nb_] = self.p[bi]
+                self.be[bi, nb_] = r[:, 0:3]
+                self.nbest[bi] += 1
+                self.pending_best[bi] = False
+                finished.append(self._enter(bi))
+        fin = np.concatenate([f for f in finished if f is not None and len(f)]) \
+            if any(f is not None and len(f) for f in finished) else np.zeros(0, dtype=np.int64)
+        out = []
+        for i in fin:
+            best = [dict(R=self.bR[i, k].copy(), p=self.bp[i, k].copy(), vdw=self.be[i, k, 0],
+                         elec=self.be[i, k, 1], air=self.be[i, k, 2]) for k in range(self.nbest[i])]
+            out.append(dict(model=int(self.model[i]), seed=int(self.seed[i]),
+                            active=self.active[i].copy(), best=best, trace=self.trace[i]))
+            self.model[i] = -1
+        if fin.size:
+            self.fill(fin)
+        self.stats["t_host"] += time.time() - t0
+        return out
 
-    def _is_kind(self, kind):
-        ph = np.clip(self.phase, 0, len(self.ph) - 1)
-        kinds = np.array([p["kind"] for p in self.ph])
-        return kinds[ph] == kind
+    def run(self, models, seeds):
+        """Single-pool convenience wrapper (tests)."""
+        self.queue[:] = list(zip(models, seeds))[::-1]
+        yield from run_pools([self])
 
-    def _rot180(self, idx):
-        s = self.s
-        RA, pA, RB, pB = self.R[idx, 0], self.p[idx, 0], self.R[idx, 1], self.p[idx, 1]
-        Mr, tr = self._rel(RA, pA, RB, pB)
-        xa, xb, ok = s.interface_centres(self._to_dev(Mr), self._to_dev(tr))
-        for a, i in enumerate(idx):
-            if not ok[a]:
-                # no contacts: CNS skips the rotation and the two minimisations;
-                # the second bestener sees the same pose.
-                self.phase[i] += 2
+
+class _null:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def run_pools(pools):
+    """Alternate pools: complete(A) on the host while the GPU evaluates B."""
+    for D in pools:
+        D.fill()
+    handles = [D.prepare() for D in pools]
+    while any(h is not None for h in handles):
+        for k, D in enumerate(pools):
+            h = handles[k]
+            if h is None:
                 continue
-            xa_l = RA[a] @ xa[a] + pA[a]
-            xb_l = RA[a] @ xb[a] + pA[a]
-            u = xa_l - xb_l
-            u = u / np.linalg.norm(u)
-            R180 = 2.0 * np.outer(u, u) - np.eye(3)
-            self.R[i, 1] = R180 @ RB[a]
-            self.p[i, 1] = R180 @ (pB[a] - xa_l) + xa_l
+            fin = D.complete(h)
+            handles[k] = D.prepare()
+            yield from fin
+
+
+class DockPool:
+    """``npools`` Docker pools sharing one queue (2 = host/GPU overlap)."""
+
+    def __init__(self, sysm, nslots=2048, npools=2):
+        cuda = sysm.dev.type == "cuda"
+        self.queue = []
+        n = max(1, nslots // npools)
+        self.pools = [Docker(sysm, n, self.queue, torch.cuda.Stream() if cuda else None)
+                      for _ in range(npools)]
+
+    @property
+    def stats(self):
+        out = dict(rounds=0, evals=0, t_eval=0.0, t_host=0.0)
+        for D in self.pools:
+            for k in out:
+                out[k] += D.stats[k]
+        return out
+
+    def run(self, models, seeds):
+        self.queue[:] = list(zip(models, seeds))[::-1]
+        yield from run_pools(self.pools)
 
 
 def choose_best(sysm, cands):

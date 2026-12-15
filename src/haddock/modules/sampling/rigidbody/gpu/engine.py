@@ -89,14 +89,19 @@ def _init_writer(tmpl):
 
 
 def _write_one(job):
-    """Worker: write one PDB. job = (path, header lines, coords)."""
-    path, header, X = job
+    """Worker: write one PDB, then score it from its REMARKs with HaddockModel
+    exactly as the module's CNS path does. job = (path, header, coords, weights).
+    Returns (path, score, energies)."""
+    from haddock.gear.haddockmodel import HaddockModel
+
+    path, header, X, weights = job
     lines = list(header)
     for n, (t, (x, y, z)) in enumerate(zip(_TMPL, X), start=1):
         lines.append(f"ATOM  {n:5d}{t[0]}{x:8.3f}{y:8.3f}{z:8.3f}{t[1]}")
     lines.append("END")
     Path(path).write_text("\n".join(lines) + "\n")
-    return path
+    hm = HaddockModel(path)
+    return path, hm.calc_haddock_score(**weights), hm.energies
 
 
 class CNSConstants:
@@ -233,7 +238,7 @@ def run_rigidbody_gpu(module, models_to_dock, sampling_factor, ambig_fnames):
 
     from haddock.libs.libcns import prepare_expected_pdb
 
-    from .protocol_gpu import DockSystem, Docker, choose_best
+    from .protocol_gpu import DockPool, DockSystem, choose_best
 
     params = module.params
     log = module.log
@@ -255,9 +260,13 @@ def run_rigidbody_gpu(module, models_to_dock, sampling_factor, ambig_fnames):
                        d["rad"], d["asp"], params, device=dev)
         log(f"[gpu] system: {len(d['ia'])}+{len(d['ib'])} atoms, {S.K} restraints, "
             f"{S.npair_air} AIR pairs, {S.TA}x{S.TB} tiles; setup {time.time() - t0:.1f}s")
-        t0 = time.time()
-        const = CNSConstants(module, comb, tbl, Path("gpu_cns_ref"))
-        log(f"[gpu] CNS constant terms from one CNS run: {time.time() - t0:.1f}s")
+        # the pose-independent REMARK terms come from one CNS run, in a thread
+        # while the GPU docks (it is only needed when writing the first models)
+        from concurrent.futures import ThreadPoolExecutor
+        tpool = ThreadPoolExecutor(1)
+        t_const = time.time()
+        const_fut = tpool.submit(CNSConstants, module, comb, tbl, Path("gpu_cns_ref"))
+        const = None
         models = list(range(idx, idx + sampling_factor))
         seeds = [int(params["iniseed"]) + m for m in models]
         inputs = [os.path.join("..", Path(str(m.rel_path)).parent.name, Path(m.file_name).name)
@@ -267,7 +276,9 @@ def run_rigidbody_gpu(module, models_to_dock, sampling_factor, ambig_fnames):
             pdb.restr_fname = str(tbl)
             pdb.seed = int(params["iniseed"]) + m
             out_models.append(pdb)
-        docker = Docker(S, nslots=nslots)
+        docker = DockPool(S, nslots=nslots, npools=2 if S.dev.type == "cuda" else 1)
+        weights = {k: params[k] for k in ("w_vdw", "w_elec", "w_desolv", "w_air", "w_bsa")}
+        by_name = {m.file_name: m for m in out_models}
         Na = S.Na
         tmpl = d["tmpl"]
         pool = ProcessPoolExecutor(max(1, int(params.get("gpu_writers", 4))),
@@ -280,7 +291,11 @@ def run_rigidbody_gpu(module, models_to_dock, sampling_factor, ambig_fnames):
         flush_at = int(params.get("gpu_surface_batch", 256))
 
         def flush(buf):
-            nonlocal t_surf
+            nonlocal t_surf, const
+            if const is None:
+                const = const_fut.result()
+                log(f"[gpu] CNS constant terms from one CNS run: {time.time() - t_const:.1f}s "
+                    "(overlapped)")
             ts = time.time()
             # bestener: choose on vdw/elec/air (see protocol_gpu.choose_best),
             # then surfaces and the AIR report for the chosen pose only
@@ -302,7 +317,7 @@ def run_rigidbody_gpu(module, models_to_dock, sampling_factor, ambig_fnames):
                 name = f"{module.name}_{r['model']}.pdb"
                 e = dict(vdw=float(c["vdw"]), elec=float(c["elec"]), air=float(c["air"]))
                 hdr = header_lines(name, inputs, S.w, e, ar, S.npart, const, float(b), float(de))
-                futs.append(pool.submit(_write_one, (name, hdr, orient_segA(Xc, Na))))
+                futs.append(pool.submit(_write_one, (name, hdr, orient_segA(Xc, Na), weights)))
 
         for res in docker.run(models, seeds):
             buf.append(res)
@@ -318,8 +333,12 @@ def run_rigidbody_gpu(module, models_to_dock, sampling_factor, ambig_fnames):
         if buf:
             flush(buf)
         for f in futs:
-            f.result()
+            path, score, energies = f.result()
+            m = by_name[Path(path).name]
+            m.score = score
+            m.unw_energies = energies
         pool.shutdown()
+        tpool.shutdown()
         st = docker.stats
         log(f"[gpu] {len(models)} models in {time.time() - t_run:.0f}s (rounds {st['rounds']}, "
             f"evals {st['evals']}, eval {st['t_eval']:.0f}s, host {st['t_host']:.0f}s, "

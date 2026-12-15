@@ -78,7 +78,7 @@ bg, dg = G.surf.bsa_desolv(torch.as_tensor(X, device="cuda", dtype=torch.float32
 bc, dc = C.surf.bsa_desolv(torch.as_tensor(X, dtype=torch.float64), shortcut=False)
 print("  surface (contact poses; gpu fp32 shortcut vs cpu fp64 full) bsa gpu", np.round(bg, 3), "cpu", np.round(bc, 3), "desolv", np.round(dg, 4), np.round(dc, 4))
 # throughput probe
-D = pg.Docker(G, nslots=min(2048, nbench))
+D = pg.DockPool(G, nslots=min(2048, nbench))
 t0 = time.time(); res = []
 for r in D.run(list(range(5001, 5001 + nbench)), [917 + m for m in range(5001, 5001 + nbench)]):
     res.append(r)

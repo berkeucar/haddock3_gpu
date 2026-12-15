@@ -250,7 +250,9 @@ class HaddockModule(BaseCNSModule):
             except NotImplementedError as e:
                 self.finish_with_error(e)
             self.log("GPU rigid-body docking has finished")
-            self._score_and_export()
+            # scores were computed by HaddockModel on each written model, in
+            # the writer processes (same call as _score_and_export)
+            self.export_io_models(faulty_tolerance=self.params["tolerance"])
             return
 
         self.log("Preparing CNS jobs...")
