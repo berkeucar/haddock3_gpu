@@ -1,0 +1,65 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/hooks/guard.py",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/hooks/token_watch.py",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "Bash",
+      "Read",
+      "Glob",
+      "Grep"
+    ],
+    "deny": [
+      "Read(//home/bucar/.ssh/**)",
+      "Read(//home/bucar/.claude/.credentials.json)",
+      "Read(//home/bucar/.git-credentials)",
+      "Edit(//home/bucar/.config/**)",
+      "Read(//home/bucar/.config/h3gpu/**)",
+      "Edit(//projects/amp/**)",
+      "Edit(//home/bucar/.claude/**)",
+      "Edit(//projects/btl_scratch/bucar/haddock3_gpu/CLAUDE.md)",
+      "Edit(//projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/STATS_PLAN.md)",
+      "Edit(//projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/AGENT_BRIEF.md)",
+      "Edit(//projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/PRIORITY.md)",
+      "Edit(//projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/config.env)",
+      "Edit(//projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/bin/**)",
+      "Edit(//projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/hooks/**)",
+      "Edit(//projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/claude/**)",
+      "Edit(//projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/panels/**)",
+      "Edit(//projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/analysis/evaluate.py)",
+      "Edit(//projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/analysis/collect_metrics.py)",
+      "WebFetch",
+      "WebSearch"
+    ],
+    "additionalDirectories": [
+      "/projects/amp/bucar/MOA/more_sampling_runs"
+    ]
+  },
+  "includeCoAuthoredBy": false,
+  "env": {
+    "H3GPU_CAMPAIGN": "1"
+  }
+}

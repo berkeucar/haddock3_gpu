@@ -1,0 +1,22 @@
+{
+ "created": "2026-12-14 23:04:14",
+ "jobs": {},
+ "stages": {
+  "emref": {
+   "status": "pending"
+  },
+  "flexref": {
+   "status": "pending"
+  },
+  "integration": {
+   "status": "pending"
+  },
+  "rigidbody": {
+   "status": "pending"
+  },
+  "stage0_baseline": {
+   "started": "2026-12-14 23:31:52",
+   "status": "active"
+  }
+ }
+}

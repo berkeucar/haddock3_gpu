@@ -1,0 +1,36 @@
+{
+ "sessions": {
+  "f7c6e89f-2478-4811-bae0-6ee81a755d1b": {
+   "offset": 728635,
+   "new_tokens": 229529,
+   "context": 79800
+  },
+  "4d821c9a-ae48-445c-b65d-86387940b963": {
+   "offset": 271166,
+   "new_tokens": 25924,
+   "context": 31993
+  },
+  "d3370197-4fb1-4f9f-9090-fa2939af542c": {
+   "offset": 270544,
+   "new_tokens": 25564,
+   "context": 31898
+  },
+  "bbfa8415-daae-4131-87dd-b664b0075682": {
+   "offset": 103944,
+   "new_tokens": 14530,
+   "context": 19188
+  },
+  "612c05f8-dcdb-4b4e-b89a-9882afa52980": {
+   "offset": 103966,
+   "new_tokens": 14610,
+   "context": 19228
+  },
+  "771761f2-c0e3-428d-b186-1b5b080bd799": {
+   "offset": 464286,
+   "new_tokens": 97950,
+   "context": 60074
+  }
+ },
+ "alerts": [],
+ "campaign_new_tokens": 408107
+}

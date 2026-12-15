@@ -1,0 +1,30 @@
+P(stage PASS), 3 primary metrics, 500 simulations each
+scenario                                 n    K  Holm  no-Holm
+correct port (same as a CPU re-run)     16  1.0  0.76  0.66
+bias 0.5 sigma                          16  1.0  0.34  0.25
+bias 1.0 sigma                          16  1.0  0.02  0.00
+bias 1.5 sigma                          16  1.0  0.00  0.00
+noise x1.5                              16  1.0  0.38  0.29
+noise x2                                16  1.0  0.10  0.06
+
+correct port (same as a CPU re-run)     16  1.5  0.89  0.77
+bias 0.5 sigma                          16  1.5  0.57  0.38
+bias 1.0 sigma                          16  1.5  0.06  0.03
+bias 1.5 sigma                          16  1.5  0.00  0.00
+noise x1.5                              16  1.5  0.70  0.44
+noise x2                                16  1.5  0.37  0.16
+
+correct port (same as a CPU re-run)     24  1.0  0.89  0.76
+bias 0.5 sigma                          24  1.0  0.45  0.20
+bias 1.0 sigma                          24  1.0  0.01  0.00
+bias 1.5 sigma                          24  1.0  0.00  0.00
+noise x1.5                              24  1.0  0.59  0.32
+noise x2                                24  1.0  0.11  0.04
+
+correct port (same as a CPU re-run)     24  1.5  0.91  0.73
+bias 0.5 sigma                          24  1.5  0.43  0.21
+bias 1.0 sigma                          24  1.5  0.02  0.00
+bias 1.5 sigma                          24  1.5  0.00  0.00
+noise x1.5                              24  1.5  0.63  0.29
+noise x2                                24  1.5  0.26  0.04
+

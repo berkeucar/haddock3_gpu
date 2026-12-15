@@ -1,0 +1,16 @@
+ApCe1_vs_surA
+LoGi1_m13_vs_lamB
+LoGi1_m13_vs_sltY_BAA_2469
+OdMa2_vs_ompC_BAA_2469
+PeNi2_m89_vs_surA
+PeNi4_m41_vs_lamB
+RaCa15_vs_malE_BAA_2469
+RaCa2A19K_vs_sltY_ATCC_25922
+RaCa2_vs_ompC_ATCC_25922
+RaCa2_vs_sltY_ATCC_25922
+RaCa2_vs_sltY_BAA_2469
+TeBi1_m2_vs_ompC_ATCC_25922
+TeRu4_p59_vs_malE_BAA_2469
+TeRu4_p83_vs_malE_ATCC_25922
+TeRu4_vs_ompC_BAA_2469
+WiCa1_vs_malE_ATCC_25922

@@ -1,0 +1,6 @@
+Resampling vs real seed-to-seed noise, rigidbody, 18 pairs, B=200, half-size runs (5,000 models, top 200).
+If resampling matches real noise, RMS(z) lies in [0.68, 1.32] with 95% probability.
+
+rb_score_q05               RMS(z)=1.19  mean(z)=-0.13  max|z|=2.66  -> consistent
+rb_top400_lrmsd_median     RMS(z)=0.57  mean(z)=+0.06  max|z|=1.19  -> resampling OVERSTATES real noise
+rb_top400_score_median     RMS(z)=1.25  mean(z)=-0.45  max|z|=3.47  -> consistent

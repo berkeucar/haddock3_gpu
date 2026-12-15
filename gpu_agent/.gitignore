@@ -1,0 +1,25 @@
+# GPU acceleration campaign. Paths are relative to gpu_agent/.
+env/
+logs/
+state/*.lock
+state/*.tmp
+state/session_prompt.md
+state/tamper_notified
+__pycache__/
+# job dirs: keep verdicts, logs and GPU summaries; never models or raw samples
+runs/**
+!runs/*/
+!runs/*/*/
+!runs/**/eval/
+!runs/**/eval/**
+!runs/**/slurm.out
+!runs/**/slurm.err
+!runs/**/meta.txt
+!runs/**/devices
+!runs/**/gpu_summary.json
+!runs/**/cmd.sh
+!runs/**/job.sbatch
+!runs/**/jobid
+!runs/**/job.out
+!runs/**/job.err
+!runs/**/job.local

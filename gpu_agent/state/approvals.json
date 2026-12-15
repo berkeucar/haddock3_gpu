@@ -1,0 +1,29 @@
+{
+ "approved_by": "bucar",
+ "approved_at": "2026-12-14 23:30:49",
+ "note": "reviewed: headless permissions",
+ "manifest": {
+  "AGENT_BRIEF.md": "e7d22e5c39c4635de88794c96d408ff43bff9a13e688c72dadb18532606632b3",
+  "PRIORITY.md": "e036fa3925443c080e0c3680df84bdd2f54774f5595490a84266e67e7aa9b988",
+  "STATS_PLAN.md": "8ecdedc9b47c7123857b48643dacc31f8b8f5bbe0a914d8878916e4ec1a83132",
+  "analysis/collect_metrics.py": "66c66e3a5de6c00df7e05903c72b7d6aff46ec010f2112bb94101f003aa6e85a",
+  "analysis/evaluate.py": "9a55f09781bd0ccf5d69084399b3e4b278b32d33bcaed78777e5dbb1b15d5a37",
+  "bin/approve_plan.sh": "92783a26f720c04282f72f3d41e63f2a0cb0aa313e881f30bf304dc005e07963",
+  "bin/cancel_job.sh": "935a71e8e7b64393fb59b9d15b46fd2179bd73f14fd3b16cce56f0955b868137",
+  "bin/commit.sh": "8c938f599e02557f4a63a3a5be5edba6f1574ef9542fe68784fe31d2cb0024bd",
+  "bin/gpu_util.py": "33a5583574912832afd6e4121eb3c4e13ddf06e16879697cd7137119804dd3e7",
+  "bin/ledger.py": "67b7b9f02b391ffc915d9cea7283588860bb6b4c7cb58045c4c90cfd6488ac71",
+  "bin/notify.sh": "7b4149798525467513914c253796cfe3042b66b7b3beec0c049600630b44d99a",
+  "bin/run_agent.sh": "7d1f36b2b65f1434aa8d850694cedbc995831f97a1115217d7ce0edc8ac219a1",
+  "bin/submit_job.sh": "4b49d127dcd98f5e679d0408af0ab2d1ff07e6e0150d851140ffd6ff5faa4544",
+  "bin/wait_job.sh": "f48902050b2bd754f58bf645fc9cc70d7ca4f6fd2358f0d32a0bf26d730f195d",
+  "claude/settings.json": "fdf0dabfb0650bc898add53e9ea157182b486336b8302b93b051132b6841d9d6",
+  "claude/stage_prompt.md": "5e3543d95d7a6f3f5d35edb67ea30545764cfd5ea393df6a015a3736ecc8cf74",
+  "config.env": "13c29c7bd31344772e04a25394cdf9f82ceee1ac7ba951e0bea39a63cfeb96c2",
+  "hooks/guard.py": "24732b2f4019da2d0b14068917b467b5150e32f735908c42a6fcb2695b809dd5",
+  "hooks/token_watch.py": "b9d2286240b7a89c65fbf6cff696007d87ca49724f41a1573dec4c15869593ce",
+  "panels/dev_pairs.txt": "980d1b15e32d5aa488af93563db0caf8aeae0cef8541a2c90185a2b704791f54",
+  "panels/pair_index.csv": "039fc30fd023f520cb207b6aef1c3ffb3bac57bb432e7e005a18cd7053dda8ae",
+  "panels/validation_pairs.txt": "cba8a858c78a5386b4bb84d2c73ee2cd979f70e8b36de06abb769fd6b4f01ec9"
+ }
+}
