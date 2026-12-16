@@ -295,6 +295,30 @@ class TADSystem:
         return qdd, cdd, ud[:, 6 * self.nb:]
 
 
+def maxwell_u(sysm, Ig, S, T, generator=None):
+    """Maxwell-Boltzmann generalized velocities u (B, D) at temperature T for
+    the current configuration (mass matrix M(q) from Ig, S).
+
+    CNS draws Cartesian Maxwell velocities at the bath temperature and maps
+    them to torsion space with ``cns_reassign``; for the GPU production path
+    the equivalent is to draw u directly from the correct generalized
+    distribution u ~ N(0, k_B T M^-1), which gives <1/2 u^T M u> = 1/2 ndof
+    k_B T (equipartition) exactly. (cns_reassign is only needed for a
+    deterministic CNS-vs-GPU trajectory check, not production -- TAD_NOTES.)
+
+    Sampling: M = L L^T; w ~ N(0, k_B T KCAL); u = L^-T w, so u^T M u = w^T w
+    and the instantaneous T = 2 KE/(ndof k_B) has mean T.
+    """
+    M = sysm.mass_matrix(Ig, S)
+    L = torch.linalg.cholesky(M)
+    B, D = M.shape[0], M.shape[1]
+    sigma = (KBOLTZ * T * KCAL) ** 0.5
+    w = sigma * torch.randn(B, D, 1, device=sysm.dev, dtype=sysm.dt,
+                            generator=generator)
+    u = torch.linalg.solve_triangular(L.transpose(-1, -2), w, upper=True)[..., 0]
+    return u
+
+
 class TADState:
     """Positions y = (quat, com, theta) and their time derivatives."""
 

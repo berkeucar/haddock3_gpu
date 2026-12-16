@@ -512,3 +512,21 @@ run -- deferred until the baseline frees hpce705 cores); CDIH/ssdihed terms
 Next: build-order (b) the cycle stepper + tcoupling thermostat (verify T tracks
 the bath on a short probe), then (a)'s CNS minimize-powell parity when cores
 free.
+
+## flexref — session 2026-12-16 ~07:30 — thermostat + Maxwell init PASS
+Build-order item (b), thermostat portion (no CNS/GPU). Added tad.maxwell_u:
+generalized Maxwell velocities u ~ N(0, kT M^-1) via M=LL^T, u=L^-T w, giving
+equipartition <1/2 u^T M u> = 1/2 ndof kB T exactly (production velocity init;
+CNS uses cns_reassign of Cartesian Maxwell, only needed for a deterministic
+trajectory match -- TAD_NOTES).
+Probe scripts/cnstad/t_thermostat.py (dev PeNi4 m1, back tree ndof 135, full
+GPU force field, bath 1000 K, fbeta 100, dt 0.002, 200 steps):
+  (1) Maxwell draw at 1000 K: mean T 1011 K, sd 109 (expect ~122). PASS.
+  (2) hold: 2nd-half mean 998 +-12 K. (3) heat from 1 K -> 998 K. (4) cool from
+  5793 K -> 1001 K. All within +-250 K of bath. PASS.
+So the tcoupling term -gamma(1-T0/T)u (gamma=fbeta) drives and HOLDS T at the
+bath from any start, and the velocity init is correct. NOT verified: that the
+hold QUANTITATIVELY matches CNS's tcoupling relaxation (needs a CNS trajectory;
+deferred until cores free). Remaining for (b)/(c): the cycle stepper (temp +
+restraint-scale + kinter ramps, per-stage trees, `topo reset`) and end-to-end
+wiring -- larger, benefits from CNS cross-check.
