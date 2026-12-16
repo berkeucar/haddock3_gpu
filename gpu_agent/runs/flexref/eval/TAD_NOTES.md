@@ -68,9 +68,13 @@ Runge–Kutta–Nyström on (q, q̇).
   Next concrete step: give CNS a known initial velocity, dump its first few
   dynamics steps with `cnsrun.py`, map that velocity through `cns_reassign`,
   and compare the GPU's first steps before chaotic divergence.
-- **EM**: flexref's `minimize powell nstep=200` (EM before and after TAD) is not
-  implemented on GPU (rigidbody used ZXCGR/conjugate-gradient; powell differs —
-  its convergence criterion must be checked separately).
+- **EM**: BUILT 2026-12-16 in `gpu/em.py` (powell = Polak-Ribiere CG + strong-
+  Wolfe line search; `MDPotential` = the full EM force field). Internal physics
+  verified (`scripts/cnstad/t_em.py`, no CNS): force = -dE/dx to 1e-7; monotone
+  descent; recovers from a 1e5 kcal clash to the same minimum, grad_rms down
+  ~3000x. NOT YET checked against CNS's actual `minimize powell` output on a
+  dev model (needs a CNS run; deferred until the baseline frees hpce705 cores).
+  CDIH/ssdihed restraints not yet reconstructed (empty in the check).
 - **Schedule**: temperatures, step counts, and the restraint-scale ramps of the
   four TAD stages (hot + cool1/2/3) and the re-build of flex_segment/torsiontop
   between stages are in flexref.cns but not yet wired into a GPU driver.
@@ -123,7 +127,7 @@ physics as hpce705 frees up after the baseline, ~Dec 17):
 - powell EM on GPU (Cartesian-space minimiser; rigidbody used ZXCGR — different
   routine, different convergence criterion; check it).
 - the cycle stepper (temp + restraint-scale + kinter ramps, per-stage trees,
-  `topo reset` between stages).
+  `topo reset` between stages). [NEXT build item]
 - the tcoupling thermostat verification (does GPU hold T like CNS?).
 - draw initial torsion-space velocities from the right (Maxwell) distribution
   at bath T directly on GPU — cns_reassign is only needed for a deterministic
@@ -139,3 +143,12 @@ physics as hpce705 frees up after the baseline, ~Dec 17):
   and the single-atom-group reference rule — reverse-engineered, unverified on
   the full system.
 - `tad_topology.py::build_tree` base-group selection.
+- `em.py::MDPotential` — the EM energy assembly (which terms are active, the
+  igroup intra=1/inter=kinter nonbonded weighting, that BSA/desolv are excluded
+  from the minimised energy) and `free_atom_mask` (the CNS fix selection). Terms
+  come from the already-checked `energy.py`; the ASSEMBLY/selection is the new
+  AI-written logic to review. Verified only by internal consistency so far
+  (t_em.py); the CNS `minimize powell` parity is the outstanding cross-check.
+- `em.py::powell_minimize` / `_strong_wolfe` / `_zoom` — the minimiser. Standard
+  numerical CG, not a physics formula, but review that it faithfully stands in
+  for CNS `powell` (Gate 3 is statistical, not a bit match of the search path).

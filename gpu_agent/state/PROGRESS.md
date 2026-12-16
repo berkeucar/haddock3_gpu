@@ -471,3 +471,44 @@ actual trajectory, EM (powell), the 4-stage schedule/thermostat, and that
 cns_reassign is NOT re-verified on the full system (base-group rule unpinned).
 Next: deterministic GPU-vs-CNS first-steps comparison (known initial velocity
 through cns_reassign) to verify the integrator against CNS, not just itself.
+
+## flexref — session 2026-12-16 06:18 — powell EM built + physics check PASS
+Build-order item (a) of the protocol driver (TAD_NOTES "Protocol driver spec").
+baseline check: 12/16 flexref_end done on hpce705 (2936700, 2936620 lanes
+COMPLETE; 4 lanes running), inside the 72h window (deadline Dec 17 23:52). The
+60 cores are still busy, so no CNS/GPU on hpce705 yet; no stage0 action owed
+until all 16 flexref_end finish.
+
+Built src/.../flexref/gpu/em.py: the flexref Cartesian EM.
+- MDPotential: the differentiable EM energy = bond+angle+dihe+impr + FULL
+  weighted nonbonded (igroup intra=1, inter=kinter) + AIR + CDIH. Read
+  flexref.cns (initial EM lines 361-378, final 451-460) + setflags.cns to get
+  the exact active terms, the fix selection, and that scale_inter has NOT run
+  at the initial EM (kinter=1). NOT the intermolecular-only scoring of
+  parity.py -- EM descends the full force field. BSA/desolv excluded (scoring
+  only, CNS does not minimise against them).
+- free_atom_mask: CNS fix selection "(store5=0 or OO or SHA) and not H* and
+  not water" -> free = H | water | (store5!=0 & not OO & not SHA). store5 from
+  tad_topology.store5('back'); dev PeNi4: 908/3542 atoms free (25.6%).
+- powell_minimize: Polak-Ribiere(+) CG with Powell restart and a strong-Wolfe
+  line search (Nocedal&Wright 3.5/3.6). Pair list fixed DURING each line
+  search (so phi(a) is smooth), rebuilt each outer iteration. `drop` sizes the
+  first step as CNS does.
+Physics check (scripts/cnstad/t_em.py, dev PeNi4 model 1, *_hot AIR scales,
+no CNS/GPU):
+  (A) force = -dE/dx: central FD vs autograd, max rel err 1.08e-7. PASS.
+  (B) minimise from the CNS output structure: E -1596.6 -> -1641.4 monotone,
+      grad_rms 2.0 -> 0.32, 37 CG resets/200 (genuine CG, not steepest).
+  (C) perturb free atoms N(0,0.2A) (E spikes to 1.0e5): descends monotonically
+      back to -1639.8 (SAME minimum as B), grad_rms 640 -> 0.22 (2945x). PASS.
+First attempt used an Armijo-only backtracking search: it degraded to steepest
+descent (restart fired every step) and could not clear clashes -- replaced with
+strong Wolfe, which fixed both. The 44.8 kcal below the CNS structure in (B) is
+EXPECTED (my potential uses *_hot AIR scales + kinter=1, the input was CNS's
+cool3-scale final structure); flagged for the CNS parity cross-check.
+NOT yet verified: parity vs CNS's actual `minimize powell` output (needs a CNS
+run -- deferred until the baseline frees hpce705 cores); CDIH/ssdihed terms
+(empty in the check -- an extra quadratic term, doesn't gate descent).
+Next: build-order (b) the cycle stepper + tcoupling thermostat (verify T tracks
+the bath on a short probe), then (a)'s CNS minimize-powell parity when cores
+free.

@@ -175,8 +175,10 @@
    "desc": "bash gpu_agent/runs/stage0_baseline/eval/scripts/lane.sh gpu_agent/runs/stage0_baseline/eval/lanes/lane4.txt",
    "kind": "baseline",
    "n": 4,
+   "note": "baseline_004 lane COMPLETED rc=0",
    "partition": "hpce705",
-   "result": null,
+   "recorded": "2026-12-16 06:34:00",
+   "result": "success",
    "stage": "stage0_baseline",
    "submitted": "2026-12-14 23:52:39"
   },
@@ -186,8 +188,10 @@
    "elapsed": "04:01:44",
    "kind": "baseline",
    "n": 5,
+   "note": "baseline_005 lane COMPLETED rc=0 (all its pairs done)",
    "partition": "hpce705",
-   "result": null,
+   "recorded": "2026-12-16 06:19:44",
+   "result": "success",
    "stage": "stage0_baseline",
    "submitted": "2026-12-14 23:52:40"
   },
