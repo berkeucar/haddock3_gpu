@@ -202,14 +202,17 @@
    "status": "pending"
   },
   "flexref": {
-   "status": "pending"
+   "started": "2026-12-16 02:09:29",
+   "status": "active"
   },
   "integration": {
    "status": "pending"
   },
   "rigidbody": {
+   "finished": "2026-12-16 02:08:55",
+   "note": "Gate3: top4pct_lrmsd dispersion 1.46x (Holm p .032); parity+perf pass, 51x",
    "started": "2026-12-14 23:41:21",
-   "status": "active"
+   "status": "failed"
   },
   "stage0_baseline": {
    "started": "2026-12-14 23:31:52",

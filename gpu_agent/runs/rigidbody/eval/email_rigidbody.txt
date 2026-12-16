@@ -1,0 +1,60 @@
+rigidbody GPU port: FAIL on Gate 3 (statistics). Gates 1 and 2 pass strongly.
+
+Run: validation_001 (Slurm 9978226, RTX 6000 Ada), all 16 held-out pairs ok.
+Verdict from the frozen evaluate.py; I changed no threshold and did not re-run
+to seek a pass.
+
+Gate 1 parity: PASS. 240 dev-pair models, every term within tolerance, r=1.000.
+Gate 2 performance: PASS. Median speedup 51.5x (41.6-72.0x), median GPU util
+  98%, peak 15.6 GiB. The rigidbody module drops from ~2-7 h to 2.5-6.5 min.
+Gate 3 statistics: FAIL. Of the three primary metrics, two pass every test
+  (rb_score_q05, rb_top4pct_score_median: bias, TOST, dispersion all clear).
+  The third, rb_top4pct_lrmsd_median, passes the bias test (mean GPU-cpu_orig
+  diff +0.06 A, Holm p 1.0) and the equivalence TOST (p 5e-4, margin 3.32 A)
+  but FAILS the Wilcoxon dispersion test (Holm p 0.032): the GPU differs from
+  the original run with 1.46x the pair-to-pair spread a CPU reseed does
+  (SD 3.24 vs 2.22 A). The plan gates on that test, so the stage fails.
+
+Where it comes from: 13/16 pairs track the reseed within ~1 A. Two dominate -
+  PeNi2_m89_vs_surA (GPU -5.9 A vs reseed +1.6) and WiCa1_vs_malE_ATCC_25922
+  (GPU +5.4 A vs reseed -1.7). In both, the top-4% L-RMSD is 41-62 A: all
+  non-native decoys, where the HADDOCK score barely tracks L-RMSD, so the
+  top-4%-BY-SCORE set is near-random structurally and small score differences
+  reshuffle it. The two score-based primaries are unaffected.
+
+Why I believe it is a design-level limit, not a kernel bug: the GPU uses CNS's
+  RNG and seed but not CNS's stream POSITION - CNS draws ~48,000 numbers inside
+  its 'parameter nbonds' statements before placing the molecules (measured; the
+  count is not constant and the cause is not established, CNS source
+  unavailable). So the GPU's initial poses are a different draw from the same
+  distribution, and the gpu-vs-cpu_orig comparison is unmatched - the same
+  variance class as the reseed margin, exactly as STATS_PLAN 3 anticipates for
+  a non-deterministic port. The plan's own power simulation expects a 1.5x
+  noise ratio to fail this gate ~30% of the time at n=16. This is either such a
+  case or a real excess dispersion in a structurally uninformative metric; n=16
+  cannot separate them.
+
+I did not try to fix it: the only lever is reproducing CNS's exact initial
+  poses (needs the unknown internal draw count), and the effect shows only on
+  the held-out panel - the two dev pairs are within noise on every term - so I
+  cannot tune it without tuning on the validation set, which is forbidden. I
+  did not re-run the identical code (p-hacking).
+
+Status: recorded as FAILED; moving to flexref now. 1 of 3 rigidbody validations
+  remains (one was spent on a duplicate the scheduler started alongside the real
+  run; cancelled unused, details in PROGRESS). If on review you judge the
+  dispersion of this one uninformative metric a sample-size artifact and want to
+  accept the stage (parity exact, 51x faster, no bias, equivalence shown, both
+  score metrics pass), say so in state/DECISIONS.md and I will finish it passed.
+
+Also flagged for your attention (full list in eval/REVIEW_LIST.md, all
+  AI-written energy/restraint/minimiser code needing human inspection):
+  - Two CNS behaviours I established only by probing the binary: INHIbit-capped
+    nonbonded pairs carry a nonzero force despite constant energy; ZXCGR
+    converges at sum(g^2) <= 3*NMOL*tole^2 (NMOL=2, molecules, not groups).
+  - Toppar: this checkout's (3105ef38) carbohydrate.param/.top differ from the
+    2026.5.0 install; CNS protein bond energy 458.807 vs 458.822 on PeNi4.
+    Harmless for rigidbody (bonds not scored), but flexref/emref bonded-term
+    parity must use the reference toppar or it measures a parameter change.
+
+Details: gpu_agent/runs/rigidbody/eval/{REPORT.md,stats.md,perf.md,REVIEW_LIST.md}.
