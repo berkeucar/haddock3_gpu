@@ -530,3 +530,22 @@ hold QUANTITATIVELY matches CNS's tcoupling relaxation (needs a CNS trajectory;
 deferred until cores free). Remaining for (b)/(c): the cycle stepper (temp +
 restraint-scale + kinter ramps, per-stage trees, `topo reset`) and end-to-end
 wiring -- larger, benefits from CNS cross-check.
+
+## flexref — session 2026-12-16 ~08:00 — SA schedule encoded + arithmetic PASS
+Build-order (b), schedule portion. Read all four sa_ltad_*.cns + flexref.cns to
+extract the exact per-cycle ramp arithmetic; encoded gpu/schedule.py
+(build_schedule -> ordered Stages of Cycles). Key facts captured: cool3 has
+ncycle=20 (cool1/cool2=10); kinter step denominator is (ncycle-1) while temp/
+scale use ncycle; restraint k geometric, asy/masy linear, temp linear; rsw/mrsw
+set once per stage to the PREVIOUS stage's value and held; kinter is 0.001 in
+hot+cool1 (sinter_rigid 0.001->0.001), ramps 0.001->1.0 in cool2 and 0.05->1.0
+in cool3; dt = timestep*tadfactor with tadfactor capped at 4 in hot/cool1 when
+nfle>0 and =1 in cool2/cool3. Config keys map temp_high/temp_coolN_{init,final}
+/mdsteps_*/sinter_* -> CNS $SaProtocol fields.
+Check scripts/cnstad/t_schedule.py (no CNS): endpoint invariants + monotonic
+temps + reassign-cycle-1-only + timesteps, for nfle 0 and 1. ALL PASS -- e.g.
+cool3 bath ends 50 K, kinter 0.05->1.0 over 20 cycles, dt 0.002.
+So the schedule the stepper will drive is arithmetically faithful to CNS. NOT
+verified: that the resulting TRAJECTORY matches CNS (needs end-to-end + a CNS
+run; deferred). Remaining for (b): the cycle stepper loop that ties integrator+
+thermostat+schedule+per-stage trees together; then (c) end-to-end dev model.
