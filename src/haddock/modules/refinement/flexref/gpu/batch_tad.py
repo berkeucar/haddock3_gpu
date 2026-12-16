@@ -1,0 +1,269 @@
+"""Torsion-angle dynamics for a BATCH of models with DIFFERENT torsion trees.
+
+WRITTEN BY AN AI AGENT AND NOT YET REVIEWED BY A HUMAN. Docking-refinement
+integrator (AI-POLICY.md). This is ``tad.TADSystem`` (one tree shared by all
+models) generalised to one tree per model, so that the 400 flexref
+trajectories of a pair -- whose flexible segments, hence trees, depend on each
+model's own interface -- advance together on one GPU. The equations of motion,
+the RKN4 integrator (``tad.rkn4_step``) and the temperature coupling are
+unchanged; only the bookkeeping is batched. Checked against TADSystem model by
+model (scripts/cnstad/t_batch_tad.py): accelerations and trajectories agree to
+round-off.
+
+Padding scheme (per model b, maxima over the batch):
+* groups 0..Gmax-1, plus one DUMMY group slot Gmax (no atoms, identity frame);
+* bases 0..nbmax-1; a padded base points at the dummy group;
+* joint slots 0..njmax (one more than the largest tree, so every model has at
+  least one padded slot); a padded joint links dummy -> dummy about atoms 0->1;
+* dof layout 6*nbmax + (njmax+1); padded dofs have S = 0, mass-matrix
+  diagonal 1, zero force and zero velocity, so they never move anything and
+  never enter the kinetic energy; T uses each model's true ndof.
+"""
+import numpy as np
+import torch
+
+from .tad import KBOLTZ, KCAL, quat_mul, quat_conj, quat_rot, rodrigues, skew, vq
+from .tad import TADSystem
+
+
+class TADBatch:
+    def __init__(self, trees, masses, device="cpu", dtype=torch.float64):
+        self.dev, self.dt = torch.device(device), dtype
+        f = dict(device=self.dev, dtype=dtype)
+        self.trees = trees
+        B = len(trees)
+        self.B = B
+        N = len(trees[0].group)
+        self.N = N
+        Gm = max(t.ngroups for t in trees)
+        self.Gm = Gm
+        self.G = G = Gm + 1                       # + dummy slot
+        nbm = max(len(t.bases) for t in trees)
+        njm = max(t.njoints for t in trees) + 1   # >= 1 padded slot per model
+        self.nb, self.nj = nbm, njm
+        D = 6 * nbm + njm
+        self.ndof_total = D
+        m = np.asarray(masses, float)
+        self.m = torch.as_tensor(m, **f)
+
+        group = np.zeros((B, N), np.int64)
+        base_g = np.full((B, nbm), Gm, np.int64)
+        jg = np.full((B, njm), Gm, np.int64)
+        jpar = np.full((B, njm), Gm, np.int64)
+        jin = np.zeros((B, njm), np.int64)
+        jout = np.ones((B, njm), np.int64)
+        valid = np.zeros((B, D), bool)
+        anc = np.zeros((B, G, D))
+        dof_group = np.full((B, D), Gm, np.int64)
+        ndof = np.zeros(B)
+        depth_lists = []
+        for b, tr in enumerate(trees):
+            par = tr.parent
+            group[b] = tr.group
+            bases = list(tr.bases)
+            base_g[b, :len(bases)] = bases
+            joints = [g for g in tr.order if par[g] >= 0]
+            nj = len(joints)
+            jg[b, :nj] = joints
+            jpar[b, :nj] = [par[g] for g in joints]
+            jin[b, :nj] = [tr.j_in[g] for g in joints]
+            jout[b, :nj] = [tr.j_out[g] for g in joints]
+            for k in range(len(bases)):
+                valid[b, 6 * k:6 * k + 6] = True
+                dof_group[b, 6 * k:6 * k + 6] = bases[k]
+            jidx = {g: 6 * nbm + k for k, g in enumerate(joints)}
+            for g, k in jidx.items():
+                valid[b, k] = True
+                dof_group[b, k] = g
+            root = np.zeros(tr.ngroups, int)
+            for g in tr.order:
+                root[g] = g if par[g] < 0 else root[par[g]]
+            bidx = {bg: i for i, bg in enumerate(bases)}
+            for g in range(tr.ngroups):
+                k0 = 6 * bidx[root[g]]
+                anc[b, g, k0:k0 + 6] = 1
+                h = g
+                while par[h] >= 0:
+                    anc[b, g, jidx[h]] = 1
+                    h = par[h]
+            ndof[b] = 6 * len(bases) + nj
+            dep = tr.depth()
+            depth_lists.append([dep[g] for g in joints])
+        # desc[j,k] = anc[group(k), j]; same[j,k] = same group
+        bi = np.arange(B)[:, None]
+        desc = np.transpose(anc[bi, dof_group], (0, 2, 1))     # (B, D, D)
+        same = (dof_group[:, :, None] == dof_group[:, None, :]).astype(float)
+        same *= (valid[:, :, None] & valid[:, None, :])
+        desc = desc * (1 - (dof_group[:, :, None] == dof_group[:, None, :]))
+        desc *= (valid[:, :, None] & valid[:, None, :])
+
+        T = lambda a, dt=None: torch.as_tensor(a, device=self.dev, dtype=dt)  # noqa: E731
+        self.group = T(group)
+        self.gflat = (self.group + G * T(np.arange(B))[:, None]).reshape(-1)
+        self.base_g = T(base_g)
+        self.jg, self.jpar, self.jin, self.jout = T(jg), T(jpar), T(jin), T(jout)
+        self.valid = T(valid)
+        self.vmask = self.valid.to(dtype)
+        self.anc = T(anc, dtype)                                  # (B, G, D)
+        self.sub = self.anc.transpose(1, 2).contiguous()          # (B, D, G)
+        self.descs = T(desc, dtype)
+        self.same = T(same, dtype)
+        self.pad_eye = torch.diag_embed((~self.valid).to(dtype))  # (B, D, D)
+        self.ndof = T(ndof, dtype)                                # (B,) true
+        self.jvalid = self.valid[:, 6 * nbm:]
+        # forward-kinematics levels: (B, kL) joint-slot indices per depth
+        maxd = max((max(dl) if dl else 0) for dl in depth_lists)
+        self.levels = []
+        for L in range(1, maxd + 1):
+            per = [[k for k, dd in enumerate(dl) if dd == L] for dl in depth_lists]
+            kL = max(len(p) for p in per)
+            ks = np.zeros((B, kL), np.int64)
+            for b, p in enumerate(per):
+                pad = len(depth_lists[b])           # first padded slot
+                ks[b, :] = pad
+                ks[b, :len(p)] = p
+            self.levels.append(T(ks))
+        self.bi = T(np.arange(B))[:, None]
+        gm = torch.zeros(B * G, **f).index_add_(0, self.gflat, self.m.repeat(B))
+        self.gmass = gm.reshape(B, G)
+
+    # ------------------------------------------------------------- geometry
+    def setup(self, x0):
+        """x0 (B, N, 3) reference coordinates -> (quat, com, theta)."""
+        B, G = self.B, self.G
+        self.x0 = x0
+        com = torch.zeros(B * G, 3, device=self.dev, dtype=self.dt)
+        com.index_add_(0, self.gflat, (x0 * self.m[None, :, None]).reshape(-1, 3))
+        com = com.reshape(B, G, 3) / self.gmass.clamp(min=1e-30)[..., None]
+        self.c0 = com[self.bi, self.base_g]                     # (B, nb, 3)
+        quat = torch.zeros(B, self.nb, 4, device=self.dev, dtype=self.dt)
+        quat[..., 0] = 1.0
+        theta = torch.zeros(B, self.nj, device=self.dev, dtype=self.dt)
+        # second-moment bookkeeping for inertias(): per-atom m x x^T is
+        # recomputed from current coordinates each call (atoms move rigidly
+        # with their group, but the origin-referred moments change)
+        return quat, self.c0.clone(), theta
+
+    def frames(self, quat, com, theta):
+        B, G = self.B, self.G
+        eye = torch.eye(3, device=self.dev, dtype=self.dt)
+        R = eye.expand(B, G, 3, 3).clone()
+        t = torch.zeros(B, G, 3, device=self.dev, dtype=self.dt)
+        Rb = quat_rot(quat)
+        R[self.bi, self.base_g] = Rb
+        t[self.bi, self.base_g] = com - (Rb @ self.c0[..., None])[..., 0]
+        a = torch.zeros(B, self.nj, 3, device=self.dev, dtype=self.dt)
+        u = torch.zeros_like(a)
+        x0 = self.x0
+        for ks in self.levels:
+            g = self.jg.gather(1, ks)
+            p = self.jpar.gather(1, ks)
+            ai = self.jin.gather(1, ks)
+            ao = self.jout.gather(1, ks)
+            Rp, tp = R[self.bi, p], t[self.bi, p]
+            xa = (Rp @ x0[self.bi, ai][..., None])[..., 0] + tp
+            xb = (Rp @ x0[self.bi, ao][..., None])[..., 0] + tp
+            ax = xb - xa
+            ax = ax / ax.norm(dim=-1, keepdim=True)
+            Q = rodrigues(ax, theta.gather(1, ks))
+            R[self.bi, g] = Q @ Rp
+            t[self.bi, g] = (Q @ (tp - xa)[..., None])[..., 0] + xa
+            a[self.bi, ks], u[self.bi, ks] = xa, ax
+        return R, t, a, u
+
+    def coords(self, R, t):
+        Rg = R[self.bi, self.group]
+        tg = t[self.bi, self.group]
+        return (Rg @ self.x0[..., None])[..., 0] + tg
+
+    # ------------------------------------------------------------ velocities
+    def motion_subspace(self, a, u):
+        B, nb6 = self.B, 6 * self.nb
+        S = torch.zeros(B, self.ndof_total, 6, device=self.dev, dtype=self.dt)
+        eye = torch.eye(6, device=self.dev, dtype=self.dt)
+        for b in range(self.nb):
+            S[:, 6 * b:6 * b + 6] = eye
+        S[:, nb6:, :3] = u
+        S[:, nb6:, 3:] = torch.cross(a, u, dim=-1)
+        return S * self.vmask[..., None]
+
+    def body_velocities(self, S, qd):
+        return torch.einsum("bgd,bdk->bgk", self.anc, S * qd[..., None])
+
+    # --------------------------------------------------------------- dynamics
+    def inertias(self, x):
+        """Spatial inertia of each group about the world origin (B, G, 6, 6),
+        from per-group mass, first moment h = sum m x and second moment
+        S2 = sum m x x^T (same result as TADSystem.inertias)."""
+        B, G = self.B, self.G
+        m = self.m[None, :, None]
+        mx = (m * x)
+        mxx = (mx[..., :, None] * x[..., None, :]).reshape(B, -1, 9)
+        acc = torch.zeros(B * G, 12, device=self.dev, dtype=self.dt)
+        acc.index_add_(0, self.gflat, torch.cat([mx, mxx], -1).reshape(-1, 12))
+        acc = acc.reshape(B, G, 12)
+        h = acc[..., :3]
+        S2 = acc[..., 3:].reshape(B, G, 3, 3)
+        eye = torch.eye(3, device=self.dev, dtype=self.dt)
+        tr = S2.diagonal(dim1=-2, dim2=-1).sum(-1)
+        I = torch.zeros(B, G, 6, 6, device=self.dev, dtype=self.dt)
+        I[..., :3, :3] = tr[..., None, None] * eye - S2         # -sum m X X
+        H = skew(h)
+        I[..., :3, 3:] = H
+        I[..., 3:, :3] = -H
+        I[..., 3:, 3:] = self.gmass[..., None, None] * eye
+        return I
+
+    crm = staticmethod(TADSystem.crm)
+    crf = staticmethod(TADSystem.crf)
+
+    def mass_matrix(self, Ig, S):
+        Ic = torch.einsum("bdg,bgij->bdij", self.sub, Ig)
+        F = (Ic @ S[..., None])[..., 0]
+        P = S @ F.transpose(1, 2)
+        Ms = P * self.descs
+        return Ms + Ms.transpose(1, 2) + P * self.same + self.pad_eye
+
+    def accelerations(self, x, S, qd, Ig, F_atoms, gamma=0.0, T0=None):
+        B, G = self.B, self.G
+        qd = qd * self.vmask
+        V = self.body_velocities(S, qd)
+        nb6 = 6 * self.nb
+        Vp = V[self.bi, self.jpar]
+        c = torch.zeros(B, self.ndof_total, 6, device=self.dev, dtype=self.dt)
+        c[:, nb6:] = self.crm(Vp, S[:, nb6:]) * qd[:, nb6:, None]
+        abias = torch.einsum("bgd,bdk->bgk", self.anc, c)
+        IV = (Ig @ V[..., None])[..., 0]
+        fb = (Ig @ abias[..., None])[..., 0] + self.crf(V, IV)
+        wr = torch.cat([torch.cross(x, F_atoms, dim=-1), F_atoms], -1)
+        fe = torch.zeros(B * G, 6, device=self.dev, dtype=self.dt)
+        fe.index_add_(0, self.gflat, wr.reshape(-1, 6))
+        fe = fe.reshape(B, G, 6)
+        tau = (S * torch.einsum("bdg,bgk->bdk", self.sub, fe * KCAL - fb)).sum(-1)
+        M = self.mass_matrix(Ig, S)
+        L = torch.linalg.cholesky(M)
+        acc = torch.cholesky_solve(tau[..., None], L)[..., 0] * self.vmask
+        KE = 0.5 * (qd[:, None, :] @ M @ qd[..., None])[:, 0, 0] / KCAL
+        if gamma and T0 is not None:
+            T = 2.0 * KE / (self.ndof * KBOLTZ)
+            acc = acc - gamma * (1.0 - T0 / T)[:, None] * qd
+        return acc, KE
+
+    def temperature(self, KE):
+        return 2.0 * KE / (self.ndof * KBOLTZ)
+
+    # -------------------------------------------- RKN state <-> velocities
+    u_from_ydot = TADSystem.u_from_ydot
+    ydot_from_u = TADSystem.ydot_from_u
+    yddot_from_udot = TADSystem.yddot_from_udot
+
+
+def maxwell_u_batch(sysb, Ig, S, T, generator=None):
+    """u ~ N(0, k_B T M^-1) per model (tad.maxwell_u), padded dofs zero."""
+    M = sysb.mass_matrix(Ig, S)
+    L = torch.linalg.cholesky(M)
+    B, D = M.shape[0], M.shape[1]
+    sigma = (KBOLTZ * T * KCAL) ** 0.5
+    w = sigma * torch.randn(B, D, 1, device=sysb.dev, dtype=sysb.dt, generator=generator)
+    u = torch.linalg.solve_triangular(L.transpose(-1, -2), w, upper=True)[..., 0]
+    return u * sysb.vmask
