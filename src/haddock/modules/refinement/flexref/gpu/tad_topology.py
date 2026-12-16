@@ -48,7 +48,12 @@ class Sel:
             self.byres[k].append(i)
 
     def names(self, *pats):
-        return np.array([any(_match(n, p) for p in pats) for n in self.name])
+        if not hasattr(self, "_names_cache"):
+            self._names_cache = {}
+        if pats not in self._names_cache:
+            self._names_cache[pats] = np.array(
+                [any(_match(n, p) for p in pats) for n in self.name])
+        return self._names_cache[pats].copy()
 
     def resns(self, *res):
         r = set(x.upper() for x in res)
@@ -60,9 +65,37 @@ class Sel:
         return m
 
 
+_STATIC_CACHE = {}
+
+
 def torsiontop_groups(top, store5, segids, ncomp=2):
     """Group label per atom (-1 = no fix group) from torsiontop.cns, for an
-    all-atom protein system. store5: per-atom flexibility flag (> 0 flexible)."""
+    all-atom protein system. store5: per-atom flexibility flag (> 0 flexible).
+
+    Every ``fix group`` statement except the last loop (the non-flexible part
+    of each segment, which depends on store5, i.e. on the coordinates) depends
+    on the topology only; its labels are computed once per topology and cached
+    (``_torsiontop_static``), then the store5-dependent statements are applied
+    in the same order with the same label counter -- identical result."""
+    key = id(top)
+    if key not in _STATIC_CACHE or _STATIC_CACHE[key][0] is not top:
+        lab0, g0, segmask = _torsiontop_static(top)
+        _STATIC_CACHE[key] = (top, lab0, g0, segmask)
+    _, lab0, g0, segmask = _STATIC_CACHE[key]
+    lab = lab0.copy()
+    g = g0
+    st = np.asarray(store5)
+    for sid in segids[:ncomp]:
+        mask = segmask[sid] & ~(st > 0)
+        if mask.any():
+            lab[mask] = g
+            g += 1
+    return lab
+
+
+def _torsiontop_static(top):
+    """The topology-only ``fix group`` statements of torsiontop.cns, in order.
+    Returns (labels, next label, {segid: mask})."""
     s = Sel(top)
     lab = np.full(s.n, -1)
     g = [0]
@@ -105,10 +138,8 @@ def torsiontop_groups(top, store5, segids, ncomp=2):
         raise NotImplementedError("sugars/hemes/CYM/waters/shape not supported")
     if any(n == "C1'" for n in s.name):
         raise NotImplementedError("nucleic acids not supported")
-    st = np.asarray(store5)
-    for sid in segids[:ncomp]:
-        fix(np.array([x == sid for x in s.seg]) & ~(st > 0))
-    return lab
+    segmask = {sid: np.array([x == sid for x in s.seg]) for sid in set(s.seg)}
+    return lab, g[0], segmask
 
 
 @dataclass
