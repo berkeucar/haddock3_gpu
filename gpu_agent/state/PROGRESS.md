@@ -448,3 +448,26 @@ without tuning on the held-out panel (dev pairs are all within noise), so not
 re-run. Reported FAIL; eval/REPORT.md + REVIEW_LIST.md written. Moving to
 flexref. 1 validation remains; user may override via DECISIONS.md if on review
 they judge the dispersion a sample-size artifact (score metrics both pass).
+
+## flexref — session 2026-12-16 06:02 — integrator mechanics VALIDATED
+Continued from uncommitted session-6 TAD work (tad.py + reassign, no handoff,
+no notes). First preserved it (commit f1325333: tree numbering fix + WIP TAD).
+baseline check: 11/16 flexref_end done on hpce705 (last 5 ~57% at 06:00),
+inside the 72h window (deadline Dec 17 23:52); no baseline action owed yet.
+
+Verified before building on it:
+- torsion trees IDENTICAL to CNS (t_tree.py, dev model 1, fle/side/back).
+- NEW: integrator internal-consistency test (scripts/cnstad/t_integ.py), which
+  needs no CNS run and no GPU try. dev model 1, back tree (3542 atoms, ndof 125):
+  * zero force, gamma=0: total KE conserved to ~1e-12 on 795 kcal/mol
+    (machine precision) -> mass matrix + Coriolis + RKN4 consistent.
+  * full force field, gamma=0: Epot<->Ekin exchange, Etot conserved rel 3e-12
+    at dt=1e-4, drift ~h^4 (1.6e-2 ps -> ~1 kcal/20 steps) -> force projection
+    consistent, 4th order, stable at the real flexref dt (0.016 ps).
+This de-risks the hardest piece of flexref (the TAD dynamics core). Wrote
+runs/flexref/eval/TAD_NOTES.md (referenced by tad.py, was missing): records the
+reconstruction and, honestly, what is NOT verified -- integrator vs CNS's
+actual trajectory, EM (powell), the 4-stage schedule/thermostat, and that
+cns_reassign is NOT re-verified on the full system (base-group rule unpinned).
+Next: deterministic GPU-vs-CNS first-steps comparison (known initial velocity
+through cns_reassign) to verify the integrator against CNS, not just itself.
