@@ -513,7 +513,7 @@ Next: build-order (b) the cycle stepper + tcoupling thermostat (verify T tracks
 the bath on a short probe), then (a)'s CNS minimize-powell parity when cores
 free.
 
-## flexref — session 2026-12-16 ~07:30 — thermostat + Maxwell init PASS
+## flexref — session 2026-12-16 ~06:38 — thermostat + Maxwell init PASS
 Build-order item (b), thermostat portion (no CNS/GPU). Added tad.maxwell_u:
 generalized Maxwell velocities u ~ N(0, kT M^-1) via M=LL^T, u=L^-T w, giving
 equipartition <1/2 u^T M u> = 1/2 ndof kB T exactly (production velocity init;
@@ -531,7 +531,7 @@ deferred until cores free). Remaining for (b)/(c): the cycle stepper (temp +
 restraint-scale + kinter ramps, per-stage trees, `topo reset`) and end-to-end
 wiring -- larger, benefits from CNS cross-check.
 
-## flexref — session 2026-12-16 ~08:00 — SA schedule encoded + arithmetic PASS
+## flexref — session 2026-12-16 ~06:45 — SA schedule encoded + arithmetic PASS
 Build-order (b), schedule portion. Read all four sa_ltad_*.cns + flexref.cns to
 extract the exact per-cycle ramp arithmetic; encoded gpu/schedule.py
 (build_schedule -> ordered Stages of Cycles). Key facts captured: cool3 has
@@ -550,7 +550,7 @@ verified: that the resulting TRAJECTORY matches CNS (needs end-to-end + a CNS
 run; deferred). Remaining for (b): the cycle stepper loop that ties integrator+
 thermostat+schedule+per-stage trees together; then (c) end-to-end dev model.
 
-## flexref — session 2026-12-16 ~08:40 — SA driver wired + smoke PASS
+## flexref — session 2026-12-16 ~06:52 — SA driver wired + smoke PASS
 Build-order (b) complete (stepper). Wrote gpu/md.py: run_protocol = initial EM
 -> hightemp -> cool1 -> cool2 -> cool3 -> final EM, driving the TAD integrator
 through schedule.py with per-stage tree rebuilds (fle/side/back) and the EM
