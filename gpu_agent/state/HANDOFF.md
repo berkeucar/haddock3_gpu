@@ -1,66 +1,74 @@
 # Handoff
 
-Written by session 5 (2026-12-15 15:00-17:00). Stage: rigidbody (GPU engine
-built, dev-pair checks in progress); stage0_baseline lanes still running.
+Written by session 6 (2026-12-15 20:02-). Stage: rigidbody VALIDATION 1/3 in
+flight; stage0_baseline lanes still running.
 
 ## In-flight jobs
+- rigidbody validation 1/3: Slurm 9978226 (gpuA6000, 6 h limit, submitted
+  21:29), runs/rigidbody/validation_001_20261215-212912. One job runs all 16
+  held-out pairs sequentially (eval/scripts/rb_validation.sh 4096): per pair
+  <val dir>/<pair>/run (topoaa + rigidbody gpu=true), haddock.out; slurm.out
+  has "=== pair", "ok/FAILED pair" and the "[rigidbody] took" lines. Expected
+  ~2.5 h. Check: `bin/wait_job.sh 9978226` (exit 3 = running).
+- cpu_orig metrics for the 16 validation pairs, running on hpce705 at nice 19
+  (2 workers, I/O bound) from this session's shell, into
+  <val dir>/metrics/rigidbody/<pair>/cpu_orig.csv (log <val dir>/
+  metrics_cpu_orig.log). If the session died, re-run (it skips finished
+  pairs): `PATH=$PWD/env/bin:$PATH ARMS=cpu_orig nice -n 19 bash
+  runs/rigidbody/eval/scripts/rb_val_metrics.sh <abs val dir> 2`.
 - stage0_baseline lanes on hpce705 (6 x 10 cores, 72 h limit, started
   2026-12-14 23:52): hpce705:2936431 2936490 2936557 2936620 2936700 2936768.
-  At 16:46 Dec 15: all emref_only arms done; flexref_end done for ApCe1_vs_surA
-  and TeRu4_p83_vs_malE_ATCC_25922 (0.9x original machine time). Estimated
-  finish ~14:00 Dec 16, well inside 72 h. Check: `python3 bin/ledger.py
-  local-state hpce705:<pgid>` (exit 3 = running), `runs/stage0_baseline/
-  baseline_00N_*/lane_status.tsv`. Then do HANDOFF-of-session-3 step: collect
-  cpu_orig/cpu_reseed metrics (flexref, emref, integration), commit under
-  runs/stage0_baseline/eval/, email the step-5 noise table.
-- rigidbody try 7: job 9977692 (gpu3090short), runs/rigidbody/try_007_*:
-  t_gpu checks (fp64 nonbonded vs fp32 timing) + full HADDOCK runs of both dev
-  pairs at gpu_slots 4096. Read: slurm.out, hrun_*/run/log ("[gpu]" lines),
-  hrun_*/run/1_rigidbody/gpu_trace.tsv (phase:ier:ncalls), then
-  `analysis/collect_metrics.py perf --pair P --run-dir <hrun>/run --job-dir
-  <try dir> --module rigidbody --out <new csv>` (util median) and
-  `runs/rigidbody/eval/scripts/compare_terms.py <orig io.json> <gpu io.json>`.
-
-## Where rigidbody stands
-- Gate 1 PASSED (try 2; runs/rigidbody/eval/parity.{json,md}).
-- GPU engine: src/haddock/modules/sampling/rigidbody/gpu/
-  protocol_gpu.py (DockSystem energies, Docker/DockPool driver, SurfaceBatch),
-  zxcgr_batch.py, kernels_triton.py, engine.py (module glue), rigidbody param
-  `gpu` (default false) in defaults.yaml + __init__.py.
-- Verified on CPU (float64): batched ZXCGR = scalar reference call for call;
-  energies/forces/torques = energy_ref; surfaces = solvation_ref (incl. exact
-  shortcut, both cases); protocol phases 0-14 identical to protocol_ref, then
-  textbook chaos (rounding differences grow 1e-15 -> 1e-3 over ~150 calls).
-- Bugs found and fixed via dev-pair ensembles: (1) bestener chose on
-  bsa/desolv too -- CNS does not (its $bsa/$desolv are zero); desolv median was
-  shifted (KS p 1e-29). (2) float32 energies made ZXCGR end by failed line
-  searches (ier 129) instead of converging; now AIR + nonbonded are float64
-  (ier distribution matches float64 CPU).
-- Try 4 (before fix 2): ensembles vs CPU on both dev pairs within KS noise
-  (one p=.0035 for PeNi4 elec). Speed 37x / 72x. Util 14 % / 52 %.
-- Try 5: overlapped two-pool driver -> util 45.5 % on PeNi4 (fp32 eval).
-  fp64 eval should make docking GPU-bound (expected util >= 70 %): try 7 tells.
+  At 21:00 Dec 15: all 16 emref_only arms done; flexref_end done for 5/16
+  (RaCa2A19K_vs_sltY_ATCC, ApCe1, TeRu4_p83, RaCa2_vs_sltY_BAA, RaCa2_vs_sltY_
+  ATCC); lanes 2/3/6 have 3 flexref_end runs each (~16 h each), so expect the
+  last to finish ~04:00 Dec 17, inside the 72 h limit (23:52 Dec 17). Lane 4's
+  LoGi1_m13_vs_sltY_BAA flexref_end is the long one. Check: `python3
+  bin/ledger.py local-state hpce705:<pgid>` (exit 3 = running) and
+  runs/stage0_baseline/baseline_00N_*/lane_status.tsv.
 
 ## Exact next actions
-1. Read try 7 (above). Check: util median >= 70 % on both pairs (Gate 2 needs
-   the 16-pair median), module times (need >= 5x; expect >> 5x), ier
-   distribution in gpu_trace.tsv mostly 0 for phases >= 10, ensembles vs CPU
-   (compare_terms.py) not worse than try 4.
-2. If good: submit VALIDATION (one job does all 16 pairs, sequentially):
-   `bin/submit_job.sh rigidbody validation gpuA6000 --gpus 1 --cpus 8 --mem 64G
-   --hours 6 -- bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/
-   rigidbody/eval/scripts/rb_validation.sh 4096`. Then per pair:
-   collect_metrics models (gpu arm from <val dir>/<pair>/run/1_rigidbody; cpu_orig
-   from the original 01_rigidbody), `pairs`, `perf` (per pair), then
-   evaluate.py perf and stats -> runs/rigidbody/eval/. Never tune on these.
-3. If util is still < 70 %: idle start/end seconds and surface batching are
-   the levers (see PROGRESS try 5 analysis); do not add busy work.
+1. When 9978226 ends: read slurm.out (any FAILED pair?), record
+   `ledger.py job-result`. Then gpu metrics on hpce705 (nice 19):
+   `PATH=$PWD/env/bin:$PATH ARMS=gpu nice -n 19 bash runs/rigidbody/eval/
+   scripts/rb_val_metrics.sh <abs val dir> 2` -> <val dir>/metrics/
+   pairs_rigidbody.csv (needs all cpu_orig.csv first).
+2. perf per pair: `env/bin/python analysis/collect_metrics.py perf --pair P
+   --run-dir <val dir>/P/run --job-dir <val dir> --module rigidbody --out
+   <val dir>/perf/P.csv`, concatenate (one header) -> perf.csv.
+3. `analysis/evaluate.py perf --stage rigidbody --perf perf.csv --out
+   runs/rigidbody/eval` and `evaluate.py stats --stage rigidbody --pairs
+   <pairs csv> --out runs/rigidbody/eval`. Exit 2 = REVIEW (see brief).
+4. Write runs/rigidbody/eval/REPORT.md (ending with "For human review"), commit,
+   email (passed/failed), `ledger.py finish rigidbody passed|failed "..."`.
+   Not yet emailed and must go in that mail: the toppar difference (below),
+   the two CNS-behaviour findings of this session (capped force, ZXCGR
+   threshold) and the RNG-stream difference.
+
+## What this session found (details: PROGRESS.md, eval/scripts/cnscheck/README.md)
+- Try 7 (fp64): fast (24x) and GPU-bound (util 96-100 %), but ensembles were
+  shifted vs CPU (GPU minimised better than CNS). Cause 1: CNS gives
+  INHIbit-capped pairs a force dE/dr2(capped r2) * 2 d although their energy is
+  constant (measured on the CNS binary); my engine gave them zero force, so the
+  rot180 clash poses escaped instead of failing the line search as in CNS.
+  Cause 2: ZXCGR threshold is 3 * NMOL * tole^2 (NMOL = 2 molecules), not
+  3 * ngroups (one-group rigmin phases had half CNS's threshold). Both fixed in
+  kernels_triton.py, protocol_gpu.py, energy_ref.py, protocol_ref.py.
+- Try 8: dev ensembles vs CPU all within noise (min KS p .11 PeNi4, .22
+  LoGi1), 30x / 31x, util 98 / 100 %, peak 12-14 GiB.
+- Earlier tries 4/5 (fp32) "agreed" only because fp32 noise broke line
+  searches about as often as CNS's capped-force artefact does. fp64 is kept.
 
 ## Ruled out / notes
-- Per-model agreement with CNS is impossible (chaos); judged by ensembles.
-- Do not edit src/ while a try runs from it: tries now use a src snapshot
-  (H3GPU_GA must be exported; done in the scripts).
+- Per-model agreement with CNS from the start is impossible: CNS consumes
+  ~48,000 Lehmer draws inside `parameter nbonds` before separate.cns (count not
+  constant, cause unknown), so initial poses differ (same distribution).
+- dev/ diagnostics are gitignored; the ones that matter were copied to
+  runs/rigidbody/eval/scripts/cnscheck/ (committed).
+- My leftover background process `t_fullphases.py` (pid 3161154, nice 19, CPU
+  diagnostic superseded by t_rb.py) could not be killed through the guard; it
+  ends by itself.
 - Toppar: this checkout's carbohydrate.param/.top differ from the 2026.5.0
   install; protein bond energy differs (458.807 vs 458.822 on PeNi4). Harmless
-  for rigidbody scores; matters for flexref/emref parity (use reference toppar
-  or report it). Not yet emailed to the user -- include in the next email.
+  for rigidbody scores; matters for flexref/emref parity (use the reference
+  toppar or report it). Not yet emailed.
+- Do not edit src/ while a job runs from it: jobs use a src snapshot.
