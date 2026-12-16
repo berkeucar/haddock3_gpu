@@ -681,3 +681,31 @@ conclusion : my budget logic assumed time ~ B; it is ~ constant + small*B, so
              pointer-jumping FK + frame-based inertias (TADBatchFast, identical
              to 2e-11), pair-list checks every 4 steps with 10.5 A list
              (violations counted), two-batch-size timing + profiler.
+
+## flexref try 2/12 — 2026-12-16 12:23 — profile + first GPU models
+job        : 9979706 gpu3090short runs/flexref/try_002_20261216-122312
+result     : COMPLETED. Timing (pre-optimisation code): B=400 379 (fle) - 718
+             (back) ms/step, EM 1.4 s/call -> projected full 106 min (3.6x vs
+             10-core CNS); B=64 71-129 ms/step. Profile (cool3, B=400): GPU-
+             bound (CPU 87% in cudaStreamSynchronize); top: fp64 index_add
+             (energy into 400 bins + forces) 17%, autograd index backward 11%,
+             pow (AIR: 88k atom pairs/model!) 10%, 3x3 bmm 12%.
+             Full protocol on 32 models in 13.1 min, 0 list violations (max
+             disp at check 0.95 A vs 1.0 validity -- thin margin), T on bath
+             in every stage (cool3 end 50 K [50, 51]). GPU util median 77%.
+             First GPU-vs-CNS comparison, dev PeNi4, 32 same starts (frozen
+             collect_metrics.py): score median -79.0 vs -82.6; paired dscore
+             -3.9; lrmsd median 22.1 vs 24.6; paired lrmsd 12.8 A (CNS reseed
+             on validation: 15.4); bonded medians bonds 423/422, angles
+             1891/1879, impr 3167/3165, dihe 1811/1810. elec median -33 vs -50
+             (n=32 -- recheck at 400).
+conclusion : physics looks equivalent at first sight; speed is the blocker.
+             Since: analytic AIR (segment sums, fp32 pairs), fp64 segment-sum
+             energies (no 400-bin atomics) and none at all during TAD, fp32
+             force accumulation, TAD bonded subset, elementwise coords, CUDA
+             graph per cycle. t_batch_pot.py re-PASSES (E 2e-10, F 3e-12).
+
+## flexref try 3/12 — optimised + CUDA graphs, dev PeNi4
+hypothesis : the optimisations + graphs cut B=400 step time several-fold; full
+             protocol on all 400 (or the largest B that fits 25 min).
+job        : 9979792 gpu3090short runs/flexref/try_003_20261216-125143

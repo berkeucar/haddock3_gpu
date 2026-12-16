@@ -92,3 +92,8 @@ budget: 15.2 min left; chosen full-run B=32 (projected 11.5 min)
 initial EM done: mean E -442.7 -> -9421.5
 hightemp: last cycle bath 2000 K, T mean 2002 [1973, 2017]
 cool1: last cycle bath 500 K, T mean 499 [489, 508]
+cool2: last cycle bath 50 K, T mean 50 [50, 51]
+cool3: last cycle bath 50 K, T mean 50 [50, 51]
+final EM done: mean E -9190.5 -> -9672.4
+FULL run: B=32 in 13.1 min (24.58 s/model); stats {'pair_builds': 707, 'force_evals': 36400, 'list_violations': 0, 'max_disp_at_check': 0.952913543213964}; peak mem 1.0531368255615234
+done
