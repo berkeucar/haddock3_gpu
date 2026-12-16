@@ -1,0 +1,13 @@
+name, memory.total [MiB]
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+PeNi4_vs_ompC_ATCC_25922: 400 models, device cuda (NVIDIA GeForce RTX 3090), pair dtype torch.float32
+pair fp32 vs fp64 on 4 starts: max|dE| 6.536e-05 kcal (E ~ 7618.3), max rel dF 1.493e-08
+initial EM done: mean E -433.5 -> -2028.3
+hightemp: last cycle bath 2000 K, T mean 1988 [1969, 2000]

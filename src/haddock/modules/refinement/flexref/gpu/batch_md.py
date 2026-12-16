@@ -45,7 +45,7 @@ def final_em_scales(sched):
 class BatchFlexref:
     def __init__(self, ff, gt, params, X0, seeds, fle, segids=("A", "B"), device="cuda",
                  dtype=torch.float64, pair_dtype=None, seed_rng=0, log=print,
-                 list_cut=10.5, check_every=4, fast=True):
+                 list_cut=10.5, check_every=4, fast=True, graphs=None):
         """X0 (B, N, 3) numpy start coordinates (the seletop models), seeds (B,)
         the models' CNS seeds (AIR partition), gt a parity.GPUTerms."""
         self.ff, self.gt, self.p = ff, gt, params
@@ -73,6 +73,9 @@ class BatchFlexref:
         self.valid_tol = (list_cut - gt.fft.nb.roff) / 2.0
         self.check_every = int(check_every)
         self.fast = fast
+        # CUDA graphs: one captured RKN4 step per cycle (scales are constants
+        # of the graph); default on for CUDA, falls back to eager on failure
+        self.graphs = (self.dev.type == "cuda") if graphs is None else bool(graphs)
         self.timing = {}
         self.X = torch.as_tensor(X0, device=self.dev, dtype=dtype)
         self.gen = torch.Generator(device=self.dev).manual_seed(int(seed_rng))
@@ -159,42 +162,66 @@ class BatchFlexref:
         uu = BT.maxwell_u_batch(sysb, Ig, S, st.t_init, generator=self.gen)
         dq, dc, dth = sysb.ydot_from_u(quat, com, uu)
         state = TADState(quat.clone(), com.clone(), theta.clone(), dq, dc, dth)
-        cache = {"pairs": None, "sc": None, "check": False}
         pot = self
+        hold = {"static": None, "sc": None}
+
+        def current_x():
+            R_, t_, _, _ = sysb.frames(*state.y)
+            return sysb.coords(R_, t_)
+
+        def rebuild(x):
+            """New pair list copied into the fixed-capacity buffers; True if
+            the buffers had to grow (a captured graph is then stale)."""
+            pr = pot.pot.build_pairs(x, "tad", group=group)
+            pot.stats["pair_builds"] += 1
+            hold["static"], realloc = pot.pot.to_static(pr, hold["static"])
+            return realloc
 
         def force_fn(x):
-            if cache["pairs"] is not None and cache["check"]:
-                cache["check"] = False
-                md = float((x.detach() - cache["pairs"]["X0"]).square().sum(-1).max().sqrt())
-                pot.stats["max_disp_at_check"] = max(pot.stats["max_disp_at_check"], md)
-                if md > pot.valid_tol:
-                    pot.stats["list_violations"] += 1
-                if md > pot.valid_tol / 2.0:
-                    cache["pairs"] = None
-            if cache["pairs"] is None:
-                cache["pairs"] = pot.pot.build_pairs(x, "tad", group=group)
-                pot.stats["pair_builds"] += 1
             pot.stats["force_evals"] += 1
-            E, F = pot.pot.energy_forces(x, cache["pairs"], cache["sc"],
+            E, F = pot.pot.energy_forces(x, hold["static"], hold["sc"],
                                          bonded_terms=("dihe", "impr"))
             return F, E
 
+        rebuild(current_x())
         rec = []
         _sync(self.dev)
         t_steps = time.time()
         nsteps = 0
         for cyc in st.cycles:
-            cache["sc"] = MD._scales(cyc)
+            hold["sc"] = MD._scales(cyc)
             nst = cyc.nstep if nstep_override is None else min(cyc.nstep, nstep_override)
+            stepper = None
             for _ in range(nst):
-                if nsteps % self.check_every == 0:
-                    cache["check"] = True
+                if nsteps and nsteps % self.check_every == 0:
+                    x = current_x()
+                    md = float((x - hold["static"]["X0"]).square().sum(-1).max().sqrt())
+                    self.stats["max_disp_at_check"] = max(self.stats["max_disp_at_check"], md)
+                    if md > self.valid_tol:
+                        self.stats["list_violations"] += 1
+                    if md > self.valid_tol / 2.0 and rebuild(x):
+                        stepper = None
+                if self.graphs:
+                    if stepper is None:
+                        try:
+                            stepper = GraphStepper(sysb, state, cyc.timestep, force_fn,
+                                                   MD.SAPROTOCOL_FBETA, cyc.bath)
+                            self.stats["graph_captures"] = self.stats.get("graph_captures", 0) + 1
+                        except Exception as exc:          # pragma: no cover (GPU only)
+                            self.graphs = False
+                            self.log(f"CUDA graph capture failed ({type(exc).__name__}: "
+                                     f"{exc}); continuing eagerly")
+                    if stepper is not None:
+                        info = stepper.step()
+                        nsteps += 1
+                        continue
                 info = rkn4_step(sysb, state, cyc.timestep, force_fn, gamma=MD.SAPROTOCOL_FBETA,
                                  T0=cyc.bath)
                 nsteps += 1
             _, E, KE = info
             T = sysb.temperature(KE)
             rec.append((cyc.bath, float(T.mean()), float(T.min()), float(T.max())))
+            del stepper
         R, t, _, _ = sysb.frames(*state.y)
         self.X = sysb.coords(R, t)
         _sync(self.dev)
@@ -239,3 +266,37 @@ class BatchFlexref:
 def _sync(dev):
     if torch.device(dev).type == "cuda":
         torch.cuda.synchronize()
+
+
+class GraphStepper:
+    """One RKN4 step of a TADBatch captured as a CUDA graph.
+
+    The live TADState tensors are the graph's static inputs: the captured step
+    computes the new positions/velocities and copies them back into those same
+    tensors, so after every replay ``state`` is current. The pair list lives in
+    fixed-capacity buffers (BatchPotential.to_static) that are refilled in
+    place on a rebuild; scales/bath/timestep are constants of the capture (one
+    capture per cycle). Arithmetic is exactly rkn4_step's."""
+
+    def __init__(self, sysb, state, h, force_fn, gamma, T0, warmup=2):
+        # warm-up on a side stream with copies (lazy cuBLAS/cusolver init,
+        # autograd), not touching the live state
+        s = torch.cuda.Stream()
+        s.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(s):
+            for _ in range(warmup):
+                tmp = TADState(*[t.clone() for t in state.y], *[t.clone() for t in state.yd])
+                rkn4_step(sysb, tmp, h, force_fn, gamma=gamma, T0=T0)
+        torch.cuda.current_stream().wait_stream(s)
+        self.g = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(self.g):
+            tmp = TADState(*state.y, *state.yd)
+            self.info = rkn4_step(sysb, tmp, h, force_fn, gamma=gamma, T0=T0)
+            for dst, src in zip(state.y, tmp.y):
+                dst.copy_(src)
+            for dst, src in zip(state.yd, tmp.yd):
+                dst.copy_(src)
+
+    def step(self):
+        self.g.replay()
+        return self.info

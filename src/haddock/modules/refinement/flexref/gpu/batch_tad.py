@@ -241,7 +241,10 @@ class TADBatch:
         fe = fe.reshape(B, G, 6)
         tau = (S * torch.einsum("bdg,bgk->bdk", self.sub, fe * KCAL - fb)).sum(-1)
         M = self.mass_matrix(Ig, S)
-        L = torch.linalg.cholesky(M)
+        # cholesky_ex: no host sync on the error flag (CUDA-graph capturable);
+        # M is a mass matrix (SPD) -- a failure shows up as NaN coordinates,
+        # which the driver checks after every stage
+        L, _ = torch.linalg.cholesky_ex(M)
         acc = torch.cholesky_solve(tau[..., None], L)[..., 0] * self.vmask
         KE = 0.5 * (qd[:, None, :] @ M @ qd[..., None])[:, 0, 0] / KCAL
         if gamma and T0 is not None:

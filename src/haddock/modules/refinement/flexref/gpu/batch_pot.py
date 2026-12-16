@@ -172,6 +172,38 @@ class BatchPotential:
         intra = self.segi[lo] == self.segi[hi]
         return dict(b=b, i=lo, j=hi, is14=is14, intra=intra, X0=X.detach().clone())
 
+    def to_static(self, pairs, static=None, headroom=1.3):
+        """Copy a pair list into fixed-capacity buffers (for CUDA graphs).
+        Padding pairs are (b=0, i=0, j=1) with valid=0 -> zero energy/force
+        (atoms 0 and 1 are distinct, so r^2 > 0 and nothing is inf/NaN).
+        Returns (static, reallocated)."""
+        P = len(pairs["b"])
+        realloc = static is None or static["cap"] < P
+        if realloc:
+            cap = int(P * headroom) + 1024
+            dev = self.dev
+            static = dict(cap=cap,
+                          b=torch.zeros(cap, dtype=torch.long, device=dev),
+                          i=torch.zeros(cap, dtype=torch.long, device=dev),
+                          j=torch.ones(cap, dtype=torch.long, device=dev),
+                          is14=torch.zeros(cap, dtype=torch.bool, device=dev),
+                          intra=torch.ones(cap, dtype=torch.bool, device=dev),
+                          valid=torch.zeros(cap, dtype=self.pdt, device=dev))
+        for k in ("b", "i", "is14", "intra"):
+            static[k][:P].copy_(pairs[k])
+        static["j"][:P].copy_(pairs["j"])
+        static["valid"][:P] = 1.0
+        if P < static["cap"]:
+            static["b"][P:] = 0
+            static["i"][P:] = 0
+            static["j"][P:] = 1
+            static["is14"][P:] = False
+            static["intra"][P:] = True
+            static["valid"][P:] = 0.0
+        static["X0"] = pairs["X0"]
+        static["n"] = P
+        return static, realloc
+
     def needs_rebuild(self, X, pairs, tol=0.5):
         """CNS's criterion: some atom moved more than tol since the build."""
         return bool(((X.detach() - pairs["X0"]).square().sum(-1) > tol * tol).any())
@@ -190,6 +222,7 @@ class BatchPotential:
             sl = slice(p0, min(P, p0 + ch))
             b, i, j = pairs["b"][sl], pairs["i"][sl], pairs["j"][sl]
             is14, intra = pairs["is14"][sl], pairs["intra"][sl]
+            valid = pairs["valid"][sl] if "valid" in pairs else None
             ii, jg = b * N + i, b * N + j
             dvec = (Xf[ii] - Xf[jg]).to(self.pdt)
             r2 = (dvec * dvec).sum(-1)
@@ -200,6 +233,8 @@ class BatchPotential:
             qq = self.qc[i] * self.qc[j]
             qq = torch.where(is14, qq * self.e14, qq)
             w = torch.where(intra, torch.ones_like(r2), torch.full_like(r2, float(kinter)))
+            if valid is not None:
+                w = w * valid
             inr = r2 < self.roff2
             s = torch.maximum(r2, rm2)
             inv = 1.0 / s

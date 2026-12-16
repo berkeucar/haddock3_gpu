@@ -140,6 +140,15 @@
    "stage": "flexref",
    "submitted": "2026-12-16 11:58:39"
   },
+  "9979706": {
+   "desc": "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/try_dev_run.sh PeNi4_vs_ompC_ATCC_25922 try_PeNi4 25 --profile --small-b 64 --short-nstep 8",
+   "kind": "try",
+   "n": 2,
+   "partition": "gpu3090short",
+   "result": null,
+   "stage": "flexref",
+   "submitted": "2026-12-16 12:23:15"
+  },
   "hpce705:2931576": {
    "acct_state": "COMPLETED",
    "desc": "bash gpu_agent/runs/stage0_baseline/eval/scripts/try_platform.sh PeNi4_vs_ompC_ATCC_25922",
