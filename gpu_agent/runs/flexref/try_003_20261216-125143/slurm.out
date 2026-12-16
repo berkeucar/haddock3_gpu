@@ -7,3 +7,31 @@ NVIDIA GeForce RTX 3090, 24576 MiB
 NVIDIA GeForce RTX 3090, 24576 MiB
 NVIDIA GeForce RTX 3090, 24576 MiB
 NVIDIA GeForce RTX 3090, 24576 MiB
+PeNi4_vs_ompC_ATCC_25922: 400 models, device cuda (NVIDIA GeForce RTX 3090), pair dtype torch.float32
+pair fp32 vs fp64 on 4 starts: max|dE| 6.325e-05 kcal (E ~ 7618.3), max rel dF 3.032e-08
+initial EM done: mean E -433.5 -> -2028.3
+CUDA graph capture failed (RuntimeError: Cannot copy between CPU and CUDA tensors during CUDA graph capture unless the CPU tensor is pinned. Please use tensor.pin_memory() or allocate the tensor with pin_memory=True.); continuing eagerly
+hightemp: last cycle bath 2000 K, T mean 1988 [1969, 2000]
+cool1: last cycle bath 500 K, T mean 505 [496, 515]
+cool2: last cycle bath 50 K, T mean 77 [58, 168]
+cool3: last cycle bath 50 K, T mean 60 [57, 65]
+final EM done: mean E -2010.3 -> -2778.7
+timing pass B=400: init 20.6 s; hightemp 384 ms/step(+19s); cool1 147 ms/step(+10s); cool2 247 ms/step(+11s); cool3 619 ms/step(+12s); em_initial 1877 ms/step(+0s); em_final 654 ms/step(+0s); projected FULL 85.0 min; stats {'pair_builds': 24, 'force_evals': 1003, 'list_violations': 0, 'max_disp_at_check': 0.9665167029889672}
+initial EM done: mean E -402.8 -> -1966.4
+CUDA graph capture failed (RuntimeError: Cannot copy between CPU and CUDA tensors during CUDA graph capture unless the CPU tensor is pinned. Please use tensor.pin_memory() or allocate the tensor with pin_memory=True.); continuing eagerly
+hightemp: last cycle bath 2000 K, T mean 1988 [1969, 1998]
+cool1: last cycle bath 500 K, T mean 505 [497, 515]
+cool2: last cycle bath 50 K, T mean 78 [63, 125]
+cool3: last cycle bath 50 K, T mean 61 [58, 64]
+final EM done: mean E -1938.9 -> -2759.9
+timing pass B=100: init 5.3 s; hightemp 113 ms/step(+2s); cool1 79 ms/step(+2s); cool2 79 ms/step(+3s); cool3 154 ms/step(+3s); em_initial 165 ms/step(+0s); em_final 166 ms/step(+0s); projected FULL 23.3 min; stats {'pair_builds': 23, 'force_evals': 1003, 'list_violations': 0, 'max_disp_at_check': 0.7882131545704611}
+budget: 19.5 min left; chosen full-run B=64 (projected 16.6 min)
+initial EM done: mean E -416.8 -> -9420.2
+CUDA graph capture failed (RuntimeError: Cannot copy between CPU and CUDA tensors during CUDA graph capture unless the CPU tensor is pinned. Please use tensor.pin_memory() or allocate the tensor with pin_memory=True.); continuing eagerly
+hightemp: last cycle bath 2000 K, T mean 1999 [1979, 2017]
+cool1: last cycle bath 500 K, T mean 500 [492, 504]
+cool2: last cycle bath 50 K, T mean 50 [49, 51]
+cool3: last cycle bath 50 K, T mean 50 [50, 52]
+final EM done: mean E -9394.7 -> -9796.8
+FULL run: B=64 in 18.1 min (16.98 s/model); stats {'pair_builds': 735, 'force_evals': 36407, 'list_violations': 0, 'max_disp_at_check': 0.9818156619935109}; peak mem 1.6096410751342773
+done

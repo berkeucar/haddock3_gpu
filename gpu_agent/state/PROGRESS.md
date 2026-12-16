@@ -709,3 +709,35 @@ conclusion : physics looks equivalent at first sight; speed is the blocker.
 hypothesis : the optimisations + graphs cut B=400 step time several-fold; full
              protocol on all 400 (or the largest B that fits 25 min).
 job        : 9979792 gpu3090short runs/flexref/try_003_20261216-125143
+result     : COMPLETED (rc 0). CUDA graph capture FAILED on every cycle
+             ("Cannot copy between CPU and CUDA tensors during capture": the
+             old quat_conj built a host tensor) -> ran eagerly. Timing pass
+             B=400: hot 384, cool1 147, cool2 247, cool3 619 ms/step, EM 1.9 s
+             (initial) / 0.65 s (final) per call -> projected FULL 85.0 min
+             (try 2: 106). CNS took 383 min (10 cores) for this pair -> 4.5x.
+             Full run B=64 in 18.1 min, 0 list violations, T on the bath in
+             every stage (cool3 end 50 K [50, 52]). GPU util median 64%.
+             Checked: the EM "mean E -417 -> -9420" is NOT a bug: em() omits
+             the constant energy of fixed-fixed pairs; model 1's descent
+             -638 -> -9355 (8717) matches CPU/CNS 7618 -> -1112 (8730).
+conclusion : correct but not yet fast enough, graphs never ran.
+
+## flexref — session 10, 2026-12-16 16:00 — fixes before try 4 (no try used)
+- HANDOFF.md was stale (session 9 ended without updating it); PROGRESS was
+  current. DECISIONS.md empty.
+- Session 9's uncommitted analytic bonded/CDIH forces (replace autograd) were
+  WRONG: t_batch_pot.py FAILED (max|dF| 2.5e3). Cause: dihedral gradients for
+  the two middle atoms had wrong signs. Fixed to dphi/dx2 = -(1+p) g1 + q g4,
+  dphi/dx3 = p g1 - (1+q) g4 (checked vs autograd on 1000 random quads to
+  3e-13). t_batch_pot.py PASSES again: E 2e-10, F 3e-12, TAD wrenches 7e-14.
+- New t_graph_safe.py: runs the protocol on CPU with a TorchFunctionMode that
+  flags anything illegal inside a CUDA-graph capture (host tensors, .item,
+  syncs, list/bool indexing). With the quat_conj fix: GRAPH-SAFE.
+- New fused Triton pair kernel (gpu/kernels_triton.py) for vdw+elec energy
+  and forces, used on CUDA unless H3GPU_NO_TRITON=1. t_triton_nb.py
+  (TRITON_INTERPRET=1 on CPU) vs the PyTorch path: fp64 identical (<=5e-16),
+  fp32 rel dF 3.5e-7, energies identical; EM pairs and padded TAD pairs.
+  (First version passed scalars as fp32 even for fp64 pairs -- fixed.)
+- Gate 1 is GPU vs CNS energies on the SAME coordinates (not dynamics): CNS
+  reference re-scoring costs ~4 s/model, so the 2 x 120 CNS refs run locally
+  (1 core, nice 19); the GPU side goes into try 4.

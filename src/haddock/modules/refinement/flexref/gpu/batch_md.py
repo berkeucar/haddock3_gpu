@@ -208,9 +208,13 @@ class BatchFlexref:
                 if self.graphs:
                     if stepper is None:
                         try:
+                            tc = time.time()
                             stepper = GraphStepper(sysb, state, cyc.timestep, force_fn,
                                                    MD.SAPROTOCOL_FBETA, cyc.bath)
+                            _sync(self.dev)
                             self.stats["graph_captures"] = self.stats.get("graph_captures", 0) + 1
+                            self.stats["graph_capture_s"] = (self.stats.get("graph_capture_s", 0.0)
+                                                             + time.time() - tc)
                         except Exception as exc:          # pragma: no cover (GPU only)
                             self.graphs = False
                             self.log(f"CUDA graph capture failed ({type(exc).__name__}: "

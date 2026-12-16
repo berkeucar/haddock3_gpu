@@ -132,7 +132,9 @@
    "submitted": "2026-12-15 21:41:59"
   },
   "9979624": {
+   "acct_state": "TIMEOUT",
    "desc": "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/try_dev_run.sh PeNi4_vs_ompC_ATCC_25922 try_PeNi4 24",
+   "elapsed": "00:30:01",
    "kind": "try",
    "n": 1,
    "note": "TIMEOUT in cool3 of 16-model full run; timing pass 1.33 s/step at B=400 (setup-inflated), ~135 ms/step at B=16",
@@ -143,7 +145,9 @@
    "submitted": "2026-12-16 11:58:39"
   },
   "9979706": {
+   "acct_state": "COMPLETED",
    "desc": "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/try_dev_run.sh PeNi4_vs_ompC_ATCC_25922 try_PeNi4 25 --profile --small-b 64 --short-nstep 8",
+   "elapsed": "00:25:39",
    "kind": "try",
    "n": 2,
    "note": "timing B=400 379-718 ms/step (proj 106 min), profile, 32-model full run 13.1 min",
@@ -154,11 +158,15 @@
    "submitted": "2026-12-16 12:23:15"
   },
   "9979792": {
+   "acct_state": "COMPLETED",
    "desc": "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/try_dev_run.sh PeNi4_vs_ompC_ATCC_25922 try_PeNi4 25 --small-b 100 --short-nstep 8",
+   "elapsed": "00:26:37",
    "kind": "try",
    "n": 3,
+   "note": "B=400 proj 85 min eager (graph capture failed: H2D copy); full B=64 18.1 min",
    "partition": "gpu3090short",
-   "result": null,
+   "recorded": "2026-12-16 16:29:23",
+   "result": "success",
    "stage": "flexref",
    "submitted": "2026-12-16 12:51:46"
   },
@@ -254,7 +262,9 @@
    "submitted": "2026-12-14 23:52:41"
   },
   "hpce705:3494263": {
+   "acct_state": "COMPLETED",
    "desc": "bash -c export PATH=/home/bucar/miniconda3/bin:$PATH; bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/stage0_baseline/eval/scripts/collect_arms.sh flexref 8 > /projects/btl_scratch/bucar/",
+   "elapsed": "00:05:07",
    "kind": "baseline",
    "n": 7,
    "note": "collected flexref + integration noise arms",

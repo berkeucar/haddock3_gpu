@@ -29,10 +29,62 @@ derivative is taken at s but applied along the true d, as CNS does),
   dSw/ds = -6 (roff2 - s)(s - ron2)/(roff2 - ron2)^3 on (ron2, roff2), else 0
   F_i = -2 dE/ds d,  F_j = +2 dE/ds d,  d = x_i - x_j.
 """
+import os
+
 import numpy as np
 import torch
 
 from .energy import CNS_ELEC_CONST, dihedral_angle, wrap
+
+
+# ---------------------------------------------------------------------------
+# Analytic bonded / dihedral-restraint forces (no autograd). Formulas:
+#   bond   E = k (r - b0)^2,           dE/dr = 2 k (r - b0),  dr/dx1 = d/r (d = x1 - x2)
+#   angle  E = k (th - th0)^2,         dE/dth = 2 k (th - th0)
+#          u = x1 - x2, v = x3 - x2, c = cos th:
+#          dth/dx1 = -(v^/|u| ... ) = -(v/(|u||v|) - c u/|u|^2) / sin th
+#          dth/dx3 = -(u/(|u||v|) - c v/|v|^2) / sin th,  dth/dx2 = -(dth/dx1 + dth/dx3)
+#   torsion (energy.dihedral_angle convention, b1 = x2-x1, b2 = x3-x2, b3 = x4-x3,
+#          n1 = b1 x b2, n2 = b2 x b3, L = |b2|, p = b1.b2/L^2, q = b3.b2/L^2):
+#          dphi/dx1 = -L n1/|n1|^2,  dphi/dx4 = L n2/|n2|^2,
+#          dphi/dx2 = -(1 + p) dphi/dx1 + q dphi/dx4,
+#          dphi/dx3 = p dphi/dx1 - (1 + q) dphi/dx4
+#          (cf. Blondel & Karplus 1996; the four gradients sum to zero;
+#          signs checked against autograd of dihedral_angle)
+#          periodic E = k(1 + cos(n phi + d)): dE/dphi = -k n sin(n phi + d)
+#          harmonic E = k wrap(phi - d)^2:     dE/dphi = 2 k wrap(phi - d)
+#   cdih   E = s k v^2, v = max(|wrap(phi - phi0)| - err, 0):
+#          dE/dphi = 2 s k v sign(wrap(phi - phi0))
+# Forces F = -dE/dx. Every term is checked against autograd of the energy.py
+# expressions in scripts/cnstad/t_batch_pot.py.
+# ---------------------------------------------------------------------------
+def _cross(a, b):
+    return torch.cross(a, b, dim=-1)
+
+
+def _dot(a, b):
+    return (a * b).sum(-1)
+
+
+def dihedral_and_grad(x1, x2, x3, x4):
+    b1, b2, b3 = x2 - x1, x3 - x2, x4 - x3
+    n1, n2 = _cross(b1, b2), _cross(b2, b3)
+    L2 = _dot(b2, b2)
+    L = L2.sqrt()
+    phi = torch.atan2(L * _dot(b1, n2), _dot(n1, n2))
+    g1 = -(L / _dot(n1, n1))[..., None] * n1
+    g4 = (L / _dot(n2, n2))[..., None] * n2
+    p = (_dot(b1, b2) / L2)[..., None]
+    q = (_dot(b3, b2) / L2)[..., None]
+    g2 = -(1.0 + p) * g1 + q * g4
+    g3 = p * g1 - (1.0 + q) * g4
+    return phi, (g1, g2, g3, g4)
+
+
+def _scatter(F, idx, contribs):
+    """F (B, N, 3) += contribs[k] at atoms idx[:, k] (idx (T, 4|3|2))."""
+    for k, c in enumerate(contribs):
+        F.index_add_(1, idx[:, k], c)
 
 
 class BatchCDIH:
@@ -64,6 +116,22 @@ class BatchCDIH:
         v = torch.clamp(wrap(phi - self.phi0).abs() - self.err, min=0.0)
         e = scale * self.k * v * v
         return torch.zeros(X.shape[0], device=X.device, dtype=X.dtype).index_add(0, b, e)
+
+    def energy_forces(self, X, scale):
+        B, N = X.shape[0], X.shape[1]
+        F = torch.zeros(B * N, 3, device=X.device, dtype=X.dtype)
+        if len(self.q) == 0:
+            return torch.zeros(B, device=X.device, dtype=X.dtype), F.reshape(B, N, 3)
+        q, b = self.q, self.mb
+        phi, gs = dihedral_and_grad(X[b, q[:, 0]], X[b, q[:, 1]], X[b, q[:, 2]], X[b, q[:, 3]])
+        dw = wrap(phi - self.phi0)
+        v = torch.clamp(dw.abs() - self.err, min=0.0)
+        e = scale * self.k * v * v
+        dE = 2.0 * scale * self.k * v * torch.sign(dw)
+        for k in range(4):
+            F.index_add_(0, b * N + q[:, k], -dE[:, None] * gs[k])
+        E = torch.zeros(B, device=X.device, dtype=X.dtype).index_add(0, b, e)
+        return E, F.reshape(B, N, 3)
 
 
 class BatchAIR:
@@ -161,6 +229,15 @@ class BatchPotential:
         self.rm2 = fft.rmin2.to(d, pt).reshape(-1)
         self.rm2_14 = fft.rmin2_14.to(d, pt).reshape(-1)
         self.qc = (fft.q.to(d, pt) * (CNS_ELEC_CONST / self.eps) ** 0.5)
+        # packed table rows (A, B, rmin2, A14, B14, rmin2_14) for the Triton kernel
+        self.tab6 = torch.stack([self.A, self.Bt, self.rm2, self.A14, self.B14, self.rm2_14],
+                                -1).reshape(-1).contiguous()
+        self.ti32 = self.ti.to(torch.int32).contiguous()
+        self._prm = {}
+        # fused Triton pair kernel on CUDA (H3GPU_NO_TRITON=1 -> PyTorch path;
+        # H3GPU_TRITON=1 forces it, e.g. on a CPU under TRITON_INTERPRET=1)
+        self.use_triton = (os.environ.get("H3GPU_TRITON") == "1" or (
+            self.dev.type == "cuda" and os.environ.get("H3GPU_NO_TRITON") != "1"))
         segs = sorted(set(fft.seg))
         self.segi = torch.as_tensor([segs.index(s) for s in fft.seg], device=d)
         ex = np.array(sorted(a * N + b for a, b in fft.excl), dtype=np.int64)
@@ -290,6 +367,19 @@ class BatchPotential:
         B, N = X.shape[0], self.N
         P = len(pairs["b"])
         n = pairs.get("n", P)
+        if self.use_triton:
+            from .kernels_triton import nb_params, pair_nonbonded
+            key = float(kinter)
+            prm = self._prm.get(key)
+            if prm is None:        # first use is never inside a graph capture (warm-up)
+                prm = self._prm[key] = nb_params(self.ron2, self.roff2, self.den, self.e14,
+                                                 key, self.pdt, self.dev)
+            e_all, F = pair_nonbonded(
+                X, pairs["b"], pairs["i"], pairs["j"], pairs["is14"], pairs["intra"],
+                pairs.get("valid"), self.ti32, self.qc, self.tab6, self.T, prm, B, N,
+                self.pdt, energy=energy, forces=forces)
+            return self._segment_energy(e_all, pairs, B, n) if energy else None, (
+                F.reshape(B, N, 3).to(self.dt) if forces else None)
         T = self.T
         Xf = X.reshape(-1, 3)
         F = torch.zeros(B * N, 3, device=self.dev, dtype=self.pdt) if forces else None
@@ -335,15 +425,17 @@ class BatchPotential:
                 f = (-2.0 * dEds)[:, None] * dvec
                 F.index_add_(0, ii, f)
                 F.index_add_(0, jg, -f)
-        E = None
-        if energy:
-            cs = torch.nn.functional.pad(torch.cumsum(e_all[:n], 0), (1, 0))
-            bnd = pairs.get("bounds")
-            if bnd is None:
-                bnd = torch.searchsorted(pairs["b"][:n].contiguous(),
-                                         torch.arange(B + 1, device=self.dev))
-            E = (cs[bnd[1:]] - cs[bnd[:-1]]).to(self.dt)
+        E = self._segment_energy(e_all, pairs, B, n) if energy else None
         return E, (F.reshape(B, N, 3).to(self.dt) if forces else None)
+
+    def _segment_energy(self, e_all, pairs, B, n):
+        """Per-model sums of the pair energies (pairs sorted by model)."""
+        cs = torch.nn.functional.pad(torch.cumsum(e_all[:n], 0), (1, 0))
+        bnd = pairs.get("bounds")
+        if bnd is None:
+            bnd = torch.searchsorted(pairs["b"][:n].contiguous(),
+                                     torch.arange(B + 1, device=self.dev))
+        return (cs[bnd[1:]] - cs[bnd[:-1]]).to(self.dt)
 
     def set_tad_subset(self, group):
         """Restrict the TAD bonded terms to dihedrals/impropers that are not
@@ -384,22 +476,70 @@ class BatchPotential:
                 e = e + _torsion(X, self.imprs[k], self.ik[k], self.inn[k], self.idd[k])
         return e
 
+    def bonded_forces(self, X, terms=("bond", "angle", "dihe", "impr"), subset=False):
+        """Bonded energies (B,) and analytic forces (B, N, 3)."""
+        B = X.shape[0]
+        E = torch.zeros(B, device=self.dev, dtype=self.dt)
+        F = torch.zeros_like(X)
+        if "bond" in terms and len(self.bonds):
+            q = self.bonds
+            d = X[:, q[:, 0]] - X[:, q[:, 1]]
+            r = d.norm(dim=-1)
+            dr = r - self.bb
+            E = E + (self.bk * dr * dr).sum(-1)
+            f = -(2.0 * self.bk * dr / r)[..., None] * d
+            _scatter(F, q, (f, -f))
+        if "angle" in terms and len(self.angles):
+            q = self.angles
+            u = X[:, q[:, 0]] - X[:, q[:, 1]]
+            v = X[:, q[:, 2]] - X[:, q[:, 1]]
+            lu, lv = u.norm(dim=-1), v.norm(dim=-1)
+            c = torch.clamp(_dot(u, v) / (lu * lv), -1.0, 1.0)
+            th = torch.acos(c)
+            dth = th - self.at
+            E = E + (self.ak * dth * dth).sum(-1)
+            sn = torch.sqrt(torch.clamp(1.0 - c * c, min=1e-24))
+            dEdth = 2.0 * self.ak * dth
+            g1 = -((v / (lu * lv)[..., None]) - (c / (lu * lu))[..., None] * u) / sn[..., None]
+            g3 = -((u / (lu * lv)[..., None]) - (c / (lv * lv))[..., None] * v) / sn[..., None]
+            f1, f3 = -dEdth[..., None] * g1, -dEdth[..., None] * g3
+            _scatter(F, q, (f1, -(f1 + f3), f3))
+        sub = self._sub if subset else None
+        for name in ("dihe", "impr"):
+            if name not in terms:
+                continue
+            q, k, n, d0 = ((self.diheds, self.dk, self.dn, self.dd) if name == "dihe"
+                           else (self.imprs, self.ik, self.inn, self.idd))
+            if sub is not None:
+                ix = sub[name]
+                q, k, n, d0 = q[ix], k[ix], n[ix], d0[ix]
+            if not len(q):
+                continue
+            phi, gs = dihedral_and_grad(X[:, q[:, 0]], X[:, q[:, 1]], X[:, q[:, 2]],
+                                        X[:, q[:, 3]])
+            nf = n.to(X.dtype)
+            per = n > 0
+            arg = nf * phi + d0
+            dw = wrap(phi - d0)
+            E = E + torch.where(per, k * (1.0 + torch.cos(arg)), k * dw * dw).sum(-1)
+            dE = torch.where(per, -k * nf * torch.sin(arg), 2.0 * k * dw)
+            _scatter(F, q, tuple(-dE[..., None] * g for g in gs))
+        return E, F
+
     def energy_forces(self, X, pairs, sc, bonded_terms=("bond", "angle", "dihe", "impr"),
                       e_const=None, energy=True, bonded_subset=False):
         """Energy (B,) (None if energy=False) and forces (B, N, 3): nonbonded
         and AIR analytic, bonded + CDIH by autograd. sc: em.EMScales."""
         Enb, Fnb = self.nonbonded(X, pairs, sc.kinter, energy=energy)
         Eair, Fair = self.bair.energy_forces(X, sc)
-        Xr = X.detach().clone().requires_grad_(True)
-        e = self.bonded(Xr, bonded_terms, subset=bonded_subset)
-        e = e + self.cdih.energy(Xr, sc.cdih_scale)
-        (g,) = torch.autograd.grad(e.sum(), Xr)
-        F = Fnb - g
+        Ebd, Fbd = self.bonded_forces(X, bonded_terms, subset=bonded_subset)
+        Ecd, Fcd = self.cdih.energy_forces(X, sc.cdih_scale)
+        F = Fnb + Fbd + Fcd
         if Fair is not None:
             F = F + Fair
         if not energy:
             return None, F
-        E = e.detach() + Enb + Eair
+        E = Ebd + Ecd + Enb + Eair
         if e_const is not None:
             E = E + e_const
         return E, F

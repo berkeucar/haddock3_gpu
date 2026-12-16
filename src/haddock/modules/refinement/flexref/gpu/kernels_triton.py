@@ -1,0 +1,125 @@
+"""Fused Triton kernel for the flexref pair-list nonbonded term (vdw + elec).
+
+WRITTEN BY AN AI AGENT AND NOT YET REVIEWED BY A HUMAN. Energy term
+(AI-POLICY.md): the formulas are exactly those of
+``batch_pot.BatchPotential.nonbonded`` (the readable PyTorch version, itself
+checked against energy.py / CNS); this kernel only avoids materialising the
+~40 per-pair temporaries of that version in global memory. ``batch_pot`` uses
+it on CUDA unless ``H3GPU_NO_TRITON=1``; ``t_triton_nb.py`` compares the two
+(on a CPU with ``TRITON_INTERPRET=1``, and on the GPU in every try).
+
+Per pair (b, i, j), d = x_i - x_j (float64 difference, then pair dtype):
+  s   = max(r^2, rmin^2)                      (CNS INHIbit cap)
+  LJ  = (A s^-3 - B) s^-3,  EL = q_i q_j (x e14 if 1-4) / s
+  sw  = 1 (s <= ron^2) | (roff^2-s)^2 (roff^2+2s-3ron^2)/(roff^2-ron^2)^3 | 0 (r^2 >= roff^2)
+  w   = 1 (same segment) | kinter (different segments), x valid (padding)
+  E   = w (LJ + EL) sw
+  dE/ds = w (dLJ/ds + dEL/ds) sw + w (LJ + EL) dsw/ds
+  F_i = -2 dE/ds d,  F_j = -F_i     (capped pairs keep the capped-s force, as
+                                     the PyTorch version and the CNS binary)
+"""
+import torch
+import triton
+import triton.language as tl
+
+
+@triton.jit
+def _pair_nb_kernel(X, PB, PI, PJ, F14, FIN, VAL, TI, QC, TAB, F, E, PRM, P, N, T,
+                    BLOCK: tl.constexpr, ENERGY: tl.constexpr, FORCES: tl.constexpr,
+                    HAS_VALID: tl.constexpr, PAIR64: tl.constexpr):
+    pid = tl.program_id(0)
+    # scalars in the pair dtype (a Python float argument would be float32)
+    ron2 = tl.load(PRM)
+    roff2 = tl.load(PRM + 1)
+    den = tl.load(PRM + 2)
+    e14 = tl.load(PRM + 3)
+    kinter = tl.load(PRM + 4)
+    one = tl.load(PRM + 5)
+    offs = pid.to(tl.int64) * BLOCK + tl.arange(0, BLOCK)
+    m = offs < P
+    b = tl.load(PB + offs, mask=m, other=0).to(tl.int64)
+    i = tl.load(PI + offs, mask=m, other=0).to(tl.int64)
+    j = tl.load(PJ + offs, mask=m, other=1).to(tl.int64)
+    is14 = tl.load(F14 + offs, mask=m, other=0) != 0
+    intra = tl.load(FIN + offs, mask=m, other=1) != 0
+    ii = (b * N + i) * 3
+    jj = (b * N + j) * 3
+    # float64 coordinate difference, then the pair dtype (as batch_pot)
+    dx = tl.load(X + ii, mask=m, other=0.0) - tl.load(X + jj, mask=m, other=1.0)
+    dy = tl.load(X + ii + 1, mask=m, other=0.0) - tl.load(X + jj + 1, mask=m, other=0.0)
+    dz = tl.load(X + ii + 2, mask=m, other=0.0) - tl.load(X + jj + 2, mask=m, other=0.0)
+    if not PAIR64:
+        dx = dx.to(tl.float32)
+        dy = dy.to(tl.float32)
+        dz = dz.to(tl.float32)
+    r2 = dx * dx + dy * dy + dz * dz
+    ti = tl.load(TI + i, mask=m, other=0).to(tl.int64)
+    tj = tl.load(TI + j, mask=m, other=0).to(tl.int64)
+    # TAB rows (T*T, 6): A, B, rmin2, A14, B14, rmin2_14
+    t6 = (ti * T + tj) * 6 + tl.where(is14, 3, 0)
+    A = tl.load(TAB + t6, mask=m, other=0.0)
+    Bc = tl.load(TAB + t6 + 1, mask=m, other=0.0)
+    rm2 = tl.load(TAB + t6 + 2, mask=m, other=0.0)
+    qq = tl.load(QC + i, mask=m, other=0.0) * tl.load(QC + j, mask=m, other=0.0)
+    qq = tl.where(is14, qq * e14, qq)
+    w = tl.where(intra, one, kinter)
+    if HAS_VALID:
+        w = w * tl.load(VAL + offs, mask=m, other=0.0)
+    w = tl.where(m, w, 0.0)
+    inr = r2 < roff2
+    s = tl.maximum(r2, rm2)
+    inv = 1.0 / s
+    inv3 = inv * inv * inv
+    lj = (A * inv3 - Bc) * inv3
+    el = qq * inv
+    x = roff2 - s
+    mid = s > ron2
+    sw = tl.where(mid, x * x * (roff2 + 2.0 * s - 3.0 * ron2) / den, one)
+    sw = tl.where(inr, sw, 0.0)
+    e = w * (lj + el)
+    if ENERGY:
+        tl.store(E + offs, (e * sw).to(tl.float64), mask=m)
+    if FORCES:
+        dlj = (-6.0 * A * inv3 + 3.0 * Bc) * inv3 * inv
+        dl = -el * inv
+        dsw = tl.where(mid & inr, -6.0 * x * (s - ron2) / den, 0.0)
+        dEds = w * (dlj + dl) * sw + e * dsw
+        c = -2.0 * dEds
+        fx = c * dx
+        fy = c * dy
+        fz = c * dz
+        tl.atomic_add(F + ii, fx, mask=m)
+        tl.atomic_add(F + ii + 1, fy, mask=m)
+        tl.atomic_add(F + ii + 2, fz, mask=m)
+        tl.atomic_add(F + jj, -fx, mask=m)
+        tl.atomic_add(F + jj + 1, -fy, mask=m)
+        tl.atomic_add(F + jj + 2, -fz, mask=m)
+
+
+def nb_params(ron2, roff2, den, e14, kinter, pair_dtype, device):
+    """The kernel's scalar block (create it OUTSIDE a CUDA-graph capture)."""
+    return torch.tensor([ron2, roff2, den, e14, kinter, 1.0], dtype=pair_dtype).to(device)
+
+
+def pair_nonbonded(X, pb, pi, pj, is14, intra, valid, ti, qc, tab, T, prm, B, N, pair_dtype,
+                   energy=True, forces=True, block=512):
+    """X (B, N, 3) float64; pair arrays (P,); tab (T*T*6,) pair dtype; qc (N,)
+    pair dtype; prm = nb_params(...). Returns (e_pair (P,) float64 or None, F (B*N, 3) pair dtype or
+    None)."""
+    P = pb.shape[0]
+    dev = X.device
+    Xf = X.reshape(-1, 3).contiguous()
+    F = torch.zeros(B * N, 3, device=dev, dtype=pair_dtype) if forces else None
+    E = torch.empty(P, device=dev, dtype=torch.float64) if energy else None
+    if P == 0:
+        return E, F
+    dummyf = torch.zeros(1, device=dev, dtype=pair_dtype)
+    grid = (triton.cdiv(P, block),)
+    _pair_nb_kernel[grid](
+        Xf, pb, pi, pj, is14.view(torch.uint8), intra.view(torch.uint8),
+        valid if valid is not None else dummyf, ti, qc, tab,
+        F if forces else dummyf, E if energy else torch.zeros(1, device=dev, dtype=torch.float64),
+        prm, P, N, T,
+        BLOCK=block, ENERGY=bool(energy), FORCES=bool(forces), HAS_VALID=valid is not None,
+        PAIR64=(pair_dtype == torch.float64), num_warps=4)
+    return E, F
