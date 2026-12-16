@@ -93,7 +93,9 @@
    "submitted": "2026-12-15 16:46:10"
   },
   "9978115": {
+   "acct_state": "COMPLETED",
    "desc": "bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/rigidbody/eval/scripts/rb_gpu_try.sh 1024 PeNi4_vs_ompC_ATCC_25922:4096 LoGi1_vs_sltY_BAA_2469:4096",
+   "elapsed": "00:23:38",
    "kind": "try",
    "n": 8,
    "note": "dev ensembles within noise (min KS p .11/.22), 30x/31x, util 98/100%",
@@ -113,11 +115,15 @@
    "submitted": "2026-12-15 21:29:15"
   },
   "9978267": {
+   "acct_state": "CANCELLED",
    "desc": "bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/rigidbody/eval/scripts/rb_validation.sh 4096",
+   "elapsed": "00:04:48",
    "kind": "validation",
    "n": 2,
+   "note": "duplicate: started 15 s before 9978226 by the scheduler; cancelled unused, output not used for any gate",
    "partition": "gpu3090",
-   "result": null,
+   "recorded": "2026-12-15 22:15:04",
+   "result": "fail",
    "stage": "rigidbody",
    "submitted": "2026-12-15 21:41:59"
   },

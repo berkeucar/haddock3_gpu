@@ -425,3 +425,10 @@ email): npart=2 random AIR removal draws its partition from the seed, so the
 reseeded emref works on a different half of the restraints than the one its
 flexref model was refined against; cpu_reseed - cpu_orig is then not centred
 at zero for emref. To be reported to the user with the step-5 noise table.
+update 22:20: both copies were started by Slurm within 15 s of each other
+             (22:10:16 gpu3090, 22:10:31 gpuA6000), before I could cancel the
+             spare. Kept 9978226 (gpuA6000, validation_001, designated as THE
+             validation run before either started); cancelled 9978267 at once
+             (~10 min in, topology/first pair only); its output is not used for
+             any gate or report. It still counts: rigidbody validations 2/3.
+             My mistake: racing two queued submissions risks exactly this.

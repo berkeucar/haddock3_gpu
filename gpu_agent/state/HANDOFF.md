@@ -4,14 +4,16 @@ Written by session 6 (2026-12-15 20:02-). Stage: rigidbody VALIDATION 1/3 in
 flight; stage0_baseline lanes still running.
 
 ## In-flight jobs
-- rigidbody validation 1/3: Slurm 9978226 (gpuA6000, 6 h limit, submitted
-  21:29), runs/rigidbody/validation_001_20261215-212912. One job runs all 16
-  held-out pairs sequentially (eval/scripts/rb_validation.sh 4096): per pair
-  <val dir>/<pair>/run (topoaa + rigidbody gpu=true), haddock.out; slurm.out
-  has "=== pair", "ok/FAILED pair" and the "[rigidbody] took" lines. Expected
-  ~2.5 h. Check: `bin/wait_job.sh 9978226` (exit 3 = running).
-- cpu_orig metrics for the 16 validation pairs, running on hpce705 at nice 19
-  (2 workers, I/O bound) from this session's shell, into
+- rigidbody validation (THE run): Slurm 9978226 (gpuA6000, 6 h limit), started
+  22:10:31 Dec 15, runs/rigidbody/validation_001_20261215-212912. One job, all
+  16 held-out pairs in sequence (eval/scripts/rb_validation.sh 4096): per pair
+  <val dir>/<pair>/run, haddock.out; slurm.out has "=== pair", "ok/FAILED pair"
+  and "[rigidbody] took" lines. Expected end ~00:40 Dec 16. Check:
+  `bin/wait_job.sh 9978226` (exit 3 = running). A duplicate (9978267,
+  gpu3090, validation_002_*) started at the same moment and was cancelled
+  unused; it counts, so rigidbody validations are 2/3 used. Never use
+  validation_002 output.
+- cpu_orig metrics for the 16 validation pairs: DONE, in
   <val dir>/metrics/rigidbody/<pair>/cpu_orig.csv (log <val dir>/
   metrics_cpu_orig.log). If the session died, re-run (it skips finished
   pairs): `PATH=$PWD/env/bin:$PATH ARMS=cpu_orig nice -n 19 bash
