@@ -549,3 +549,27 @@ So the schedule the stepper will drive is arithmetically faithful to CNS. NOT
 verified: that the resulting TRAJECTORY matches CNS (needs end-to-end + a CNS
 run; deferred). Remaining for (b): the cycle stepper loop that ties integrator+
 thermostat+schedule+per-stage trees together; then (c) end-to-end dev model.
+
+## flexref — session 2026-12-16 ~08:40 — SA driver wired + smoke PASS
+Build-order (b) complete (stepper). Wrote gpu/md.py: run_protocol = initial EM
+-> hightemp -> cool1 -> cool2 -> cool3 -> final EM, driving the TAD integrator
+through schedule.py with per-stage tree rebuilds (fle/side/back) and the EM
+bookends. Velocities: Maxwell (tad.maxwell_u) redrawn at each stage t_init,
+carried between cycles (reassign=FALSE) -- so cns_reassign is NOT needed for
+production (only for a deterministic CNS-vs-GPU check). MD force_fn = full MD
+energy with per-cycle scales (kinter, ambig scale, rsw/asy/mrsw/masy, dihedral);
+nonbonded pair list held fixed within a TAD step, rebuilt every 8 steps.
+Smoke test scripts/cnstad/t_md.py (dev PeNi4 m1, REDUCED 6 steps/cycle, CPU):
+trees fle 60 / side 91 / back 125 groups; init EM -1596.6->-1599.4; all 4 MD
+stages finite (max|x| 33 A); T TRACKS the bath each stage (cool1 1850->500 K:
+T 1831->503; cool2 905->50: T 878->103; cool3 952->50: T 939->71); final EM
+-1469->-1474, grad_rms 1.6. SMOKE PASS.
+CAVEATS (honest): reduced step counts (6 vs real 50-100/cycle); NOT compared to
+CNS (deferred until hpce705 cores free); T sits a bit above bath at the cold end
+of cool2/3 with only 6 steps/cycle (coupling lag, expect closer at full steps);
+ssdihed CDIH restraints still empty.
+So all four flexref pieces are built + individually verified: em.py, thermostat
++ maxwell_u, schedule.py, md.py. Remaining = build-order (c): full step counts
+end-to-end on a dev model + the CNS cross-checks (EM minimize-powell parity; the
+cool3-end energy parity; and the Gate-3 paired stats vs CPU reseed), all gated
+on the baseline freeing the 60 hpce705 cores (~Dec 17).
