@@ -112,6 +112,15 @@
    "stage": "rigidbody",
    "submitted": "2026-12-15 21:29:15"
   },
+  "9978267": {
+   "desc": "bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/rigidbody/eval/scripts/rb_validation.sh 4096",
+   "kind": "validation",
+   "n": 2,
+   "partition": "gpu3090",
+   "result": null,
+   "stage": "rigidbody",
+   "submitted": "2026-12-15 21:41:59"
+  },
   "hpce705:2931576": {
    "acct_state": "COMPLETED",
    "desc": "bash gpu_agent/runs/stage0_baseline/eval/scripts/try_platform.sh PeNi4_vs_ompC_ATCC_25922",

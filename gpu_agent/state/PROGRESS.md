@@ -388,3 +388,16 @@ result     : module PeNi4 210 s (CPU 6,304 s: 30.0x), LoGi1 817 s (CPU 25,539 s:
 conclusion : dev checks pass on every criterion I can test without the
              validation panel. Next: VALIDATION submission 1/3 (16 held-out
              pairs, one job, gpuA6000), then Gates 2 and 3.
+
+## rigidbody validation 1/3 — 2026-12-15 21:29 — queued, not started
+job        : 9978226 gpuA6000 runs/rigidbody/validation_001_20261215-212912
+             (one job, all 16 held-out pairs in sequence, ~2.3 h expected).
+             Slurm estimates its start at 2026-12-17 22:01 (priority 19,
+             fairshare 0). Same job also submitted on gpu3090 (9978267,
+             validation_002_*) to take whichever starts first; the other will
+             be cancelled before it starts (never-started jobs are refunded by
+             `ledger.py reconcile`). The 1-h short partitions cannot hold a
+             16-pair run.
+metrics    : cpu_orig per-model tables for the 16 pairs already collected
+             (validation_001_*/metrics/rigidbody/*/cpu_orig.csv, frozen
+             collect_metrics.py; arm is CPU-only, independent of the GPU run).

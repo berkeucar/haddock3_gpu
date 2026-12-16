@@ -1,0 +1,21 @@
+# rigidbody GPU port — for human review
+
+Written by an AI agent; not yet reviewed by a human. Everything listed here is
+AI-written scientific code (energy terms, restraint logic, the docking
+algorithm, CNS parameter handling) that AI-POLICY.md says must be inspected by
+a scientist before it is trusted. Passing the gates is evidence for that
+review, not a replacement for it. Code: `src/haddock/modules/sampling/
+rigidbody/gpu/` on branch `gpu-dev`; the GPU path is off unless the rigidbody
+parameter `gpu = true` (default false).
+
+| # | What to check | Where | How it was tested |
+|---|---|---|---|
+| 1 | Intermolecular vdW (OPLSX LJ A/B from `protein-allhdg5-4.param`, NBFIX), the switching function of `energy_ref.switch` between ctonnb and ctofnb as set in `rigidbody.cns`, the dielectric (`eps`, cdie/rdie as set by the recipe) and the CNS elec constant | `energy_ref.nonbonded`, `cnsio.lj_tables`, `kernels_triton._nb_tile`, `protocol_gpu.DockSystem._nonbonded` | Gate 1 parity: 240 CNS models on 2 dev pairs, all within tolerance, r = 1.000 (eval/parity.md) |
+| 2 | INHIbit 0.25: below `0.25 * 2^(1/6) * sigma_ij` the pair is evaluated at that distance; the FORCE is dE/dr2(capped) x the actual displacement (CNS behaviour, inconsistent with the constant energy) | `energy_ref.inhibit_r2`, `nonbonded_grad`; kernel `dE` line | CNS gradient probe at a 0.4 Å clash (cnscheck/cmp_grad.py): rel. diff 2.6e-3 vs 73 % with zero force |
+| 3 | AIR: CNS NOE `sum` averaging, soft-square potential (rswitch 1, asymptote 2, sqconstant 1, exponents 2/1), ambiguous restraint table, random removal `npart = 2` with CNS's Lehmer RNG (restraint k -> partition 1 + int(2 u_k)), scale 1 -> 32 doubling in rigmin, 50 for the reported energy | `energy_ref.air_energy/air_grad`, `protocol_gpu._air`, `protocol_ref.System.initial` | Gate 1 parity (air term); per-call energy traces equal CNS's printed values for whole AIR-only minimisations (cnscheck/t_rigmin.py) |
+| 4 | BSA / desolvation: CNS `surface mode=access accu=0.075 rh2o=1.4` reproduced as a z-slicing surface with radius sigma/2 and CNS's slice placement; ASP table from `def_solv_param.cns`; the "exact shortcut" that skips non-contact atoms | `solvation_ref.py`, `protocol_gpu.SurfaceBatch` | Gate 1 parity (bsa, desolv); shortcut = full calculation to the last bit on both orderings |
+| 5 | HADDOCK score and REMARK header: weights from the module parameters; constant bonded terms taken from one CNS run | `engine.py` (`_remarks`, constants) | Gate 1 parity (score); io.json and file names identical to the CNS path |
+| 6 | Minimiser: Powell's restart conjugate gradient (IMSL ZXCGR) re-implemented from the published algorithm, not from CNS source (unavailable); `minimize rigid` variables = 3 Euler angles in degrees about the group centroid + 3 translations; only the LAST group loses its translation when `translation=false`; DROP; MAXLIN 5; convergence sum(g^2) <= 3 * NMOL * tole^2 (NMOL = 2) | `zxcgr_ref.py`, `zxcgr_batch.py`, `protocol_ref.System.minimize`, `protocol_gpu.PhaseTable` | Batched = scalar call for call (192 problems). Against CNS: 38/40 models reproduce all ten rigmin minimisations call for call from CNS's start pose; two-group phases from bit-identical starts follow CNS's energy trace (cnscheck/README.md) |
+| 7 | Protocol: separate.cns (orientation, spacing 25 + extent, +-5 Å jitter, random quaternion), 5 x 2 rigmin phases, rigidtrans (1000/500/500 steps), bestener on vdw/elec/air only (CNS zeroes bsa/desolv there), rotate180 about the interface axis (5 Å contact centroids) with two 250-step minimisations, final choice | `protocol_gpu.build_phases`, `Docker`, `choose_best`, `protocol_ref.System.run` | protocol_gpu = protocol_ref call for call (CPU, fp64) up to the onset of chaos; dev-pair ensembles of 10,000 models vs CNS within KS noise (try 8); validation Gate 3 |
+| 8 | Random stream: seeds iniseed + model as CNS, but CNS's ~48,000 extra draws inside `parameter nbonds` are not reproduced, so initial poses are different draws from the same distribution | `protocol_gpu.DockSystem.initial` | documented difference; affects per-model identity only |
+| 9 | Precision: pose and AIR float64, nonbonded pair arithmetic float64 (fp32 changed how minimisations end) | `protocol_gpu.DockSystem.evaluate` | fp32 vs fp64 study (PROGRESS try 5/7) |
