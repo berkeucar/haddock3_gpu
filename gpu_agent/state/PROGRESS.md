@@ -309,3 +309,62 @@ job        : 9977690 — failed after 29 s: parity.py located gpu_agent/ relativ
              its own file, which inside the new src snapshot is wrong. Fixed
              (H3GPU_GA env var); the snapshot path of the try script is now
              dry-run on hpce705 (CPU emulation of t_gpu.py) before submitting.
+
+## rigidbody try 7/12 — 2026-12-15 16:46 — fast and GPU-bound, ensembles WORSE
+hypothesis : float64 AIR + nonbonded make docking GPU-bound (util >= 70 %)
+             with ensembles at least as close to CNS as try 4.
+job        : 9977692 gpu3090short runs/rigidbody/try_007_20261215-164607
+result     : module PeNi4 265 s (CPU 6,304 s: 23.8x), LoGi1 1,052 s (CPU
+             25,539 s: 24.3x); util median in the module window 96 % / 100 %;
+             GPU peak 11.2 / 12.2 GiB. fp64 nonbonded 6x the fp32 cost.
+             BUT dev ensembles vs CPU got worse (KS, all 10,000 per arm):
+             PeNi4 vdw .0024 elec 2e-9 air 7e-6; LoGi1 score 3.5e-4 vdw 7e-4
+             air 3.5e-5 bsa 5e-7. GPU air/elec medians LOWER than CNS (e.g.
+             PeNi4 air 335 vs 350): the GPU minimises better than CNS does.
+             Tries 4/5 (fp32) were within noise -- by coincidence (below).
+diagnosis  : (session 6, interactive, no try) the CNS verbose trace of 40
+             PeNi4 models (dev/cnstrace, saved by session 5) shows that the
+             first rot180 minimisation ends by a failed line search in 35 % of
+             models, often after 6 calls with the pose not moving (E(VDW)
+             4.3e7: the 180-degree flip creates atom overlaps of 0.4 A). GPU
+             fp64: 14 %. CNS gradient probe at that exact pose (model 5006,
+             coordinates dumped by a private copy of rotation180.cns): CNS's
+             ligand gradient is 13x its own finite-difference derivative. Cause:
+             for INHIbit-capped pairs (r < 0.25*2^(1/6)*sigma) CNS evaluates
+             energy AND dE/dr2 at the capped distance but multiplies dE/dr2 by
+             the ACTUAL displacement -- a force with no energy change, so the
+             line search fails and the clashing flip is discarded by bestener.
+             My engine gave capped pairs zero force (an assumption; only the
+             energy had been measured). With CNS's rule energy_ref reproduces
+             CNS's per-atom ligand gradient to 2.6e-3 (PDB rounding of 0.4 A
+             contacts) vs 73 % off with zero force (gradprobe/cmp_grad.py).
+             fp32 noise in tries 4/5 broke line searches often enough to mimic
+             this; that was luck, not agreement.
+fix        : capped pairs keep dE/dr2(capped) * 2 d in kernels_triton.py,
+             protocol_gpu.py (torch path) and energy_ref.nonbonded_grad.
+             Energies unchanged (Gate 1 parity is on energies; unaffected).
+
+## rigidbody — minimiser checked against CNS call by call — 2026-12-15 22:00
+No try used (CPU diagnostics on hpce705, nice 19, <= 2 threads; CNS probes of a
+few seconds each). Tools: dev/cnstrace/dump_phases{,_rb}.py, dev/engine/
+t_rigmin.py, t_rb.py, t_phase0.py.
+- Second protocol difference found: ZXCGR's convergence threshold. CNS stops
+  at sum(g^2) <= 3 * NMOL * tole^2 with NMOL = molecules in the system (2),
+  not the number of minimised groups. From CNS's own start poses, 38/40 PeNi4
+  models reproduce CNS's ten AIR-only rigmin minimisations call for call with
+  this rule (energies equal to CNS's printed 3 decimals); 2/40 with the old
+  3 * ngroups rule (one group there, so the old threshold was half CNS's). For
+  the two-group phases the rule is unchanged. Fixed in protocol_gpu.py
+  (PhaseTable.acc) and protocol_ref.py.
+- Full-energy phases: CNS made to continue from coordinates it had written and
+  read back, so protocol_ref starts bit-identically: energy traces follow
+  CNS's for 40-160 calls in the long phases (then chaos) and to the end in the
+  short ones, including the rot180 clash cases ending by failed line searches
+  at CNS's call (needs the capped-force fix).
+- Known, deliberate difference (for the reviewer): initial placements use the
+  right generator and seed (Lehmer, iniseed + model) but not CNS's position in
+  its stream: CNS consumes ~48,000 random numbers inside its `parameter
+  nbonds` statements before separate.cns (measured with ran() markers; the
+  count is not constant, cause not established). Same distribution, different
+  draws; irrelevant for the ensemble statistics, but per-model poses cannot be
+  compared with CNS from the first step.

@@ -75,7 +75,9 @@ def _nb_kernel(PS, PL, PR, ZH, ZL, WZ, YH, YL, TB, QB, TA, QA, TAB, W, OUT,
         dlj = (-6.0 * Aij * inv6 + 3.0 * Bij) * inv6 * inv2
         dele = -el * inv2
         dE = wv * (dlj * sw + lj * dsw) + we * (dele * sw + el * dsw)
-        dE = tl.where(capped | (r2 >= roff2), 0.0, dE)
+        # INHIbit-capped pairs keep the force dE/dr2(capped r2) * 2 d, as the
+        # CNS binary does (its energy is constant there; measured, dev/cnstrace/gradprobe)
+        dE = tl.where(r2 >= roff2, 0.0, dE)
         hx = 2.0 * tl.sum(dE * dx, axis=1)
         hy = 2.0 * tl.sum(dE * dy, axis=1)
         hz = 2.0 * tl.sum(dE * dz, axis=1)

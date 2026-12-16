@@ -92,7 +92,8 @@ def switch_deriv(r2, ron, roff):
 def inhibit_r2(A, B, inhibit=0.25):
     """Squared CNS INHIbit distance per type pair: inhibit * 2^(1/6) * sigma_ij,
     sigma_ij = (A/B)^(1/6). Below it CNS evaluates vdw AND elec at this
-    distance (constant energy, zero force). Measured on the CNS binary."""
+    distance: constant energy, but a NONZERO force dE/dr2(capped) * 2 d (see
+    nonbonded_grad). Both measured on the CNS binary."""
     with np.errstate(divide="ignore", invalid="ignore"):
         sig = np.where(B > 0, (A / np.where(B > 0, B, 1.0)) ** (1.0 / 6.0), 0.0)
     return (inhibit * 2.0 ** (1.0 / 6.0) * sig) ** 2
@@ -121,7 +122,11 @@ def nonbonded_grad(xa, xb, ta, tb, qa, qb, A, B, ron=6.5, roff=8.5, eps=10.0,
     vdw = float((lj * sw).sum())
     elec = float((el * sw).sum())
     dEdr2 = wvdw * (dlj * sw + lj * dsw) + welec * (del_ * sw + el * dsw)
-    dEdr2 = np.where(capped, 0.0, dEdr2)
+    # INHIbit: CNS evaluates energy AND dE/dr2 at the capped distance but
+    # multiplies by the actual displacement, so capped pairs exert a force
+    # although their energy is locally constant (measured on the CNS binary:
+    # gpu_agent/runs/rigidbody/dev/cnstrace/gradprobe, ligand gradient to 3e-3
+    # with this rule vs 73 % off with zero force).
     gpair = 2.0 * dEdr2[:, None] * d[ii, jj]
     ga = np.zeros_like(xa)
     gb = np.zeros_like(xb)

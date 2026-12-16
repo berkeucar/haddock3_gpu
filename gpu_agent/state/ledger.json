@@ -28,7 +28,9 @@
    "submitted": "2026-12-15 12:22:36"
   },
   "9977627": {
+   "acct_state": "TIMEOUT",
    "desc": "bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/rigidbody/eval/scripts/rb_gpu_try.sh PeNi4_vs_ompC_ATCC_25922 1024",
+   "elapsed": "00:30:15",
    "kind": "try",
    "n": 3,
    "note": "10000 models PeNi4 in 1017s module (6.2x); found bestener bias",
@@ -39,7 +41,9 @@
    "submitted": "2026-12-15 15:27:17"
   },
   "9977643": {
+   "acct_state": "COMPLETED",
    "desc": "bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/rigidbody/eval/scripts/rb_gpu_try.sh 512 PeNi4_vs_ompC_ATCC_25922 LoGi1_vs_sltY_BAA_2469",
+   "elapsed": "00:20:52",
    "kind": "try",
    "n": 4,
    "note": "both dev pairs: 37.5x/72x, ensembles match CNS; GPU util 14%/52%",
@@ -50,7 +54,9 @@
    "submitted": "2026-12-15 15:59:03"
   },
   "9977678": {
+   "acct_state": "FAILED",
    "desc": "bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/rigidbody/eval/scripts/rb_gpu_try.sh 1024 PeNi4_vs_ompC_ATCC_25922:4096 PeNi4_vs_ompC_ATCC_25922:2048 LoGi1_vs_sltY_BAA_2469:4096",
+   "elapsed": "00:04:49",
    "kind": "try",
    "n": 5,
    "note": "PeNi4 4096: 89s module, util 45.5%; 2nd run crashed on my mid-edit source",
@@ -61,7 +67,9 @@
    "submitted": "2026-12-15 16:26:28"
   },
   "9977690": {
+   "acct_state": "FAILED",
    "desc": "bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/rigidbody/eval/scripts/rb_gpu_try.sh 1024 PeNi4_vs_ompC_ATCC_25922:4096 LoGi1_vs_sltY_BAA_2469:4096",
+   "elapsed": "00:00:29",
    "kind": "try",
    "n": 6,
    "note": "wasted: parity.py GA path wrong inside src snapshot (my error)",
@@ -70,6 +78,19 @@
    "result": "fail",
    "stage": "rigidbody",
    "submitted": "2026-12-15 16:43:21"
+  },
+  "9977692": {
+   "acct_state": "COMPLETED",
+   "desc": "bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/rigidbody/eval/scripts/rb_gpu_try.sh 1024 PeNi4_vs_ompC_ATCC_25922:4096 LoGi1_vs_sltY_BAA_2469:4096",
+   "elapsed": "00:23:57",
+   "kind": "try",
+   "n": 7,
+   "note": "util 96/100%, 24x; but fp64 ensembles shifted vs CPU (air/elec lower): capped-force bug found",
+   "partition": "gpu3090short",
+   "recorded": "2026-12-15 20:11:29",
+   "result": "success",
+   "stage": "rigidbody",
+   "submitted": "2026-12-15 16:46:10"
   },
   "hpce705:2931576": {
    "acct_state": "COMPLETED",

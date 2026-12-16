@@ -383,7 +383,8 @@ class DockSystem:
             wvs = wv[s][:, None, None].to(self.nbdt)
             wes = we[s][:, None, None].to(self.nbdt)
             dE = wvs * (dlj * sw + lj * dsw) + wes * (dele * sw + el * dsw)
-            dE = torch.where(capped | ~inr, torch.zeros_like(dE), dE)
+            # capped pairs keep dE/dr2(capped r2) * 2 d, as the CNS binary does
+            dE = torch.where(~inr, torch.zeros_like(dE), dE)
             h = 2.0 * (dE[..., None] * d).sum(2)           # (P, 32, 3) dE/dz_j
             H = h.double().sum(1)
             Tq = torch.cross(w32[s, lb].to(self.nbdt), h, dim=-1).double().sum(1)
@@ -694,16 +695,16 @@ def build_phases(ambig_scale, ncomp=2):
     s = 1.0
     for _ in range(5):
         for k in (0, 1):
-            ph.append(dict(kind="min", groups=(k,), trans=False, full=False, scale=s,
+            ph.append(dict(kind="min", nmol=ncomp, groups=(k,), trans=False, full=False, scale=s,
                            nstep=ministeps, drop=10.0, tole=0.1))
         s = min(s * 2.0, ambig_scale)
     for nstep, trans in ((1000, False), (ministeps, True), (ministeps, True)):
-        ph.append(dict(kind="min", groups=(0, 1), trans=trans, full=True, scale=s,
+        ph.append(dict(kind="min", nmol=ncomp, groups=(0, 1), trans=trans, full=True, scale=s,
                        nstep=nstep, drop=1.0, tole=0.01))
     ph.append(dict(kind="best"))
     ph.append(dict(kind="rot180"))
     for _ in range(2):
-        ph.append(dict(kind="min", groups=(0, 1), trans=True, full=True, scale=s,
+        ph.append(dict(kind="min", nmol=ncomp, groups=(0, 1), trans=True, full=True, scale=s,
                        nstep=250, drop=1.0, tole=0.01))
     ph.append(dict(kind="best"))
     return ph
@@ -731,7 +732,9 @@ class PhaseTable:
         self.mask = np.array([dof_mask(p["groups"], p["trans"]) if p["kind"] == "min"
                               else np.zeros(12) for p in phases] + [np.zeros(12)])
         self.nvar = self.mask.sum(1).astype(np.int64)
-        self.acc = np.array([3 * len(p["groups"]) * p["tole"] ** 2 if p["kind"] == "min" else 0.0
+        # ZXCGR convergence: sum(g^2) <= 3 * NMOL * tole^2, NMOL = molecules in the
+        # system (not minimised groups); measured on CNS, see protocol_ref docstring
+        self.acc = np.array([3 * p.get("nmol", 2) * p["tole"] ** 2 if p["kind"] == "min" else 0.0
                              for p in phases] + [0.0])
         self.nstep = np.array([p.get("nstep", 0) for p in phases] + [0], dtype=np.int64)
         self.drop = np.array([p.get("drop", 0.0) for p in phases] + [0.0])

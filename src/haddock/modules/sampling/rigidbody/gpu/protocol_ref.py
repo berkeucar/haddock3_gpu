@@ -24,7 +24,13 @@ probe run of the CNS binary (gpu_agent/runs/rigidbody/dev/probe):
 * ``minimize rigid``: ZXCGR (see zxcgr_ref.py) on, per group, three rotation
   angles in degrees (R = Rz Ry Rx about the group centroid at the start of the
   call) and, if translating, three translations in A; DROP default 1.0;
-  convergence when sum(g^2) <= 3 * ngroups * TOLE^2, TOLE default 0.01;
+  convergence when sum(g^2) <= 3 * NMOL * TOLE^2 with NMOL the number of
+  molecules in the system (2), NOT the number of minimised groups: the
+  one-group rigmin phases converge at 6*TOLE^2 like the two-group phases
+  (measured: from CNS's own start poses, 38/40 PeNi4 models reproduce CNS's
+  ten rigmin minimisations call for call with this rule, 2/40 with
+  3*ngroups; two-group phases from bit-identical starts follow CNS's energy
+  trace and stopping call, dev/engine/t_rigmin.py, t_rb.py); TOLE default 0.01;
   with ``translation=false`` only the LAST group loses its translation;
   at the NSTEP limit the LAST evaluated point is kept.
 """
@@ -187,7 +193,7 @@ class System:
             return e, np.array(G)
 
         n = sum(6 if tf else 3 for tf in tflags)
-        acc = 3 * len(sels) * tole * tole
+        acc = 3 * len(self.sels) * tole * tole     # 3 * NMOL, see module docstring
         X, f, _, ier, nc = zxcgr(funct, np.zeros(n), acc, nstep, drop)
         return coords(X), ier, nc
 
