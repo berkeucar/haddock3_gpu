@@ -162,6 +162,7 @@ class BatchAIR:
         self.pi, self.pj = air.pi.to(device), air.pj.to(device)
         self.up, self.lo = air.up.to(device, dtype), air.lo.to(device, dtype)
         self.active = torch.as_tensor(np.asarray(active), device=device).to(dtype)
+        self.use_triton = False        # set by BatchPotential
 
     @staticmethod
     def _soft(x, sw, asy):
@@ -178,12 +179,17 @@ class BatchAIR:
         B, N = X.shape[0], X.shape[1]
         if not self.K:
             return torch.zeros(B, device=self.dev, dtype=self.dt), None
-        d = (X[:, self.pi] - X[:, self.pj]).to(self.pdt)               # (B, P, 3)
-        r2 = (d * d).sum(-1)
-        inv2 = 1.0 / r2
-        inv6 = inv2 * inv2 * inv2
-        cs = torch.nn.functional.pad(torch.cumsum(inv6.to(torch.float64), dim=1), (1, 0))
-        S = (cs[:, self.bounds[1:]] - cs[:, self.bounds[:-1]]).to(self.dt)   # (B, K)
+        tri = self.use_triton
+        if tri:
+            from .kernels_triton import air_forces, air_sums
+            S = air_sums(X, self.pi, self.pj, self.bounds, self.K, self.pdt).to(self.dt)
+        else:
+            d = (X[:, self.pi] - X[:, self.pj]).to(self.pdt)               # (B, P, 3)
+            r2 = (d * d).sum(-1)
+            inv2 = 1.0 / r2
+            inv6 = inv2 * inv2 * inv2
+            cs = torch.nn.functional.pad(torch.cumsum(inv6.to(torch.float64), dim=1), (1, 0))
+            S = (cs[:, self.bounds[1:]] - cs[:, self.bounds[:-1]]).to(self.dt)   # (B, K)
         R = S.pow(-1.0 / 6.0)
         eu, du = self._soft(R - self.up, sc.air_rsw, sc.air_asym)
         el, dl = self._soft(self.lo - R, sc.air_mrsw, sc.air_masym)
@@ -193,6 +199,9 @@ class BatchAIR:
             return E, None
         dEdR = scale * self.active * (du - dl)
         coef = (dEdR * 0.5 * S.pow(-7.0 / 6.0)).to(self.pdt)          # (B, K)
+        if tri:
+            F = air_forces(X, self.pi, self.pj, self.bounds, coef, self.K, self.pdt)
+            return E, F.reshape(B, N, 3).to(self.dt)
         dEdr2 = coef[:, self.pk] * inv6 * inv2                           # (B, P)
         f = (-2.0 * dEdr2)[..., None] * d                                # force on i
         F = torch.zeros(B * N, 3, device=self.dev, dtype=self.pdt)
@@ -236,7 +245,7 @@ class BatchPotential:
         self._prm = {}
         # fused Triton pair kernel on CUDA (H3GPU_NO_TRITON=1 -> PyTorch path;
         # H3GPU_TRITON=1 forces it, e.g. on a CPU under TRITON_INTERPRET=1)
-        self.use_triton = (os.environ.get("H3GPU_TRITON") == "1" or (
+        self._use_triton = (os.environ.get("H3GPU_TRITON") == "1" or (
             self.dev.type == "cuda" and os.environ.get("H3GPU_NO_TRITON") != "1"))
         segs = sorted(set(fft.seg))
         self.segi = torch.as_tensor([segs.index(s) for s in fft.seg], device=d)
@@ -257,9 +266,20 @@ class BatchPotential:
         self.air = air
         self.air_dev = _air_to(air, d, t)
         self.bair = BatchAIR(air, active, d, t, pt)
+        self.bair.use_triton = self._use_triton
         self._sub = None
         self.cdih = BatchCDIH(cdih_sets, d, t)
         self.active = torch.as_tensor(np.asarray(active), device=d)
+
+    @property
+    def use_triton(self):
+        return self._use_triton
+
+    @use_triton.setter
+    def use_triton(self, on):
+        """Fused Triton kernels (nonbonded + AIR) on/off."""
+        self._use_triton = bool(on)
+        self.bair.use_triton = bool(on)
 
     # ------------------------------------------------------------ pair lists
     def build_pairs(self, X, mode, group=None, free=None, max_elems=1.5e8):
@@ -368,12 +388,8 @@ class BatchPotential:
         P = len(pairs["b"])
         n = pairs.get("n", P)
         if self.use_triton:
-            from .kernels_triton import nb_params, pair_nonbonded
-            key = float(kinter)
-            prm = self._prm.get(key)
-            if prm is None:        # first use is never inside a graph capture (warm-up)
-                prm = self._prm[key] = nb_params(self.ron2, self.roff2, self.den, self.e14,
-                                                 key, self.pdt, self.dev)
+            from .kernels_triton import pair_nonbonded
+            prm = self.nb_prm(kinter)
             e_all, F = pair_nonbonded(
                 X, pairs["b"], pairs["i"], pairs["j"], pairs["is14"], pairs["intra"],
                 pairs.get("valid"), self.ti32, self.qc, self.tab6, self.T, prm, B, N,
@@ -427,6 +443,17 @@ class BatchPotential:
                 F.index_add_(0, jg, -f)
         E = self._segment_energy(e_all, pairs, B, n) if energy else None
         return E, (F.reshape(B, N, 3).to(self.dt) if forces else None)
+
+    def nb_prm(self, kinter):
+        """The Triton kernel's scalar block for this kinter (cached). Creating
+        it is a host->device copy: batch_md calls this before any capture."""
+        key = float(kinter)
+        prm = self._prm.get(key)
+        if prm is None:
+            from .kernels_triton import nb_params
+            prm = self._prm[key] = nb_params(self.ron2, self.roff2, self.den, self.e14, key,
+                                             self.pdt, self.dev)
+        return prm
 
     def _segment_energy(self, e_all, pairs, B, n):
         """Per-model sums of the pair energies (pairs sorted by model)."""

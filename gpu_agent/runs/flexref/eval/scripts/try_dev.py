@@ -150,8 +150,10 @@ def cmd_run(a):
         tm = sh["timing"]
         per = {}
         for st in bf.sched:
-            per[st.name] = (tm[st.name]["setup_s"],
-                            tm[st.name]["steps_s"] / max(1, tm[st.name]["steps"]),
+            # graph captures (one per cycle in both passes) count as setup
+            cap = tm[st.name].get("capture_s", 0.0)
+            per[st.name] = (tm[st.name]["setup_s"] + cap,
+                            (tm[st.name]["steps_s"] - cap) / max(1, tm[st.name]["steps"]),
                             sum(c.nstep for c in st.cycles))
         for k in ("em_initial", "em_final"):
             per[k] = (0.0, tm[k]["s"] / nemshort, nem_full)

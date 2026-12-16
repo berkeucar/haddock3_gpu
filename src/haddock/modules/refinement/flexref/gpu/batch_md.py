@@ -188,12 +188,14 @@ class BatchFlexref:
             return F, E
 
         rebuild(current_x())
+        cap0 = self.stats.get("graph_capture_s", 0.0)
         rec = []
         _sync(self.dev)
         t_steps = time.time()
         nsteps = 0
         for cyc in st.cycles:
             hold["sc"] = MD._scales(cyc)
+            pot.pot.nb_prm(hold["sc"].kinter)        # outside any graph capture
             nst = cyc.nstep if nstep_override is None else min(cyc.nstep, nstep_override)
             stepper = None
             for _ in range(nst):
@@ -234,7 +236,8 @@ class BatchFlexref:
         self.X = sysb.coords(R, t)
         _sync(self.dev)
         self.timing[st.name] = dict(setup_s=t_steps - t_setup, steps=nsteps,
-                                    steps_s=time.time() - t_steps)
+                                    steps_s=time.time() - t_steps,
+                                    capture_s=self.stats.get("graph_capture_s", 0.0) - cap0)
         self.records[st.name] = rec
         bad = ~torch.isfinite(self.X).all(-1).all(-1)
         if bad.any():

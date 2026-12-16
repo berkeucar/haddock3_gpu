@@ -59,4 +59,20 @@ for pdt, tolE, tolF in ((torch.float64, 1e-9, 1e-9), (torch.float32, 2e-3, 2e-5)
         ok &= good
         print(f"{str(pdt):14s} {name:10s} P {pairs['b'].shape[0]:8d}  E {E0.tolist()}  "
               f"rel dE {dE:.2e}  rel dF {dF:.2e}  F(noE) {dF2:.1e}  {'ok' if good else 'FAIL'}")
-print("TRITON NB PASS" if ok else "TRITON NB ** FAIL **")
+    # AIR (BatchAIR): cool3-end scales and initial-EM scales
+    from haddock.modules.refinement.flexref.gpu import batch_md as BM
+    from haddock.modules.refinement.flexref.gpu import md as MD
+    sched = SCH.build_schedule(params, nfle)
+    for scn, sc in (("air cool3", MD._scales(sched[-1].cycles[-1])),
+                    ("air EM0", BM.initial_em_scales(params))):
+        bp.use_triton = False
+        E0, F0 = bp.bair.energy_forces(X, sc)
+        bp.use_triton = True
+        E1, F1 = bp.bair.energy_forces(X, sc)
+        dE = float((E0 - E1).abs().max() / E0.abs().max())
+        dF = float((F0 - F1).abs().max() / F0.abs().max())
+        good = dE < tolE and dF < tolF
+        ok &= good
+        print(f"{str(pdt):14s} {scn:10s} K {bp.bair.K}  E {E0.tolist()}  rel dE {dE:.2e}  "
+              f"rel dF {dF:.2e}  {'ok' if good else 'FAIL'}")
+print("TRITON NB+AIR PASS" if ok else "TRITON NB+AIR ** FAIL **")

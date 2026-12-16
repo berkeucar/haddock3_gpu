@@ -123,3 +123,93 @@ def pair_nonbonded(X, pb, pi, pj, is14, intra, valid, ti, qc, tab, T, prm, B, N,
         BLOCK=block, ENERGY=bool(energy), FORCES=bool(forces), HAS_VALID=valid is not None,
         PAIR64=(pair_dtype == torch.float64), num_warps=4)
     return E, F
+
+
+# ---------------------------------------------------------------------------
+# AIR (batch_pot.BatchAIR): per model b and restraint k, over the restraint's
+# atom pairs p (contiguous block bounds[k]:bounds[k+1]), d = x_i - x_j
+# (float64 difference, then the pair dtype):
+#   S_bk = sum_p r_p^-6   (pair-dtype terms, float64 accumulation)
+#   forces, given coef_bk = dE/dR * 0.5 S^(-7/6) (computed in PyTorch):
+#   F_i += -2 coef r^-8 d,  F_j -= the same
+# ---------------------------------------------------------------------------
+@triton.jit
+def _air_s_kernel(X, PI, PJ, BND, SOUT, N, K, BLOCK: tl.constexpr, PAIR64: tl.constexpr):
+    b = tl.program_id(0).to(tl.int64)
+    k = tl.program_id(1)
+    p0 = tl.load(BND + k)
+    p1 = tl.load(BND + k + 1)
+    acc = tl.zeros([BLOCK], dtype=tl.float64)
+    xb = X + b * N * 3
+    for start in range(p0, p1, BLOCK):
+        offs = start + tl.arange(0, BLOCK)
+        m = offs < p1
+        i = tl.load(PI + offs, mask=m, other=0).to(tl.int64) * 3
+        j = tl.load(PJ + offs, mask=m, other=0).to(tl.int64) * 3
+        dx = tl.load(xb + i, mask=m, other=1.0) - tl.load(xb + j, mask=m, other=0.0)
+        dy = tl.load(xb + i + 1, mask=m, other=0.0) - tl.load(xb + j + 1, mask=m, other=0.0)
+        dz = tl.load(xb + i + 2, mask=m, other=0.0) - tl.load(xb + j + 2, mask=m, other=0.0)
+        if not PAIR64:
+            dx = dx.to(tl.float32)
+            dy = dy.to(tl.float32)
+            dz = dz.to(tl.float32)
+        r2 = dx * dx + dy * dy + dz * dz
+        inv2 = 1.0 / r2
+        inv6 = inv2 * inv2 * inv2
+        acc += tl.where(m, inv6.to(tl.float64), 0.0)
+    tl.store(SOUT + b * K + k, tl.sum(acc, axis=0))
+
+
+@triton.jit
+def _air_f_kernel(X, PI, PJ, BND, C, F, N, K, BLOCK: tl.constexpr, PAIR64: tl.constexpr):
+    b = tl.program_id(0).to(tl.int64)
+    k = tl.program_id(1)
+    c = tl.load(C + b * K + k)
+    if c != 0.0:
+        p0 = tl.load(BND + k)
+        p1 = tl.load(BND + k + 1)
+        xb = X + b * N * 3
+        fb = F + b * N * 3
+        for start in range(p0, p1, BLOCK):
+            offs = start + tl.arange(0, BLOCK)
+            m = offs < p1
+            i = tl.load(PI + offs, mask=m, other=0).to(tl.int64) * 3
+            j = tl.load(PJ + offs, mask=m, other=0).to(tl.int64) * 3
+            dx = tl.load(xb + i, mask=m, other=1.0) - tl.load(xb + j, mask=m, other=0.0)
+            dy = tl.load(xb + i + 1, mask=m, other=0.0) - tl.load(xb + j + 1, mask=m, other=0.0)
+            dz = tl.load(xb + i + 2, mask=m, other=0.0) - tl.load(xb + j + 2, mask=m, other=0.0)
+            if not PAIR64:
+                dx = dx.to(tl.float32)
+                dy = dy.to(tl.float32)
+                dz = dz.to(tl.float32)
+            r2 = dx * dx + dy * dy + dz * dz
+            inv2 = 1.0 / r2
+            inv6 = inv2 * inv2 * inv2
+            q = -2.0 * (c * inv6 * inv2)
+            fx = q * dx
+            fy = q * dy
+            fz = q * dz
+            tl.atomic_add(fb + i, fx, mask=m)
+            tl.atomic_add(fb + i + 1, fy, mask=m)
+            tl.atomic_add(fb + i + 2, fz, mask=m)
+            tl.atomic_add(fb + j, -fx, mask=m)
+            tl.atomic_add(fb + j + 1, -fy, mask=m)
+            tl.atomic_add(fb + j + 2, -fz, mask=m)
+
+
+def air_sums(X, pi, pj, bounds, K, pair_dtype, block=256):
+    """S (B, K) float64 = per-model, per-restraint sum of r^-6."""
+    B, N = X.shape[0], X.shape[1]
+    out = torch.empty(B, K, device=X.device, dtype=torch.float64)
+    _air_s_kernel[(B, K)](X.contiguous(), pi, pj, bounds, out, N, K, BLOCK=block,
+                          PAIR64=(pair_dtype == torch.float64), num_warps=4)
+    return out
+
+
+def air_forces(X, pi, pj, bounds, coef, K, pair_dtype, block=256):
+    """Forces (B*N, 3) in the pair dtype; coef (B, K) pair dtype."""
+    B, N = X.shape[0], X.shape[1]
+    F = torch.zeros(B * N, 3, device=X.device, dtype=pair_dtype)
+    _air_f_kernel[(B, K)](X.contiguous(), pi, pj, bounds, coef.contiguous(), F, N, K,
+                          BLOCK=block, PAIR64=(pair_dtype == torch.float64), num_warps=4)
+    return F
