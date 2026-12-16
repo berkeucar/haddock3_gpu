@@ -181,7 +181,9 @@
    "submitted": "2026-12-14 23:52:39"
   },
   "hpce705:2936700": {
+   "acct_state": "COMPLETED",
    "desc": "bash gpu_agent/runs/stage0_baseline/eval/scripts/lane.sh gpu_agent/runs/stage0_baseline/eval/lanes/lane5.txt",
+   "elapsed": "04:01:44",
    "kind": "baseline",
    "n": 5,
    "partition": "hpce705",

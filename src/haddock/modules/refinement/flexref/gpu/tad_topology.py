@@ -221,7 +221,11 @@ def build_tree(ff, fixlab, kdihmax=23.0, base_pref=None):
             else:
                 keep.append((a, b))
         joints = keep
-    roots = sorted(set(find(i) for i in range(n)))
+    # groups numbered by their lowest atom index (CNS numbering)
+    first_atom = {}
+    for i in range(n):
+        first_atom.setdefault(find(i), i)
+    roots = sorted(first_atom, key=first_atom.get)
     gid = {r: k for k, r in enumerate(roots)}
     group = np.array([gid[find(i)] for i in range(n)])
     G = len(roots)
