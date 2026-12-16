@@ -401,3 +401,27 @@ job        : 9978226 gpuA6000 runs/rigidbody/validation_001_20261215-212912
 metrics    : cpu_orig per-model tables for the 16 pairs already collected
              (validation_001_*/metrics/rigidbody/*/cpu_orig.csv, frozen
              collect_metrics.py; arm is CPU-only, independent of the GPU run).
+
+## stage0 step 4 (partial) — emref arms collected — 2026-12-15 22:15
+All 16 emref_only reseed runs finished (rc=0). Per-model tables for cpu_orig
+(original 05_emref) and cpu_reseed (emref from the original 03_flexref models,
+seeds +20000) collected with the frozen collect_metrics.py
+(eval/scripts/collect_arms.sh emref -> eval/metrics/emref, eval/pairs_emref.csv).
+Noise, 16 pairs, D = cpu_reseed - cpu_orig:
+| metric | mean orig | mean D | SD(D) | 1.5 SD | deterministic |
+|---|---|---|---|---|---|
+| em_score_median | -64.67 | +6.14 | 1.82 | 2.73 | no |
+| em_score_q05 | -98.36 | +3.31 | 2.36 | 3.55 | no |
+| em_lrmsd_median | 30.30 | -0.01 | 0.020 | 0.030 | no |
+| em_lrmsd_q05 | 10.84 | -0.01 | 0.024 | 0.036 | no |
+| em_paired_dscore_median | 0 | +5.96 | 1.71 | 2.57 | no |
+| em_paired_lrmsd_median | 0 | 0.161 | 0.018 | 0.027 | no |
+| em_air_median | 70.09 | +69.95 | 17.69 | 26.54 | no |
+| em_frac_lrmsd5 | 0.012 | 0.0003 | 0.0009 | 0.0013 | no |
+emref is NOT deterministic under reseeding, although the same seeds reproduce
+it bit for bit on hpce705 (platform check). Note the systematic shift: AIR
+median doubles and scores worsen by ~6. Likely cause (to check before the
+email): npart=2 random AIR removal draws its partition from the seed, so the
+reseeded emref works on a different half of the restraints than the one its
+flexref model was refined against; cpu_reseed - cpu_orig is then not centred
+at zero for emref. To be reported to the user with the step-5 noise table.
