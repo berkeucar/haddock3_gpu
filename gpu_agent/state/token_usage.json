@@ -71,11 +71,21 @@
    "context": 134715
   },
   "c04a3f14-d608-476d-b133-f9b69d24ad34": {
-   "offset": 1764090,
-   "new_tokens": 705592,
-   "context": 200561
+   "offset": 1800329,
+   "new_tokens": 724630,
+   "context": 201376
+  },
+  "1b2141cc-5f76-4b79-8b1a-01ccc8b7bc02": {
+   "offset": 532206,
+   "new_tokens": 116692,
+   "context": 58973
+  },
+  "01a93cf9-7b6c-4f26-a933-7173e5561dd2": {
+   "offset": 1125523,
+   "new_tokens": 291455,
+   "context": 131517
   }
  },
  "alerts": [],
- "campaign_new_tokens": 8189074
+ "campaign_new_tokens": 8616259
 }

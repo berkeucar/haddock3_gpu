@@ -28,6 +28,9 @@ from . import schedule as SCH
 from . import tad as TAD
 from . import tad_topology as TT
 
+SAPROTOCOL_MASS = 100.0   # flexref.cns $Saprotocol.mass (all atoms)
+SAPROTOCOL_FBETA = 100.0  # flexref.cns $Saprotocol.fbeta (all atoms)
+
 
 def build_tree(ff, sel, x, segids, fle, mode):
     """Torsion tree + per-atom store5 for one stage mode ('fle'/'side'/'back')
@@ -99,7 +102,12 @@ def run_protocol(ff, gt, params, X0, seed, nfle=0, fbeta=100.0, fle=None,
     `nem` overrides nemsteps / stage step counts for a fast smoke test.
     """
     fle = fle or []
-    masses = np.asarray(ff.top.atoms.mass, float) if masses is None else masses
+    # flexref.cns: `do (mass=$Saprotocol.mass) (all)` with $Saprotocol.mass=100
+    # -- CNS runs the TAD with EVERY atom at mass 100 (uniform TAD masses),
+    # not the topology masses. Using real masses would speed the dynamics up
+    # ~sqrt(100/<m>) at the same bath temperature.
+    if masses is None:
+        masses = np.full(len(ff.top.atoms.mass), SAPROTOCOL_MASS)
     sel = TT.Sel(ff.top)
     cdih = EN.CDIH([], [], [], [], device=device, dtype=dtype)   # ssdihed TODO
     pot = EM.MDPotential(gt.fft, gt.air, cdih, device=device, dtype=dtype)

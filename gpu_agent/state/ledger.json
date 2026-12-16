@@ -145,34 +145,48 @@
    "submitted": "2026-12-14 23:39:51"
   },
   "hpce705:2936431": {
+   "acct_state": "COMPLETED",
    "desc": "bash gpu_agent/runs/stage0_baseline/eval/scripts/lane.sh gpu_agent/runs/stage0_baseline/eval/lanes/lane1.txt",
+   "elapsed": "08:49:59",
    "kind": "baseline",
    "n": 1,
+   "note": "lane complete; all its flexref_end+emref_only pairs rc=0",
    "partition": "hpce705",
-   "result": null,
+   "recorded": "2026-12-16 11:02:45",
+   "result": "success",
    "stage": "stage0_baseline",
    "submitted": "2026-12-14 23:52:37"
   },
   "hpce705:2936490": {
+   "acct_state": "COMPLETED",
    "desc": "bash gpu_agent/runs/stage0_baseline/eval/scripts/lane.sh gpu_agent/runs/stage0_baseline/eval/lanes/lane2.txt",
+   "elapsed": "08:10:19",
    "kind": "baseline",
    "n": 2,
+   "note": "lane complete; all its flexref_end+emref_only pairs rc=0",
    "partition": "hpce705",
-   "result": null,
+   "recorded": "2026-12-16 11:02:45",
+   "result": "success",
    "stage": "stage0_baseline",
    "submitted": "2026-12-14 23:52:38"
   },
   "hpce705:2936557": {
+   "acct_state": "COMPLETED",
    "desc": "bash gpu_agent/runs/stage0_baseline/eval/scripts/lane.sh gpu_agent/runs/stage0_baseline/eval/lanes/lane3.txt",
+   "elapsed": "07:27:52",
    "kind": "baseline",
    "n": 3,
+   "note": "lane complete; all its flexref_end+emref_only pairs rc=0",
    "partition": "hpce705",
-   "result": null,
+   "recorded": "2026-12-16 11:02:45",
+   "result": "success",
    "stage": "stage0_baseline",
    "submitted": "2026-12-14 23:52:38"
   },
   "hpce705:2936620": {
+   "acct_state": "COMPLETED",
    "desc": "bash gpu_agent/runs/stage0_baseline/eval/scripts/lane.sh gpu_agent/runs/stage0_baseline/eval/lanes/lane4.txt",
+   "elapsed": "06:39:49",
    "kind": "baseline",
    "n": 4,
    "note": "baseline_004 lane COMPLETED rc=0",
@@ -196,13 +210,28 @@
    "submitted": "2026-12-14 23:52:40"
   },
   "hpce705:2936768": {
+   "acct_state": "COMPLETED",
    "desc": "bash gpu_agent/runs/stage0_baseline/eval/scripts/lane.sh gpu_agent/runs/stage0_baseline/eval/lanes/lane6.txt",
+   "elapsed": "08:53:56",
    "kind": "baseline",
    "n": 6,
+   "note": "lane complete; all its flexref_end+emref_only pairs rc=0",
    "partition": "hpce705",
-   "result": null,
+   "recorded": "2026-12-16 11:02:45",
+   "result": "success",
    "stage": "stage0_baseline",
    "submitted": "2026-12-14 23:52:41"
+  },
+  "hpce705:3494263": {
+   "desc": "bash -c export PATH=/home/bucar/miniconda3/bin:$PATH; bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/stage0_baseline/eval/scripts/collect_arms.sh flexref 8 > /projects/btl_scratch/bucar/",
+   "kind": "baseline",
+   "n": 7,
+   "note": "collected flexref + integration noise arms",
+   "partition": "hpce705",
+   "recorded": "2026-12-16 11:12:15",
+   "result": "success",
+   "stage": "stage0_baseline",
+   "submitted": "2026-12-16 11:03:56"
   }
  },
  "stages": {
@@ -223,8 +252,10 @@
    "status": "failed"
   },
   "stage0_baseline": {
+   "finished": "2026-12-16 11:12:15",
+   "note": "noise arms for flexref/emref/integration collected; 4 primaries over NOISE_ALARM (real noise)",
    "started": "2026-12-14 23:31:52",
-   "status": "active"
+   "status": "passed"
   }
  }
 }

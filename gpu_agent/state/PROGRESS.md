@@ -573,3 +573,37 @@ So all four flexref pieces are built + individually verified: em.py, thermostat
 end-to-end on a dev model + the CNS cross-checks (EM minimize-powell parity; the
 cool3-end energy parity; and the Gate-3 paired stats vs CPU reseed), all gated
 on the baseline freeing the 60 hpce705 cores (~Dec 17).
+
+## stage0_baseline — DONE (passed) — session 9, 2026-12-16 ~11:30
+DECISIONS.md: still empty (nothing to act on).
+All 16 flexref_end lanes finished (rc=0); last 4 lanes recorded success.
+Collected flexref arms (collect_arms.sh flexref) and integration arms
+(new collect_final.sh, frozen collect_metrics.py `final`) via baseline job
+hpce705:3494263 (5 min). Noise table: eval/noise.md (scripts/noise_table.py,
+uses evaluate.py's own constants). Report: eval/REPORT.md; step-5 email SENT.
+- No metric deterministic in any stage (emref included; same seeds still
+  reproduce it bit for bit, platform check).
+- NOISE_ALARM exceeded: fr_paired_lrmsd_median (median reseed 15.4 A, primary),
+  fr_score_q05 (15.8), integration top_cluster_score (18.2), best_model_score
+  (18.2), best_lrmsd_to_orig (10.5 A), n_clusters (10.9).
+- Checked baseline, not broken: on dev PeNi4 the ORIGINAL flexref moves the
+  peptide median 14.2 A from its own rigidbody start, so independent seeds
+  land ~15 A apart. Level metrics unbiased (mean D fr_lrmsd_median -0.2 A).
+- Frozen-file bug reported (not edited): evaluate.py family() classes
+  *_paired_dscore_* as "air" (substring of "paired"): alarm 150 vs 10. No
+  effect on current numbers.
+- Heads-up reported: 16-pair flexref validation in one 6-h job needs >=33x.
+ledger: stage0_baseline finished passed.
+
+## flexref — session 9 — PHYSICS BUG FIXED: TAD masses
+Read flexref.cns afresh: `do (mass=$Saprotocol.mass) (all)` with mass=100 —
+CNS runs TAD with EVERY atom at mass 100. gpu/md.py used topology masses
+(mean ~7 amu incl. H), so its dynamics at a given bath would have been
+~sqrt(100/7)=3.8x faster than CNS's. Fixed: md.run_protocol defaults to
+uniform SAPROTOCOL_MASS=100. Earlier checks (t_integ, t_thermostat) are
+internal-consistency tests and remain valid for any mass vector.
+Timing probe (scripts/cnstad/t_time.py, CPU fp64, 4 threads, PeNi4 m1):
+campaign config has 2000/2000/4000/4000 MD steps (4x defaults) = 12,000 TAD
+steps/model; ~0.3-0.4 s/step single-model CPU => ~1.3 h/model. CNS does ~57 s
+per model per core. So the GPU path MUST batch models (and drop intra-rigid-
+group pairs, which give zero generalized force) to reach Gate 2.
