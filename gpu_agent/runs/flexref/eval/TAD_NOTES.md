@@ -81,6 +81,55 @@ Runge–Kutta–Nyström on (q, q̇).
   bit—equivalent, and the stage0 noise margin must absorb the velocity-RNG
   variance.
 
+## Protocol driver spec (extracted from flexref.cns + defaults.yaml, 3105ef38)
+
+The GPU driver must reproduce this schedule per model. Gating is STATISTICAL
+(Gate 3 paired metrics vs CPU within stage0 noise), NOT bit-for-bit: the
+Maxwell initial velocities are drawn from CNS's RNG, which the GPU cannot
+reproduce, so GPU trajectories are ensemble-equivalent, not identical. Gate 1
+is energy parity only (already met, p.csv).
+
+Defaults (dev/validation config, STATS_PLAN §2: sampling_factor=1, ssdihed=
+alphabeta, npart=2): timestep 0.002, tadfactor 8, fbeta 100, tempstep 50.
+
+Order (flexref.cns):
+0. Initial EM: flex_segment_back tree, `minimize powell nstep=200 drop=10`.
+1. Stage 1 hot (sa_ltad_hightemp): flex_segment (fle tree), torsiontop. If
+   nfle>0 tadfactor→min(4,8)=4 ⇒ dt=0.008 ps. bath=2000 K, 500 steps, ONE
+   `dyna tors` call, reassign=TRUE (maxwell Cartesian v → torsion u via
+   cns_reassign), tcoupling=true temperature=bath. Restraints: unambig/ambig/
+   hbond=10, dihedral scale 5, rswi/mrswi/asy/masy = *_hot (0.5/?/1.0/-1.0).
+2. Stage 2 cool1 (sa_ltad_cool1): same fle tree (reused), tadfactor stays 4 ⇒
+   dt=0.008. ncycle=10; per cycle calcsteps=500/10=50. Temp ramps 2000→500
+   (tempstep=(t1_init-t1_final)/ncycle). Restraints ramp over cycles: unambig/
+   ambig GEOMETRIC hot→cool1 factor^(1/ncycle); asy/masy LINEAR add; kinter
+   linear inter_init_rigid→inter_fin_rigid; dihedral scale 5. reassign=FALSE.
+3. Stage 3 cool2 (sa_ltad_cool2): `dyna tors topo reset`, flex_segment_side
+   (side tree), torsiontop, tadfactor=1 ⇒ dt=0.002. 1000 steps, ncycle=10
+   (100/cycle). Temp 1000→50. unambig/ambig→50, dihedral→50. Intermolecular
+   ramps sinter_cool2 0.001→1.0.
+4. Stage 4 cool3 (sa_ltad_cool3): `dyna tors topo reset`, flex_segment_back
+   (back tree), torsiontop, tadfactor=1 ⇒ dt=0.002. 1000 steps, ncycle=10.
+   Temp 1000→50. unambig/ambig=50, dihedral→200. sinter_cool3 0.05→1.0.
+5. Stage 5 final EM: flex_segment_back, fix all but flexible seg, `minimize
+   powell nstep=200 drop=10`, then unfix, calc_free-ene, print REMARKs, write.
+
+Each `dyna tors` is torsion-angle MD with Berendsen tcoupling at the cycle
+temperature; the GPU γ(1-T0/T) term (fbeta=100) is the GPU equivalent — verify
+it reproduces CNS's temperature-holding behaviour on a short probe.
+
+Still MISSING for the driver, in build order (validate each against CNS /
+physics as hpce705 frees up after the baseline, ~Dec 17):
+- powell EM on GPU (Cartesian-space minimiser; rigidbody used ZXCGR — different
+  routine, different convergence criterion; check it).
+- the cycle stepper (temp + restraint-scale + kinter ramps, per-stage trees,
+  `topo reset` between stages).
+- the tcoupling thermostat verification (does GPU hold T like CNS?).
+- draw initial torsion-space velocities from the right (Maxwell) distribution
+  at bath T directly on GPU — cns_reassign is only needed for a deterministic
+  CNS-vs-GPU trajectory check, not for production.
+- model output in the CNS REMARK/io.json format (reuse rigidbody surface code).
+
 ## For human review
 
 - `tad.py`: the EoM (mass matrix `mass_matrix`, Coriolis `crm`/`crf`/`accelerations`,
