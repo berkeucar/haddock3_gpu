@@ -25,6 +25,7 @@ import torch
 from . import em as EM
 from . import energy as EN
 from . import schedule as SCH
+from . import ssdihed as SSD
 from . import tad as TAD
 from . import tad_topology as TT
 
@@ -109,7 +110,16 @@ def run_protocol(ff, gt, params, X0, seed, nfle=0, fbeta=100.0, fle=None,
     if masses is None:
         masses = np.full(len(ff.top.atoms.mass), SAPROTOCOL_MASS)
     sel = TT.Sel(ff.top)
-    cdih = EN.CDIH([], [], [], [], device=device, dtype=dtype)   # ssdihed TODO
+    # ssdihed=alphabeta backbone restraints, built on the INPUT structure (CNS
+    # runs protein-ss-restraints-alpha-beta.cns before the initial EM)
+    if str(params.get("ssdihed", "none")) == "alphabeta":
+        q, k, p0, er = SSD.build(ff.top.atoms, np.asarray(X0, float).reshape(-1, 3),
+                                 list(segids), float(params.get("error_dih", 10.0)))
+    elif str(params.get("ssdihed", "none")) in ("none", "", "None"):
+        q, k, p0, er = [], [], [], []
+    else:
+        raise NotImplementedError(f"ssdihed={params.get('ssdihed')}")
+    cdih = EN.CDIH(q, k, p0, er, device=device, dtype=dtype)
     pot = EM.MDPotential(gt.fft, gt.air, cdih, device=device, dtype=dtype)
     active = gt.active(seed)
     g = torch.Generator().manual_seed(seed_rng)
@@ -122,15 +132,18 @@ def run_protocol(ff, gt, params, X0, seed, nfle=0, fbeta=100.0, fle=None,
     sched = SCH.build_schedule(params, nfle=nfle)
     nemsteps = int(params.get("nemsteps", 200)) if nem is None else nem
 
-    # ---- initial EM: flex_segment_back mask, *_hot scales, kinter=1 ---------
+    # ---- initial EM: flex_segment_back mask, kinter=1 ------------------------
+    # Runs BEFORE any sa_ltad script, so the NOE soft-square parameters are
+    # still read_data.cns's defaults (rswitch 1.0, asymptote 2.0, masymptote
+    # -0.1, mrswitch 1.0, ceiling 1000); only the class scale was set (to
+    # ambig_hot) just before. The CDIH scale is the ss script's 200.
     _, store5 = build_tree(ff, sel, X[0].cpu().numpy(), list(segids), fle, "back")
     free = EM.free_atom_mask(ff.top.atoms, store5)
     sc_em = EM.EMScales(kinter=1.0, air_scale=float(params["ambig_hot"]),
-                        air_rsw=float(params["rswi_hot"]), air_asym=float(params["asy_hot"]),
-                        air_mrsw=float(params["mrswi_hot"]), air_masym=float(params["masy_hot"]),
-                        air_ceiling=1000.0, cdih_scale=float(params["dihedrals_hot"]))
+                        air_rsw=1.0, air_asym=2.0, air_mrsw=1.0, air_masym=-0.1,
+                        air_ceiling=1000.0, cdih_scale=SSD.SS_SCALE)
     if nemsteps > 0:
-        X, out["em_initial"] = EM.powell_minimize(pot, X[0], free, sc_em, active,
+        X, out["em_initial"] = EM.zxcgr_minimize(pot, X[0], free, sc_em, active,
                                                   nstep=nemsteps, drop=10.0)
         X = X[None]
 
@@ -154,7 +167,7 @@ def run_protocol(ff, gt, params, X0, seed, nfle=0, fbeta=100.0, fle=None,
                          air_asym=last.asy, air_mrsw=last.mrsw, air_masym=last.masy,
                          air_ceiling=1000.0, cdih_scale=last.dihedral)
     if nemsteps > 0:
-        X, out["em_final"] = EM.powell_minimize(pot, X[0], free, sc_fin, active,
+        X, out["em_final"] = EM.zxcgr_minimize(pot, X[0], free, sc_fin, active,
                                                 nstep=nemsteps, drop=10.0)
         X = X[None]
 

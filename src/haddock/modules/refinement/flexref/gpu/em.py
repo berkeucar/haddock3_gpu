@@ -269,3 +269,47 @@ def _zoom(phi, phi0, dphi0, alo, philo, ahi, phihi, c1, c2, maxit=25):
         if abs(ahi - alo) < 1e-12:
             return a, val, gt
     return a, val, gt
+
+
+def zxcgr_minimize(pot: MDPotential, x0, free_mask, sc: EMScales, active,
+                   nstep=200, drop=10.0, acc=0.0):
+    """CNS ``minimize powell nstep drop`` as Powell's restart conjugate
+    gradient ZXCGR (the routine behind CNS POWELL; rigidbody's zxcgr_ref,
+    verified call for call on CNS rigid minimisations) over the Cartesian
+    coordinates of the free atoms. ``nstep`` = maximum ENERGY EVALUATIONS
+    (CNS counts calls, not iterations), ``drop`` = expected first decrease.
+
+    Cross-check vs CNS (scripts/cnstad/t_zx_em.py, dev PeNi4 m1, initial EM):
+    final E -1103.8 vs CNS -1112.4, free-atom RMSD 0.012 A to CNS's result;
+    CNS's per-call trace is followed from call 5 on (the first trial steps
+    differ). The CG+strong-Wolfe ``powell_minimize`` reached -1160.6 / RMSD
+    0.063 A: it does several evaluations per iteration, i.e. more work than
+    CNS's 200-call budget, so it over-minimises.
+
+    The nonbonded list is rebuilt at every call (energies identical to CNS's
+    buffered list). Returns (x_min, info) like powell_minimize.
+    """
+    from haddock.modules.sampling.rigidbody.gpu.zxcgr_ref import zxcgr
+
+    dev, dt = pot.dev, pot.dt
+    X = x0.detach().clone().to(device=dev, dtype=dt)
+    fi = torch.as_tensor(np.nonzero(np.asarray(free_mask))[0], device=dev)
+    act = torch.as_tensor(np.asarray(active)[None], device=dev)
+    hist = []
+
+    def funct(v):
+        Xt = X.clone()
+        Xt[fi] = torch.as_tensor(v.reshape(-1, 3), device=dev, dtype=dt)
+        pairs, intra = pot.pairs_for(Xt)
+        F, e = pot.force_fn(Xt, pairs, intra, act, sc)
+        hist.append(e)
+        return e, (-F[fi]).reshape(-1).cpu().numpy()
+
+    v0 = X[fi].reshape(-1).cpu().numpy()
+    v, f, g, ier, nc = zxcgr(funct, v0, acc=acc, maxfn=int(nstep), dfpred=float(drop))
+    X[fi] = torch.as_tensor(v.reshape(-1, 3), device=dev, dtype=dt)
+    n_free = len(fi)
+    info = {"E0": hist[0], "Efinal": float(f), "ncalls": nc, "ier": ier,
+            "grad_rms": float(np.sqrt((g * g).sum() / max(1, 3 * n_free))),
+            "n_free": n_free}
+    return X, info

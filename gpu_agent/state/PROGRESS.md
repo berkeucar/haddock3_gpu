@@ -607,3 +607,38 @@ campaign config has 2000/2000/4000/4000 MD steps (4x defaults) = 12,000 TAD
 steps/model; ~0.3-0.4 s/step single-model CPU => ~1.3 h/model. CNS does ~57 s
 per model per core. So the GPU path MUST batch models (and drop intra-rigid-
 group pairs, which give zero generalized force) to reach Gate 2.
+
+## flexref — session 9 — CNS cross-checks now that hpce705 is free (no try used)
+All on dev pair PeNi4 model 1, CNS = unmodified reference install, single
+core nice 19 (scripts/cnstad/, work dir runs/flexref/dev/full_PeNi4).
+- NEW harness cnsfull.py: full flexref.cns from the model's seletop start.
+  With the original seed it REPRODUCES the original flexref_1 bit for bit
+  (score -100.949 both). Options to override params / insert / replace text.
+- CNS TAD facts measured from its log: hot/cool1 dt 0.008 ps (tadfactor 4),
+  ndof fle 70, side 106, back 135. Thermostat: per-step print shows
+  (T-T0) shrinking x0.203/step from 5e5 K; the GPU's RK4 coupling term gives
+  x0.204 -> CNS tcoupling == the GPU gamma(1-T0/T) term with gamma=fbeta=100.
+  CNS's reassign starts stages at absurd T (hot 5.0e5 K, cool1 5.7e5 K, cool2
+  1.9e5 K, cool3 0.8 K); the thermostat erases it in ~5-10 steps. The GPU draws
+  Maxwell at the bath instead -- KNOWN DEVIATION, judged negligible (transient
+  of <0.05 ps in a 16-48 ps stage); revisit if Gate 3 fails.
+- ssdihed: NEW gpu/ssdihed.py reproduces protein-ss-restraints-alpha-beta.cns
+  incl. its quirks (overwritten max() tests; cross-segment existence test;
+  failed pick keeps $result = atom count). t_ssdihed.py vs CNS's own list:
+  322/322 identical, equilibria within 0.0005 deg. PASS. CDIH energy on a
+  violated structure: GPU 2.19966 vs CNS 2.19965 (scale 200), 0.054991 vs
+  0.054991 (scale 5). PASS. Wired into md.py (built on the input structure).
+- BUG FIXED (2nd this session): initial EM used *_hot NOE soft-square params;
+  CNS still has read_data.cns defaults there (rsw 1.0, asym 2.0, masym -0.1,
+  mrsw 1.0; scale ambig_hot) and CDIH scale 200 (ss script), not dihedrals_hot.
+- EM cross-check vs CNS initial `minimize powell` (t_em_cns.py): free atoms 892
+  = CNS POWELL dof/3 (fix selection exact); E(start) GPU 7618.323 = CNS
+  7618.323 (whole EM potential exact incl. CDIH). But the CG+strong-Wolfe
+  minimiser reached -1160.6 vs CNS -1112.8 (48 kcal deeper, RMSD 0.063 A):
+  CNS nstep counts ENERGY CALLS; the CG did several calls per iteration.
+  Switched to ZXCGR (rigidbody's zxcgr_ref, CNS's POWELL routine) on Cartesian
+  free coords (em.zxcgr_minimize, t_zx_em.py): -1103.8 vs CNS -1112.4, RMSD
+  0.012 A; per-call trace follows CNS from call 5 (first trial steps differ;
+  CNS's 2nd record repeats E0 -- not yet explained). md.py now uses ZXCGR.
+- Running: full-length single-model CPU run of the corrected driver
+  (t_full.py, model 1, 2 threads) to compare with CNS's output for that start.
