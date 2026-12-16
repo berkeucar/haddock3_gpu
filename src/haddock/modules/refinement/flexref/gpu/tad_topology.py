@@ -1,0 +1,334 @@
+"""Torsion-angle topology (rigid groups, joints, trees) as CNS builds it for
+``dynamics torsion`` in flexref's ``torsiontop.cns``.
+
+WRITTEN BY AN AI AGENT AND NOT YET REVIEWED BY A HUMAN. This decides which
+degrees of freedom the torsion-angle MD has (AI-POLICY.md: docking algorithm).
+The rules below were inferred from CNS's own topology reports (``DTOREST2:
+total number of groups / joints``, ``TORMD3: number of degrees of freedom``)
+on probe systems; ``count_check`` compares them.
+
+Rules:
+1. ``fix group`` statements of torsiontop.cns, applied in order; an atom
+   selected by a later statement leaves the group it was in (overwrite);
+2. atoms of one fix group form one rigid body per bond-connected piece (a
+   group whose atoms are not all bonded together is split into its pieces;
+   in cool3 this cuts the receptor core at every flexible backbone segment);
+3. every other bond (i, j) is a joint, unless
+   - one side is a single terminal atom (rotation would move nothing), or
+   - a dihedral OR improper term whose two central atoms are (i, j) has a
+     force constant > kdihmax (CNS ``kdihmax = 23``): such bonds are rigid
+     (this is what keeps peptide bonds planar outside the explicit groups);
+4. groups = connected components of the atom graph after deleting joint bonds;
+5. a joint that would close a loop is cut (the bond stays an energy term).
+"""
+from collections import defaultdict, deque
+from dataclasses import dataclass, field
+from fnmatch import fnmatchcase
+
+import numpy as np
+
+
+def _match(name, pat):
+    return fnmatchcase(name.upper(), pat.upper().replace("%", "?").replace("#", "*"))
+
+
+class Sel:
+    """Atom selections over a FullTopology for the torsiontop statements."""
+
+    def __init__(self, top):
+        a = top.atoms
+        self.n = len(a)
+        self.name = [s.upper() for s in a.name]
+        self.resn = [s.upper() for s in a.resname]
+        self.resid = [s.strip() for s in a.resid]
+        self.seg = list(a.segid)
+        self.res_of = [(self.seg[i], self.resid[i]) for i in range(self.n)]
+        self.byres = defaultdict(list)
+        for i, k in enumerate(self.res_of):
+            self.byres[k].append(i)
+
+    def names(self, *pats):
+        return np.array([any(_match(n, p) for p in pats) for n in self.name])
+
+    def resns(self, *res):
+        r = set(x.upper() for x in res)
+        return np.array([x in r for x in self.resn])
+
+    def residue_of(self, i):
+        m = np.zeros(self.n, bool)
+        m[self.byres[self.res_of[i]]] = True
+        return m
+
+
+def torsiontop_groups(top, store5, segids, ncomp=2):
+    """Group label per atom (-1 = no fix group) from torsiontop.cns, for an
+    all-atom protein system. store5: per-atom flexibility flag (> 0 flexible)."""
+    s = Sel(top)
+    lab = np.full(s.n, -1)
+    g = [0]
+
+    def fix(mask):
+        if mask.any():
+            lab[mask] = g[0]
+            g[0] += 1
+
+    ca = [i for i in range(s.n) if s.name[i] == "CA"]
+    prev = 0
+    last = 0
+    for i in ca:   # "for $atom_id in id (name CA)": ALL CA atoms, in id order
+        if prev > 0 or (prev == 0 and False):
+            pass
+        if prev:
+            fix((s.residue_of(prev - 1) & s.names("C", "O")) |
+                (s.residue_of(i) & s.names("N", "HN")))
+        prev = i + 1          # CNS ids are 1-based; 0 means "none yet"
+        last = i + 1
+    if last:
+        fix(s.residue_of(last - 1) & s.names("C", "OT1", "OT2", "OXT"))
+    if s.names("BB").any():
+        raise NotImplementedError("coarse-grained models")
+    for i in ca:
+        if s.resn[i] in ("PHE", "TRP", "HIS", "ASP", "ASN", "NEP"):
+            fix(s.residue_of(i) & s.names("CG", "%D*", "%Z*", "%E*", "%H*", "SC#"))
+    for i in ca:
+        if s.resn[i] == "TYR":
+            fix(s.residue_of(i) & s.names("CG", "%D*", "%Z*", "%E*", "OH", "SC#"))
+    for i in ca:
+        if s.resn[i] in ("GLN", "GLU"):
+            fix(s.residue_of(i) & s.names("%D*", "%E*"))
+    for i in ca:
+        if s.resn[i] == "ARG":
+            fix(s.residue_of(i) & s.names("%E*", "%Z*", "%H*", "SC#"))
+    fix(s.resns("PRO") & ~s.names("C", "O"))
+    unsupported = ("GCP", "HEC", "CYM", "WAT", "HOH", "ANI", "DAN", "XAN", "SHA")
+    if s.resns(*unsupported).any() or any(n.startswith("TIP") for n in s.resn):
+        raise NotImplementedError("sugars/hemes/CYM/waters/shape not supported")
+    if any(n == "C1'" for n in s.name):
+        raise NotImplementedError("nucleic acids not supported")
+    st = np.asarray(store5)
+    for sid in segids[:ncomp]:
+        fix(np.array([x == sid for x in s.seg]) & ~(st > 0))
+    return lab
+
+
+@dataclass
+class Tree:
+    """Torsion tree(s) over rigid groups.
+
+    group[i]       group index of atom i
+    parent[g]      parent group (-1 for a base)
+    j_in[g]        atom of the PARENT group on the joint bond (axis start)
+    j_out[g]       atom of group g on the joint bond (axis end)
+    order          groups in breadth-first order (parents before children)
+    bases          base group of each tree
+    cut            joint bonds removed to open closed loops
+    """
+    group: np.ndarray
+    parent: np.ndarray
+    j_in: np.ndarray
+    j_out: np.ndarray
+    order: np.ndarray
+    bases: list
+    cut: list = field(default_factory=list)
+
+    @property
+    def ngroups(self):
+        return len(self.parent)
+
+    @property
+    def njoints(self):
+        return int((self.parent >= 0).sum())
+
+    @property
+    def ndof(self):
+        return self.njoints + 6 * len(self.bases)
+
+    def depth(self):
+        d = np.zeros(self.ngroups, int)
+        for g in self.order:
+            if self.parent[g] >= 0:
+                d[g] = d[self.parent[g]] + 1
+        return d
+
+
+def build_tree(ff, fixlab, kdihmax=23.0, base_pref=None):
+    """Groups, joints and trees from the force field topology and the fix
+    group labels of torsiontop_groups."""
+    top = ff.top
+    n = len(top)
+    nbr = [[] for _ in range(n)]
+    for a, b in top.bonds:
+        nbr[a].append(b)
+        nbr[b].append(a)
+    stiff = set()
+    for quads, ks in ((top.diheds, ff.dihe_k), (top.imprs, ff.impr_k)):
+        for q, k in zip(quads, ks):
+            if k > kdihmax:
+                stiff.add((min(q[1], q[2]), max(q[1], q[2])))
+    # union-find over atoms
+    par = list(range(n))
+
+    def find(x):
+        while par[x] != x:
+            par[x] = par[par[x]]
+            x = par[x]
+        return x
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            par[rb] = ra
+
+    # a fix group is rigid only within each of its bond-connected pieces:
+    # CNS splits a group whose atoms are not connected (measured: in cool3
+    # the receptor core is cut into pieces at every flexible backbone
+    # segment, which then move independently; there are no closed loops)
+    for a, b in top.bonds:
+        if fixlab[a] >= 0 and fixlab[a] == fixlab[b]:
+            union(int(a), int(b))
+    joints = []
+    for a, b in top.bonds:
+        a, b = int(a), int(b)
+        key = (min(a, b), max(a, b))
+        if find(a) == find(b):
+            continue
+        if fixlab[a] >= 0 and fixlab[a] == fixlab[b]:
+            continue
+        if key in stiff:
+            union(a, b)
+            continue
+        joints.append(key)
+    # terminal atoms: a joint whose one side is a single atom with no other
+    # bond moves nothing -> merge (iterate, merging can create new terminals)
+    changed = True
+    while changed:
+        changed = False
+        comp_size = defaultdict(int)
+        for i in range(n):
+            comp_size[find(i)] += 1
+        keep = []
+        for a, b in joints:
+            if find(a) == find(b):
+                changed = True
+                continue
+            term = False
+            for x, y in ((a, b), (b, a)):
+                if comp_size[find(y)] == 1 and len(nbr[y]) == 1:
+                    term = True
+            if term:
+                union(a, b)
+                changed = True
+            else:
+                keep.append((a, b))
+        joints = keep
+    roots = sorted(set(find(i) for i in range(n)))
+    gid = {r: k for k, r in enumerate(roots)}
+    group = np.array([gid[find(i)] for i in range(n)])
+    G = len(roots)
+    adj = defaultdict(list)
+    for a, b in joints:
+        adj[group[a]].append((group[b], a, b))
+        adj[group[b]].append((group[a], b, a))
+    size = np.bincount(group, minlength=G)
+    parent = np.full(G, -2)
+    j_in = np.full(G, -1)
+    j_out = np.full(G, -1)
+    order, bases, cut = [], [], []
+    seen_edge = set()
+    # bases: largest group of each connected component (or base_pref)
+    comps = []
+    unvisited = set(range(G))
+    while unvisited:
+        start = next(iter(unvisited))
+        comp, dq = [], deque([start])
+        unvisited.discard(start)
+        while dq:
+            g = dq.popleft()
+            comp.append(g)
+            for h, _, _ in adj[g]:
+                if h in unvisited:
+                    unvisited.discard(h)
+                    dq.append(h)
+        comps.append(comp)
+    for comp in sorted(comps, key=min):
+        base = max(comp, key=lambda g: (size[g], -g)) if base_pref is None else base_pref(comp)
+        bases.append(base)
+        parent[base] = -1
+        dq = deque([base])
+        order.append(base)
+        while dq:
+            g = dq.popleft()
+            for h, a, b in sorted(adj[g], key=lambda t: (t[1], t[2])):
+                e = (min(a, b), max(a, b))
+                if e in seen_edge:
+                    continue
+                seen_edge.add(e)
+                if parent[h] != -2:
+                    cut.append(e)      # closes a loop
+                    continue
+                parent[h] = g
+                j_in[h], j_out[h] = a, b
+                order.append(h)
+                dq.append(h)
+    return Tree(group, parent, j_in, j_out, np.array(order), bases, cut)
+
+
+# --------------------------------------------------------------------------
+# flexible segments (flex_segment*.cns, flexauto-neighbors.cns)
+# --------------------------------------------------------------------------
+def flexauto(sel, x, segids, flcut=5.0):
+    """store5-like mask (bool per atom) of flexauto-neighbors.cns for each
+    segment, from coordinates x (N, 3):
+
+    * residues of segment S with an atom within flcut of an atom of another
+      segment (``byres (segid S and (not segid S) around 5.0)``),
+    * then each such residue r flags residues r-1 and r (sic: the script sets
+      $nexres = $inres, so r+1 is NOT added; the r-1 / r pair is what CNS
+      does), and only those flagged residues stay flexible.
+    Returns {segid: bool mask}."""
+    from scipy.spatial import cKDTree
+
+    seg = np.array(sel.seg)
+    out = {}
+    for s in segids:
+        ins = seg == s
+        other = ~ins
+        t = cKDTree(x[other])
+        d, _ = t.query(x[ins], k=1, distance_upper_bound=flcut + 1e-9)
+        near = np.zeros(sel.n, bool)
+        near[np.nonzero(ins)[0][d <= flcut]] = True
+        res = sorted({sel.resid[i] for i in np.nonzero(near)[0]}, key=_resnum)
+        flag = set()
+        for r in res:
+            v = _resnum(r)
+            flag.add(v - 1)
+            flag.add(v)
+        out[s] = ins & np.array([_resnum(r) in flag for r in sel.resid])
+    return out
+
+
+def _resnum(r):
+    import re
+    m = re.match(r"-?\d+", r.strip())
+    return int(m.group(0)) if m else 0
+
+
+def store5(sel, x, segids, fle, mode):
+    """store5 flags for flex_segment.cns ('fle'), flex_segment_side.cns
+    ('side') and flex_segment_back.cns ('back'), with automatic segments
+    (nseg = -1) for every molecule as in the campaign config.
+
+    fle: list of (start, end, segid) fully flexible segments."""
+    st = np.zeros(sel.n, int)
+    if mode in ("side", "back"):
+        auto = flexauto(sel, x, segids)
+        for k, s in enumerate(segids, start=1):
+            st[auto[s]] = k
+            if mode == "side":
+                # flex_segment_side.cns: after each molecule's automatic
+                # definition, backbone atoms of ALL molecules lose the flag
+                st[sel.names("CA", "BB", "C", "N", "O")] = 0
+    for a, b, s in fle:
+        m = np.array([sel.seg[i] == s and a <= _resnum(sel.resid[i]) <= b for i in range(sel.n)])
+        st[m] = 1
+    return st
