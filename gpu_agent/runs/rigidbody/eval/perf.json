@@ -1,0 +1,192 @@
+{
+ "mode": "perf",
+ "verdict": "PASS",
+ "stage": "rigidbody",
+ "checks": {
+  "complete": true,
+  "util": 1.0,
+  "speedup": 1.0,
+  "memory": 1.0
+ },
+ "median_util": 98.0,
+ "median_speedup": 51.50208186000497,
+ "max_mem_mib": 15572.0,
+ "rows": [
+  {
+   "pair": "ApCe1_vs_surA",
+   "module": "rigidbody",
+   "gpu_seconds": 370.49,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA RTX 6000 Ada Generation",
+   "util_median": 99.0,
+   "mem_peak_mib": 11508.0,
+   "cpu_seconds": 15620.978,
+   "speedup": 42.16302194391211
+  },
+  {
+   "pair": "LoGi1_m13_vs_lamB",
+   "module": "rigidbody",
+   "gpu_seconds": 241.007,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA RTX 6000 Ada Generation",
+   "util_median": 99.0,
+   "mem_peak_mib": 15572.0,
+   "cpu_seconds": 10028.494,
+   "speedup": 41.61079968631617
+  },
+  {
+   "pair": "LoGi1_m13_vs_sltY_BAA_2469",
+   "module": "rigidbody",
+   "gpu_seconds": 384.598,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA RTX 6000 Ada Generation",
+   "util_median": 99.0,
+   "mem_peak_mib": 9790.0,
+   "cpu_seconds": 24746.79,
+   "speedup": 64.34456237421931
+  },
+  {
+   "pair": "OdMa2_vs_ompC_BAA_2469",
+   "module": "rigidbody",
+   "gpu_seconds": 155.479,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA RTX 6000 Ada Generation",
+   "util_median": 96.0,
+   "mem_peak_mib": 10188.0,
+   "cpu_seconds": 8233.551,
+   "speedup": 52.956032647495796
+  },
+  {
+   "pair": "PeNi2_m89_vs_surA",
+   "module": "rigidbody",
+   "gpu_seconds": 198.013,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA RTX 6000 Ada Generation",
+   "util_median": 98.0,
+   "mem_peak_mib": 10028.0,
+   "cpu_seconds": 12357.015,
+   "speedup": 62.40506936413265
+  },
+  {
+   "pair": "PeNi4_m41_vs_lamB",
+   "module": "rigidbody",
+   "gpu_seconds": 139.87,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA RTX 6000 Ada Generation",
+   "util_median": 95.0,
+   "mem_peak_mib": 13444.0,
+   "cpu_seconds": 7242.494,
+   "speedup": 51.78018159719739
+  },
+  {
+   "pair": "RaCa15_vs_malE_BAA_2469",
+   "module": "rigidbody",
+   "gpu_seconds": 193.319,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA RTX 6000 Ada Generation",
+   "util_median": 98.0,
+   "mem_peak_mib": 9716.0,
+   "cpu_seconds": 9902.569,
+   "speedup": 51.22398212281255
+  },
+  {
+   "pair": "RaCa2A19K_vs_sltY_ATCC_25922",
+   "module": "rigidbody",
+   "gpu_seconds": 276.478,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA RTX 6000 Ada Generation",
+   "util_median": 98.0,
+   "mem_peak_mib": 10866.0,
+   "cpu_seconds": 19611.157,
+   "speedup": 70.93207054449178
+  },
+  {
+   "pair": "RaCa2_vs_ompC_ATCC_25922",
+   "module": "rigidbody",
+   "gpu_seconds": 156.433,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA RTX 6000 Ada Generation",
+   "util_median": 96.0,
+   "mem_peak_mib": 10282.0,
+   "cpu_seconds": 7618.102,
+   "speedup": 48.69881674582729
+  },
+  {
+   "pair": "RaCa2_vs_sltY_ATCC_25922",
+   "module": "rigidbody",
+   "gpu_seconds": 269.471,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA RTX 6000 Ada Generation",
+   "util_median": 98.0,
+   "mem_peak_mib": 14228.0,
+   "cpu_seconds": 19404.993,
+   "speedup": 72.011433512326
+  },
+  {
+   "pair": "RaCa2_vs_sltY_BAA_2469",
+   "module": "rigidbody",
+   "gpu_seconds": 272.292,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA RTX 6000 Ada Generation",
+   "util_median": 98.0,
+   "mem_peak_mib": 12782.0,
+   "cpu_seconds": 19322.375,
+   "speedup": 70.96196362728249
+  },
+  {
+   "pair": "TeBi1_m2_vs_ompC_ATCC_25922",
+   "module": "rigidbody",
+   "gpu_seconds": 161.428,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA RTX 6000 Ada Generation",
+   "util_median": 96.0,
+   "mem_peak_mib": 10160.0,
+   "cpu_seconds": 7419.349,
+   "speedup": 45.960731719404315
+  },
+  {
+   "pair": "TeRu4_p59_vs_malE_BAA_2469",
+   "module": "rigidbody",
+   "gpu_seconds": 278.368,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA RTX 6000 Ada Generation",
+   "util_median": 98.0,
+   "mem_peak_mib": 12156.0,
+   "cpu_seconds": 13004.864,
+   "speedup": 46.71824347626164
+  },
+  {
+   "pair": "TeRu4_p83_vs_malE_ATCC_25922",
+   "module": "rigidbody",
+   "gpu_seconds": 268.72,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA RTX 6000 Ada Generation",
+   "util_median": 98.0,
+   "mem_peak_mib": 10446.0,
+   "cpu_seconds": 12554.054,
+   "speedup": 46.71797409943435
+  },
+  {
+   "pair": "TeRu4_vs_ompC_BAA_2469",
+   "module": "rigidbody",
+   "gpu_seconds": 253.876,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA RTX 6000 Ada Generation",
+   "util_median": 98.0,
+   "mem_peak_mib": 12186.0,
+   "cpu_seconds": 11241.249,
+   "speedup": 44.27850210338905
+  },
+  {
+   "pair": "WiCa1_vs_malE_ATCC_25922",
+   "module": "rigidbody",
+   "gpu_seconds": 168.42,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA RTX 6000 Ada Generation",
+   "util_median": 98.0,
+   "mem_peak_mib": 10060.0,
+   "cpu_seconds": 9266.002,
+   "speedup": 55.017230732692084
+  }
+ ]
+}

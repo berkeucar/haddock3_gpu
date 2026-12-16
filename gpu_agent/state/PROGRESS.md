@@ -432,3 +432,19 @@ update 22:20: both copies were started by Slurm within 15 s of each other
              (~10 min in, topology/first pair only); its output is not used for
              any gate or report. It still counts: rigidbody validations 2/3.
              My mistake: racing two queued submissions risks exactly this.
+
+## rigidbody VALIDATION verdict — FAIL (Gate 3) — 2026-12-16 00:15
+validation_001 (9978226, RTX 6000 Ada, 16/16 pairs ok).
+Gate 1 parity PASS (240 models, r=1.000). Gate 2 perf PASS (median 51.5x,
+util 98%, peak 15.6 GiB). Gate 3 stats FAIL (evaluate.py exit 1): 2 of 3
+primary metrics pass all tests; rb_top4pct_lrmsd_median passes bias (p adj 1.0)
+and TOST (5e-4) but FAILS the Wilcoxon dispersion test (p adj 0.032, ratio
+1.46x, SD 3.24 vs 2.22 A). Driven by 2/16 pairs (PeNi2 -5.9, WiCa1 +5.4 A)
+where the top-4%-by-score set is reshuffled in a 41-62 A all-decoy regime.
+Root cause: GPU cannot reproduce CNS's RNG stream position (~48k nbonds draws),
+so the gpu arm is an unmatched draw, same variance class as the margin; at n=16
+the plan's own simulation fails a 1.5x ratio ~30% of the time. Not fixable
+without tuning on the held-out panel (dev pairs are all within noise), so not
+re-run. Reported FAIL; eval/REPORT.md + REVIEW_LIST.md written. Moving to
+flexref. 1 validation remains; user may override via DECISIONS.md if on review
+they judge the dispersion a sample-size artifact (score metrics both pass).

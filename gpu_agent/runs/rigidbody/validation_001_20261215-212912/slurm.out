@@ -8,3 +8,83 @@ NVIDIA RTX 6000 Ada Generation, 49140 MiB, 580.95.05
 NVIDIA RTX 6000 Ada Generation, 49140 MiB, 580.95.05
 NVIDIA RTX 6000 Ada Generation, 49140 MiB, 580.95.05
 === ApCe1_vs_surA Tue Dec 15 10:10:36 PM MST 2026
+ok ApCe1_vs_surA
+[2026-12-15 22:12:46,446 __init__ INFO] [rigidbody] [gpu] system: 3924+252 atoms, 24 restraints, 542052 AIR pairs, 123x8 tiles; setup 17.8s
+[2026-12-15 22:17:17,935 __init__ INFO] [rigidbody] [gpu] 10000 models in 271s (rounds 3283, evals 3573592, eval 102s, host 89s, surface+choice 77s)
+[2026-12-15 22:17:22,020 __init__ INFO] [rigidbody] took 6 minutes and 10 seconds
+=== LoGi1_m13_vs_lamB Tue Dec 15 10:19:58 PM MST 2026
+ok LoGi1_m13_vs_lamB
+[2026-12-15 22:20:10,210 __init__ INFO] [rigidbody] [gpu] system: 4109+334 atoms, 29 restraints, 251836 AIR pairs, 129x11 tiles; setup 3.3s
+[2026-12-15 22:24:02,115 __init__ INFO] [rigidbody] [gpu] 10000 models in 232s (rounds 3153, evals 3577400, eval 88s, host 41s, surface+choice 99s)
+[2026-12-15 22:24:06,304 __init__ INFO] [rigidbody] took 4 minutes and 1 seconds
+=== LoGi1_m13_vs_sltY_BAA_2469 Tue Dec 15 10:26:03 PM MST 2026
+ok LoGi1_m13_vs_sltY_BAA_2469
+[2026-12-15 22:26:23,900 __init__ INFO] [rigidbody] [gpu] system: 6135+334 atoms, 29 restraints, 838006 AIR pairs, 192x11 tiles; setup 9.7s
+[2026-12-15 22:32:33,412 __init__ INFO] [rigidbody] [gpu] 10000 models in 369s (rounds 3009, evals 3607071, eval 117s, host 138s, surface+choice 110s)
+[2026-12-15 22:32:37,190 __init__ INFO] [rigidbody] took 6 minutes and 25 seconds
+=== OdMa2_vs_ompC_BAA_2469 Tue Dec 15 10:35:10 PM MST 2026
+ok OdMa2_vs_ompC_BAA_2469
+[2026-12-15 22:35:20,777 __init__ INFO] [rigidbody] [gpu] system: 3419+172 atoms, 21 restraints, 181804 AIR pairs, 107x6 tiles; setup 3.5s
+[2026-12-15 22:37:47,265 __init__ INFO] [rigidbody] [gpu] 10000 models in 146s (rounds 3062, evals 3689341, eval 59s, host 34s, surface+choice 50s)
+[2026-12-15 22:37:51,197 __init__ INFO] [rigidbody] took 2 minutes and 35 seconds
+=== PeNi2_m89_vs_surA Tue Dec 15 10:39:32 PM MST 2026
+ok PeNi2_m89_vs_surA
+[2026-12-15 22:39:45,276 __init__ INFO] [rigidbody] [gpu] system: 3924+173 atoms, 21 restraints, 372123 AIR pairs, 123x6 tiles; setup 5.1s
+[2026-12-15 22:42:52,442 __init__ INFO] [rigidbody] [gpu] 10000 models in 187s (rounds 3234, evals 3710514, eval 70s, host 66s, surface+choice 48s)
+[2026-12-15 22:42:56,576 __init__ INFO] [rigidbody] took 3 minutes and 18 seconds
+=== PeNi4_m41_vs_lamB Tue Dec 15 10:44:45 PM MST 2026
+ok PeNi4_m41_vs_lamB
+[2026-12-15 22:44:55,536 __init__ INFO] [rigidbody] [gpu] system: 4109+127 atoms, 15 restraints, 95758 AIR pairs, 129x4 tiles; setup 1.8s
+[2026-12-15 22:47:07,778 __init__ INFO] [rigidbody] [gpu] 10000 models in 132s (rounds 3170, evals 3864064, eval 50s, host 19s, surface+choice 59s)
+[2026-12-15 22:47:11,999 __init__ INFO] [rigidbody] took 2 minutes and 20 seconds
+=== RaCa15_vs_malE_BAA_2469 Tue Dec 15 10:49:05 PM MST 2026
+ok RaCa15_vs_malE_BAA_2469
+[2026-12-15 22:49:15,209 __init__ INFO] [rigidbody] [gpu] system: 3478+202 atoms, 24 restraints, 261994 AIR pairs, 109x7 tiles; setup 3.1s
+[2026-12-15 22:52:19,980 __init__ INFO] [rigidbody] [gpu] 10000 models in 184s (rounds 2944, evals 3615667, eval 67s, host 45s, surface+choice 70s)
+[2026-12-15 22:52:23,919 __init__ INFO] [rigidbody] took 3 minutes and 13 seconds
+=== RaCa2A19K_vs_sltY_ATCC_25922 Tue Dec 15 10:54:06 PM MST 2026
+ok RaCa2A19K_vs_sltY_ATCC_25922
+[2026-12-15 22:54:25,129 __init__ INFO] [rigidbody] [gpu] system: 6136+225 atoms, 24 restraints, 562050 AIR pairs, 192x8 tiles; setup 7.9s
+[2026-12-15 22:58:47,893 __init__ INFO] [rigidbody] [gpu] 10000 models in 262s (rounds 3092, evals 3669251, eval 88s, host 96s, surface+choice 73s)
+[2026-12-15 22:58:52,068 __init__ INFO] [rigidbody] took 4 minutes and 36 seconds
+=== RaCa2_vs_ompC_ATCC_25922 Tue Dec 15 11:01:29 PM MST 2026
+ok RaCa2_vs_ompC_ATCC_25922
+[2026-12-15 23:01:38,569 __init__ INFO] [rigidbody] [gpu] system: 3415+218 atoms, 24 restraints, 151074 AIR pairs, 107x7 tiles; setup 1.7s
+[2026-12-15 23:04:07,927 __init__ INFO] [rigidbody] [gpu] 10000 models in 149s (rounds 2896, evals 3622120, eval 65s, host 29s, surface+choice 51s)
+[2026-12-15 23:04:11,706 __init__ INFO] [rigidbody] took 2 minutes and 36 seconds
+=== RaCa2_vs_sltY_ATCC_25922 Tue Dec 15 11:05:57 PM MST 2026
+ok RaCa2_vs_sltY_ATCC_25922
+[2026-12-15 23:06:16,279 __init__ INFO] [rigidbody] [gpu] system: 6136+218 atoms, 24 restraints, 544564 AIR pairs, 192x7 tiles; setup 8.4s
+[2026-12-15 23:10:31,657 __init__ INFO] [rigidbody] [gpu] 10000 models in 255s (rounds 2921, evals 3670337, eval 84s, host 93s, surface+choice 74s)
+[2026-12-15 23:10:35,826 __init__ INFO] [rigidbody] took 4 minutes and 29 seconds
+=== RaCa2_vs_sltY_BAA_2469 Tue Dec 15 11:13:13 PM MST 2026
+ok RaCa2_vs_sltY_BAA_2469
+[2026-12-15 23:13:30,946 __init__ INFO] [rigidbody] [gpu] system: 6135+218 atoms, 24 restraints, 546962 AIR pairs, 192x7 tiles; setup 7.0s
+[2026-12-15 23:17:50,878 __init__ INFO] [rigidbody] [gpu] 10000 models in 260s (rounds 3101, evals 3619227, eval 83s, host 92s, surface+choice 80s)
+[2026-12-15 23:17:54,678 __init__ INFO] [rigidbody] took 4 minutes and 32 seconds
+=== TeBi1_m2_vs_ompC_ATCC_25922 Tue Dec 15 11:20:28 PM MST 2026
+ok TeBi1_m2_vs_ompC_ATCC_25922
+[2026-12-15 23:20:37,456 __init__ INFO] [rigidbody] [gpu] system: 3415+221 atoms, 23 restraints, 153153 AIR pairs, 107x7 tiles; setup 2.1s
+[2026-12-15 23:23:10,944 __init__ INFO] [rigidbody] [gpu] 10000 models in 153s (rounds 2828, evals 3577311, eval 67s, host 30s, surface+choice 53s)
+[2026-12-15 23:23:14,953 __init__ INFO] [rigidbody] took 2 minutes and 41 seconds
+=== TeRu4_p59_vs_malE_BAA_2469 Tue Dec 15 11:24:57 PM MST 2026
+ok TeRu4_p59_vs_malE_BAA_2469
+[2026-12-15 23:25:08,178 __init__ INFO] [rigidbody] [gpu] system: 3478+329 atoms, 30 restraints, 426713 AIR pairs, 109x11 tiles; setup 3.7s
+[2026-12-15 23:29:37,059 __init__ INFO] [rigidbody] [gpu] 10000 models in 269s (rounds 2876, evals 3605094, eval 102s, host 70s, surface+choice 93s)
+[2026-12-15 23:29:41,116 __init__ INFO] [rigidbody] took 4 minutes and 38 seconds
+=== TeRu4_p83_vs_malE_ATCC_25922 Tue Dec 15 11:31:31 PM MST 2026
+ok TeRu4_p83_vs_malE_ATCC_25922
+[2026-12-15 23:31:41,580 __init__ INFO] [rigidbody] [gpu] system: 3484+329 atoms, 30 restraints, 421120 AIR pairs, 109x11 tiles; setup 3.0s
+[2026-12-15 23:36:01,921 __init__ INFO] [rigidbody] [gpu] 10000 models in 260s (rounds 2866, evals 3528908, eval 94s, host 68s, surface+choice 95s)
+[2026-12-15 23:36:05,770 __init__ INFO] [rigidbody] took 4 minutes and 29 seconds
+=== TeRu4_vs_ompC_BAA_2469 Tue Dec 15 11:37:53 PM MST 2026
+ok TeRu4_vs_ompC_BAA_2469
+[2026-12-15 23:38:04,142 __init__ INFO] [rigidbody] [gpu] system: 3419+329 atoms, 30 restraints, 347753 AIR pairs, 107x11 tiles; setup 3.6s
+[2026-12-15 23:42:08,921 __init__ INFO] [rigidbody] [gpu] 10000 models in 244s (rounds 3097, evals 3600297, eval 94s, host 60s, surface+choice 86s)
+[2026-12-15 23:42:12,916 __init__ INFO] [rigidbody] took 4 minutes and 14 seconds
+=== WiCa1_vs_malE_ATCC_25922 Tue Dec 15 11:44:00 PM MST 2026
+ok WiCa1_vs_malE_ATCC_25922
+[2026-12-15 23:44:10,204 __init__ INFO] [rigidbody] [gpu] system: 3484+169 atoms, 15 restraints, 216320 AIR pairs, 109x6 tiles; setup 3.0s
+[2026-12-15 23:46:50,311 __init__ INFO] [rigidbody] [gpu] 10000 models in 160s (rounds 3203, evals 3724906, eval 69s, host 38s, surface+choice 50s)
+[2026-12-15 23:46:54,079 __init__ INFO] [rigidbody] took 2 minutes and 48 seconds
+=== done Tue Dec 15 11:48:36 PM MST 2026

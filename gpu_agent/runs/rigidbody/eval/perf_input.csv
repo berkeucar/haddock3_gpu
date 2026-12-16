@@ -1,0 +1,17 @@
+pair,module,gpu_seconds,n_gpus,gpu_name,util_median,mem_peak_mib
+ApCe1_vs_surA,rigidbody,370.49,1,NVIDIA RTX 6000 Ada Generation,99.0,11508.0
+LoGi1_m13_vs_lamB,rigidbody,241.007,1,NVIDIA RTX 6000 Ada Generation,99.0,15572.0
+LoGi1_m13_vs_sltY_BAA_2469,rigidbody,384.598,1,NVIDIA RTX 6000 Ada Generation,99.0,9790.0
+OdMa2_vs_ompC_BAA_2469,rigidbody,155.479,1,NVIDIA RTX 6000 Ada Generation,96.0,10188.0
+PeNi2_m89_vs_surA,rigidbody,198.013,1,NVIDIA RTX 6000 Ada Generation,98.0,10028.0
+PeNi4_m41_vs_lamB,rigidbody,139.87,1,NVIDIA RTX 6000 Ada Generation,95.0,13444.0
+RaCa15_vs_malE_BAA_2469,rigidbody,193.319,1,NVIDIA RTX 6000 Ada Generation,98.0,9716.0
+RaCa2A19K_vs_sltY_ATCC_25922,rigidbody,276.478,1,NVIDIA RTX 6000 Ada Generation,98.0,10866.0
+RaCa2_vs_ompC_ATCC_25922,rigidbody,156.433,1,NVIDIA RTX 6000 Ada Generation,96.0,10282.0
+RaCa2_vs_sltY_ATCC_25922,rigidbody,269.471,1,NVIDIA RTX 6000 Ada Generation,98.0,14228.0
+RaCa2_vs_sltY_BAA_2469,rigidbody,272.292,1,NVIDIA RTX 6000 Ada Generation,98.0,12782.0
+TeBi1_m2_vs_ompC_ATCC_25922,rigidbody,161.428,1,NVIDIA RTX 6000 Ada Generation,96.0,10160.0
+TeRu4_p59_vs_malE_BAA_2469,rigidbody,278.368,1,NVIDIA RTX 6000 Ada Generation,98.0,12156.0
+TeRu4_p83_vs_malE_ATCC_25922,rigidbody,268.72,1,NVIDIA RTX 6000 Ada Generation,98.0,10446.0
+TeRu4_vs_ompC_BAA_2469,rigidbody,253.876,1,NVIDIA RTX 6000 Ada Generation,98.0,12186.0
+WiCa1_vs_malE_ATCC_25922,rigidbody,168.42,1,NVIDIA RTX 6000 Ada Generation,98.0,10060.0

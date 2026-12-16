@@ -109,8 +109,10 @@
    "desc": "bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/rigidbody/eval/scripts/rb_validation.sh 4096",
    "kind": "validation",
    "n": 1,
+   "note": "16/16 pairs ok; RTX 6000 Ada",
    "partition": "gpuA6000",
-   "result": null,
+   "recorded": "2026-12-15 23:54:42",
+   "result": "success",
    "stage": "rigidbody",
    "submitted": "2026-12-15 21:29:15"
   },

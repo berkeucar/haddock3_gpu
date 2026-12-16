@@ -1,0 +1,23 @@
+{
+ "window": [
+  -Infinity,
+  Infinity
+ ],
+ "devices_filter": [
+  "7"
+ ],
+ "gpus": {
+  "7": {
+   "name": "NVIDIA RTX 6000 Ada Generation",
+   "uuid": "GPU-4f4cc73f-4b28-f100-c04c-f7c59dab56e4",
+   "samples": 5841,
+   "util_median": 96.0,
+   "util_mean": 55.87673343605547,
+   "frac_samples_ge70": 0.5586372196541688,
+   "mem_peak_mib": 15572.0,
+   "mem_total_mib": 49140.0
+  }
+ },
+ "util_median_over_job_gpus": 96.0,
+ "mem_peak_mib_max": 15572.0
+}
