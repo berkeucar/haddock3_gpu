@@ -323,7 +323,7 @@ def flexauto(sel, x, segids, flcut=5.0):
     Returns {segid: bool mask}."""
     from scipy.spatial import cKDTree
 
-    seg = np.array(sel.seg)
+    seg = _segs(sel)
     out = {}
     for s in segids:
         ins = seg == s
@@ -332,14 +332,24 @@ def flexauto(sel, x, segids, flcut=5.0):
         d, _ = t.query(x[ins], k=1, distance_upper_bound=flcut + 1e-9)
         near = np.zeros(sel.n, bool)
         near[np.nonzero(ins)[0][d <= flcut]] = True
-        res = sorted({sel.resid[i] for i in np.nonzero(near)[0]}, key=_resnum)
-        flag = set()
-        for r in res:
-            v = _resnum(r)
-            flag.add(v - 1)
-            flag.add(v)
-        out[s] = ins & np.array([_resnum(r) in flag for r in sel.resid])
+        rn = _resnums(sel)
+        v = np.unique(rn[near])
+        flag = np.union1d(v - 1, v)
+        out[s] = ins & np.isin(rn, flag)
     return out
+
+
+def _resnums(sel):
+    """Residue numbers (int) of every atom, cached on the Sel."""
+    if not hasattr(sel, "_rn"):
+        sel._rn = np.array([_resnum(r) for r in sel.resid])
+    return sel._rn
+
+
+def _segs(sel):
+    if not hasattr(sel, "_sg"):
+        sel._sg = np.array(sel.seg)
+    return sel._sg
 
 
 def _resnum(r):
@@ -363,7 +373,8 @@ def store5(sel, x, segids, fle, mode):
                 # flex_segment_side.cns: after each molecule's automatic
                 # definition, backbone atoms of ALL molecules lose the flag
                 st[sel.names("CA", "BB", "C", "N", "O")] = 0
+    rn = _resnums(sel)
+    seg = _segs(sel)
     for a, b, s in fle:
-        m = np.array([sel.seg[i] == s and a <= _resnum(sel.resid[i]) <= b for i in range(sel.n)])
-        st[m] = 1
+        st[(seg == s) & (rn >= a) & (rn <= b)] = 1
     return st

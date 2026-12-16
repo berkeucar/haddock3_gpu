@@ -1,0 +1,21 @@
+name, memory.total [MiB]
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+PeNi4_vs_ompC_ATCC_25922: 400 models, device cuda (NVIDIA GeForce RTX 3090), pair dtype torch.float32
+pair fp32 vs fp64 on 4 starts: max|dE| 6.536e-05 kcal (E ~ 7618.3), max rel dF 1.493e-08
+initial EM done: mean E -433.5 -> -1311.4
+hightemp: last cycle bath 2000 K, T mean 1995 [1928, 2065]
+cool1: last cycle bath 500 K, T mean 511 [501, 530]
+cool2: last cycle bath 50 K, T mean 151 [111, 427]
+cool3: last cycle bath 50 K, T mean 95 [86, 123]
+final EM done: mean E -1240.2 -> -2056.7
+timing pass: setup 21.7 s, 123 TAD steps + 8 EM calls in 174.8 s (41 cycles) -> 1334.5 ms/step at B=400; projected full run 276.2 min
+budget: 20.3 min left < projection; full run on first 16 models
+initial EM done: mean E -449.4 -> -9417.2
+hightemp: last cycle bath 2000 K, T mean 2000 [1985, 2021]
+cool1: last cycle bath 500 K, T mean 499 [493, 507]

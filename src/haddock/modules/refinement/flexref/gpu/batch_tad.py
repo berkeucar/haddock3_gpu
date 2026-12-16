@@ -267,3 +267,127 @@ def maxwell_u_batch(sysb, Ig, S, T, generator=None):
     w = sigma * torch.randn(B, D, 1, device=sysb.dev, dtype=sysb.dt, generator=generator)
     u = torch.linalg.solve_triangular(L.transpose(-1, -2), w, upper=True)[..., 0]
     return u * sysb.vmask
+
+
+# ---------------------------------------------------------------------------
+# Fast path (same mechanics, fewer kernels): forward kinematics by pointer
+# jumping and group inertias from cached body-frame moments.
+#
+# FK identity used: TADSystem.frames sets T_g = Rot(world axis through
+# T_p(x0[j_in]), direction R_p e, theta) o T_p, and conjugation gives
+# Rot(T_p axis, theta) o T_p = T_p o Rot(reference axis, theta) =: T_p o L_g.
+# Hence T_g = T_base o L_k1 o ... o L_g (root to g), where every L only needs
+# the REFERENCE coordinates -- all joints in parallel -- and the product along
+# each root path is a prefix product over the tree: ceil(log2(depth+1))
+# pointer-jumping rounds instead of one round per depth level.
+#
+# Spatial inertia about the origin of a rigid group from its mass m, current
+# COM c = R c_ref + t and rotational inertia about the COM I_c = R I_ref R^T:
+#   [[I_c + m(|c|^2 1 - c c^T), m [c]x], [-m [c]x, m 1]]
+# (identical to summing the per-atom inertias; checked in t_batch_tad.py).
+# ---------------------------------------------------------------------------
+class TADBatchFast(TADBatch):
+    def __init__(self, trees, masses, device="cpu", dtype=torch.float64):
+        super().__init__(trees, masses, device, dtype)
+        B, G = self.B, self.G
+        gpar = np.tile(np.arange(G), (B, 1))
+        gslot = np.full((B, G), -1, np.int64)
+        root_slot = np.zeros((B, G), np.int64)
+        maxd = 0
+        for b, tr in enumerate(trees):
+            par = tr.parent
+            for g in range(tr.ngroups):
+                if par[g] >= 0:
+                    gpar[b, g] = par[g]
+            joints = [g for g in tr.order if par[g] >= 0]
+            for k, g in enumerate(joints):
+                gslot[b, g] = k
+            bidx = {bg: i for i, bg in enumerate(tr.bases)}
+            root = np.zeros(tr.ngroups, int)
+            for g in tr.order:
+                root[g] = g if par[g] < 0 else root[par[g]]
+            root_slot[b, :tr.ngroups] = [bidx[r] for r in root]
+            root_slot[b, tr.ngroups:] = 0
+            maxd = max(maxd, int(tr.depth().max()) if tr.ngroups else 0)
+        self.n_jump = int(np.ceil(np.log2(maxd + 1))) if maxd > 0 else 0
+        T = lambda a: torch.as_tensor(a, device=self.dev)  # noqa: E731
+        self.gpar = T(gpar)
+        self.gslot = T(gslot)
+        self.gis_joint = self.gslot >= 0
+        self.gslot_c = self.gslot.clamp(min=0)
+        self.root_slot = T(root_slot)
+        self.g_jin = self.jin.gather(1, self.gslot_c)
+        self.g_jout = self.jout.gather(1, self.gslot_c)
+        self.bG = torch.arange(B, device=self.dev)[:, None]
+
+    def setup(self, x0):
+        out = super().setup(x0)
+        B, G = self.B, self.G
+        # reference joint axes per group (identity rotation for non-joints)
+        p = x0[self.bG, self.g_jin]
+        e = x0[self.bG, self.g_jout] - p
+        self.ref_p = p
+        self.ref_e = e / e.norm(dim=-1, keepdim=True)
+        # body-frame (reference) moments per group
+        m = self.m[None, :, None]
+        com = torch.zeros(B * G, 3, device=self.dev, dtype=self.dt)
+        com.index_add_(0, self.gflat, (x0 * m).reshape(-1, 3))
+        com = com.reshape(B, G, 3) / self.gmass.clamp(min=1e-30)[..., None]
+        r = x0 - com[self.bi, self.group]
+        rr = (m * r)[..., :, None] * r[..., None, :]
+        S2 = torch.zeros(B * G, 9, device=self.dev, dtype=self.dt)
+        S2.index_add_(0, self.gflat, rr.reshape(-1, 9))
+        S2 = S2.reshape(B, G, 3, 3)
+        eye = torch.eye(3, device=self.dev, dtype=self.dt)
+        self.ref_com = com
+        self.ref_Ic = S2.diagonal(dim1=-2, dim2=-1).sum(-1)[..., None, None] * eye - S2
+        return out
+
+    def frames(self, quat, com, theta):
+        B, G = self.B, self.G
+        eye = torch.eye(3, device=self.dev, dtype=self.dt)
+        th = theta.gather(1, self.gslot_c) * self.gis_joint
+        Q = rodrigues(self.ref_e, th)                                # (B,G,3,3)
+        Q = torch.where(self.gis_joint[..., None, None], Q, eye)
+        tq = self.ref_p - (Q @ self.ref_p[..., None])[..., 0]
+        tq = tq * self.gis_joint[..., None]
+        PR, Pt, par = Q, tq, self.gpar
+        for _ in range(self.n_jump):
+            Rp, tp = PR[self.bG, par], Pt[self.bG, par]
+            Pt = (Rp @ Pt[..., None])[..., 0] + tp
+            PR = Rp @ PR
+            par = par.gather(1, par)
+        Rb = quat_rot(quat)                                          # (B,nb,3,3)
+        tb = com - (Rb @ self.c0[..., None])[..., 0]
+        Rr = Rb[self.bG, self.root_slot]
+        tr = tb[self.bG, self.root_slot]
+        R = Rr @ PR
+        t = (Rr @ Pt[..., None])[..., 0] + tr
+        # dummy group: identity
+        R[:, -1] = eye
+        t[:, -1] = 0.0
+        self._last = (R, t)
+        # joint axes in the world frame from the PARENT transform
+        p = self.jpar
+        Rp, tp = R[self.bi, p], t[self.bi, p]
+        xa = (Rp @ self.x0[self.bi, self.jin][..., None])[..., 0] + tp
+        xb = (Rp @ self.x0[self.bi, self.jout][..., None])[..., 0] + tp
+        ax = xb - xa
+        ax = ax / ax.norm(dim=-1, keepdim=True)
+        return R, t, xa, ax
+
+    def inertias(self, x=None, R=None, t=None):
+        if R is None:
+            R, t = self._last
+        c = (R @ self.ref_com[..., None])[..., 0] + t
+        Ic = R @ self.ref_Ic @ R.transpose(-1, -2)
+        m = self.gmass[..., None, None]
+        eye = torch.eye(3, device=self.dev, dtype=self.dt)
+        cc = c[..., :, None] * c[..., None, :]
+        I = torch.zeros(self.B, self.G, 6, 6, device=self.dev, dtype=self.dt)
+        I[..., :3, :3] = Ic + m * ((c * c).sum(-1)[..., None, None] * eye - cc)
+        H = skew(c) * m
+        I[..., :3, 3:] = H
+        I[..., 3:, :3] = -H
+        I[..., 3:, 3:] = m * eye
+        return I

@@ -133,30 +133,74 @@ def cmd_run(a):
         dF = float(((res["64"][1] - res["32"][1]).abs().max() / res["64"][1].abs().max()))
         log(f"pair fp32 vs fp64 on 4 starts: max|dE| {dE:.3e} kcal (E ~ "
             f"{float(res['64'][0][0]):.1f}), max rel dF {dF:.3e}")
-    # timing pass
-    t0 = time.time()
-    bf = BM.BatchFlexref(gt.ff, gt, params, X0, sd, fle, device=a.device, pair_dtype=pdt,
-                         seed_rng=12345, log=log)
-    t1 = time.time()
-    bf.run(nstep_override=3, nem=4)
-    if a.device == "cuda":
-        torch.cuda.synchronize()
-    t2 = time.time()
-    nsteps_short = sum(min(c.nstep, 3) for s in bf.sched for c in s.cycles)
-    nsteps_full = sum(c.nstep for s in bf.sched for c in s.cycles)
-    ncyc = sum(len(s.cycles) for s in bf.sched)
-    per_step = (t2 - t1) / (nsteps_short + 2 * 4)        # EM call ~ TAD step (upper bound)
-    proj = (t1 - t0) + per_step * (nsteps_full + 2 * int(params.get("nemsteps", 200)))
-    log(f"timing pass: setup {t1 - t0:.1f} s, {nsteps_short} TAD steps + 8 EM calls in "
-        f"{t2 - t1:.1f} s ({ncyc} cycles) -> {per_step * 1e3:.1f} ms/step at B={len(models)}; "
-        f"projected full run {proj / 60:.1f} min")
-    timing = dict(B=len(models), setup_s=t1 - t0, short_s=t2 - t1, per_step_s=per_step,
-                  projected_full_s=proj, nsteps_full=nsteps_full)
+    # timing passes at two batch sizes (a few TAD steps per cycle, a few EM
+    # calls); the driver times stage setup and steps separately. Fit
+    # t(B) = a + b B per stage to choose the largest B whose FULL run fits.
+    nshort, nemshort = a.short_nstep, 6
+    nem_full = int(params.get("nemsteps", 200))
+    sizes = sorted({len(models), min(len(models), a.small_b)}, reverse=True)
+    fits = {}
+    timing = dict(passes={})
+    for Bt in sizes:
+        t0 = time.time()
+        bf = BM.BatchFlexref(gt.ff, gt, params, X0[:Bt], sd[:Bt], fle, device=a.device,
+                             pair_dtype=pdt, seed_rng=12345, log=log)
+        t1 = time.time()
+        _, sh = bf.run(nstep_override=nshort, nem=nemshort)
+        tm = sh["timing"]
+        per = {}
+        for st in bf.sched:
+            per[st.name] = (tm[st.name]["setup_s"],
+                            tm[st.name]["steps_s"] / max(1, tm[st.name]["steps"]),
+                            sum(c.nstep for c in st.cycles))
+        for k in ("em_initial", "em_final"):
+            per[k] = (0.0, tm[k]["s"] / nemshort, nem_full)
+        proj = (t1 - t0) + sum(su + ps * n for su, ps, n in per.values())
+        log(f"timing pass B={Bt}: init {t1 - t0:.1f} s; " + "; ".join(
+            f"{k} {ps * 1e3:.0f} ms/step(+{su:.0f}s)" for k, (su, ps, n) in per.items())
+            + f"; projected FULL {proj / 60:.1f} min; stats {sh['stats']}")
+        fits[Bt] = (t1 - t0, per)
+        timing["passes"][Bt] = dict(init_s=t1 - t0, timing=tm, stats=sh["stats"],
+                                    projected_full_s=proj)
+    if a.profile and a.device == "cuda":
+        from torch.profiler import ProfilerActivity, profile
+        Bt = sizes[0]
+        bf = BM.BatchFlexref(gt.ff, gt, params, X0[:Bt], sd[:Bt], fle, device=a.device,
+                             pair_dtype=pdt, seed_rng=1, log=lambda *x: None)
+        st = bf.sched[-1]
+        bf.stage(st, nstep_override=2)               # warm-up (also moves X)
+        with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA]) as prof:
+            bf.stage(st, nstep_override=3)
+        log("PROFILE cool3 stage, B=%d, 3 steps/cycle:" % Bt)
+        log(prof.key_averages().table(sort_by="cuda_time_total", row_limit=25))
+        log(prof.key_averages().table(sort_by="cpu_time_total", row_limit=25))
+    (out / "timing.json").write_text(json.dumps(timing, indent=1, default=float))
+
+    def proj_at(B):
+        if len(fits) == 1:
+            (Bt, (init, per)), = fits.items()
+            return init + sum(su + ps * n for su, ps, n in per.values())
+        (B1, (i1, p1)), (B2, (i2, p2)) = sorted(fits.items())
+        tot = i2
+        for k in p1:
+            su = p1[k][0] + (p2[k][0] - p1[k][0]) * (B - B1) / (B2 - B1)
+            ps = p1[k][1] + (p2[k][1] - p1[k][1]) * (B - B1) / (B2 - B1)
+            tot += max(su, 0) + max(ps, p1[k][1] * 0.5) * p1[k][2]
+        return tot
+
     remain = a.budget_min * 60 - (time.time() - t_start)
-    B = len(models)
-    if proj > remain:
-        B = max(16, int(len(models) * remain / proj * 0.85) // 16 * 16)
-        log(f"budget: {remain / 60:.1f} min left < projection; full run on first {B} models")
+    B = 0
+    for cand in [len(models)] + [b for b in (300, 200, 150, 100, 64, 32, 16) if b < len(models)]:
+        if proj_at(cand) < 0.9 * remain:
+            B = cand
+            break
+    log(f"budget: {remain / 60:.1f} min left; chosen full-run B={B} "
+        f"(projected {proj_at(B) / 60 if B else float('nan'):.1f} min)")
+    timing["chosen_B"] = B
+    (out / "timing.json").write_text(json.dumps(timing, indent=1, default=float))
+    if B == 0:
+        log("NO full run this try (timing only)")
+        return
     if torch.cuda.is_available() and a.device == "cuda":
         torch.cuda.reset_peak_memory_stats()
     t3 = time.time()
@@ -226,6 +270,9 @@ def main():
     ap.add_argument("--pair-dtype", default="32")
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--threads", type=int, default=4)
+    ap.add_argument("--short-nstep", type=int, default=10)
+    ap.add_argument("--small-b", type=int, default=64)
+    ap.add_argument("--profile", action="store_true")
     ap.add_argument("--test-nstep", type=int, default=0, help="testing only: cap steps/cycle")
     ap.add_argument("--test-nem", type=int, default=0, help="testing only: cap EM calls")
     a = ap.parse_args()

@@ -642,3 +642,29 @@ core nice 19 (scripts/cnstad/, work dir runs/flexref/dev/full_PeNi4).
   CNS's 2nd record repeats E0 -- not yet explained). md.py now uses ZXCGR.
 - Running: full-length single-model CPU run of the corrected driver
   (t_full.py, model 1, 2 threads) to compare with CNS's output for that start.
+
+## flexref — batched GPU path built (no try used for building)
+- batch_tad.TADBatch: one torsion tree per model, padded (dummy group/joint
+  slots, identity mass diag on padded dofs). t_batch_tad.py: accelerations =
+  TADSystem's to 1.5e-11, 20 RKN4 steps to 3e-12 A, 4 different trees. PASS.
+- batch_pot.BatchPotential: GPU pair lists (TAD: cross-rigid-group pairs only,
+  exact for the dynamics; EM: pairs with >=1 free atom), analytic nonbonded
+  forces, autograd for bonded/AIR/CDIH, per-model AIR partitions and ssdihed
+  sets. t_batch_pot.py vs MDPotential: E 4e-11, F 1e-13; EM-mode free forces
+  exact; TAD-mode per-group wrenches exact; dropping bonds/angles leaves TAD
+  accelerations unchanged (1e-12). PASS. PeNi4 m1: 7k/13k/73k cross-group
+  pairs (fle/side/back) vs 257k total -- TAD force work is small.
+- batch_md.BatchFlexref: the protocol batched (BatchZXCGR EMs + TADBatch
+  stages). CPU smoke (2-3 models, reduced steps) runs; T tracks the bath.
+- torsiontop_groups was 7 s/model/stage (fnmatch per residue): cached the
+  topology-only statements -> 0.013 s, labels IDENTICAL on 9 cases (vs the
+  previous version loaded from git).
+- My mistake: one CPU test (try_dev.py run, 90 s) ran with torch's default
+  thread count (~29 cores busy) at nice 19 on hpce705. Threads now capped
+  everywhere (try_dev.py sets OMP/torch threads).
+
+## flexref try 1/12 — 2026-12-16 11:58 — first GPU run, dev PeNi4
+hypothesis : the batched path runs on GPU; timing pass predicts full-length
+             time; full protocol completes on as many of the 400 PeNi4 models
+             as fit 24 min, giving the first GPU-vs-CNS distributions.
+job        : 9979624 gpu3090short runs/flexref/try_001_20261216-115836
