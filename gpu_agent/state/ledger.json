@@ -106,7 +106,9 @@
    "submitted": "2026-12-15 20:55:48"
   },
   "9978226": {
+   "acct_state": "COMPLETED",
    "desc": "bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/rigidbody/eval/scripts/rb_validation.sh 4096",
+   "elapsed": "01:38:11",
    "kind": "validation",
    "n": 1,
    "note": "16/16 pairs ok; RTX 6000 Ada",
