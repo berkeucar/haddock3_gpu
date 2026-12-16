@@ -92,6 +92,17 @@
    "stage": "rigidbody",
    "submitted": "2026-12-15 16:46:10"
   },
+  "9978115": {
+   "desc": "bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/rigidbody/eval/scripts/rb_gpu_try.sh 1024 PeNi4_vs_ompC_ATCC_25922:4096 LoGi1_vs_sltY_BAA_2469:4096",
+   "kind": "try",
+   "n": 8,
+   "note": "dev ensembles within noise (min KS p .11/.22), 30x/31x, util 98/100%",
+   "partition": "gpu3090short",
+   "recorded": "2026-12-15 21:22:27",
+   "result": "success",
+   "stage": "rigidbody",
+   "submitted": "2026-12-15 20:55:48"
+  },
   "hpce705:2931576": {
    "acct_state": "COMPLETED",
    "desc": "bash gpu_agent/runs/stage0_baseline/eval/scripts/try_platform.sh PeNi4_vs_ompC_ATCC_25922",

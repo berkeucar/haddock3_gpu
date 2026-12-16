@@ -344,7 +344,7 @@ fix        : capped pairs keep dE/dr2(capped) * 2 d in kernels_triton.py,
              protocol_gpu.py (torch path) and energy_ref.nonbonded_grad.
              Energies unchanged (Gate 1 parity is on energies; unaffected).
 
-## rigidbody — minimiser checked against CNS call by call — 2026-12-15 22:00
+## rigidbody — minimiser checked against CNS call by call — 2026-12-15 20:50
 No try used (CPU diagnostics on hpce705, nice 19, <= 2 threads; CNS probes of a
 few seconds each). Tools: dev/cnstrace/dump_phases{,_rb}.py, dev/engine/
 t_rigmin.py, t_rb.py, t_phase0.py.
@@ -368,3 +368,23 @@ t_rigmin.py, t_rb.py, t_phase0.py.
   count is not constant, cause not established). Same distribution, different
   draws; irrelevant for the ensemble statistics, but per-model poses cannot be
   compared with CNS from the first step.
+
+## rigidbody try 8/12 — 2026-12-15 20:55 — submitted
+hypothesis : with CNS's capped-pair force and ZXCGR threshold (both measured
+             above), fp64 GPU ensembles agree with CPU within seed noise on both
+             dev pairs, at try-7 speed and utilisation.
+job        : 9978115 gpu3090short runs/rigidbody/try_008_20261215-205545
+             (same script as try 7)
+result     : module PeNi4 210 s (CPU 6,304 s: 30.0x), LoGi1 817 s (CPU 25,539 s:
+             31.3x); util median 98 % / 100 %; GPU peak 12.0 / 13.9 GiB.
+             Dev ensembles vs CPU (KS, all 10,000 per arm), cpu-vs-gpu p:
+             PeNi4 score .53 vdw .19 elec .40 air .82 desolv .11 bsa .50;
+             LoGi1 score .52 vdw .42 elec .23 air .76 desolv .77 bsa .22.
+             The try-7 shifts are gone; medians and q05 of every term are
+             within the CPU A-vs-B spread. ZXCGR outcomes (PeNi4, first rot180
+             minimisation): line-search ends 43 % (CNS 35 % of 40), NSTEP 12.5 %
+             (CNS 15 %); CPU run of the same code on 40 models matches CNS's
+             per-slot tallies within small-sample noise.
+conclusion : dev checks pass on every criterion I can test without the
+             validation panel. Next: VALIDATION submission 1/3 (16 held-out
+             pairs, one job, gpuA6000), then Gates 2 and 3.

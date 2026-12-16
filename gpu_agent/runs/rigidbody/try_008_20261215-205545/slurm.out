@@ -1,0 +1,214 @@
+name, memory.total [MiB], driver_version
+NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+PeNi4_vs_ompC_ATCC_25922: Na 3415 Nb 127 K 15 AIR pairs 88011 tiles 107x4
+  vdw   max rel err fp32 vs fp64 1.07e-15  (median |ref| 1.67e+07)
+  elec  max rel err fp32 vs fp64 4.47e-15  (median |ref| 2.98)
+  air   max rel err fp32 vs fp64 2.73e-15  (median |ref| 1.09e+03)
+  Hx    max rel err fp32 vs fp64 1.97e-14  (median |ref| 7.75e+06)
+  Hy    max rel err fp32 vs fp64 1.94e-14  (median |ref| 5.09e+06)
+  Hz    max rel err fp32 vs fp64 1.67e-14  (median |ref| 8.45e+06)
+  Tx    max rel err fp32 vs fp64 2.81e-14  (median |ref| 5.61e+07)
+  Ty    max rel err fp32 vs fp64 2.73e-13  (median |ref| 5.02e+07)
+  Tz    max rel err fp32 vs fp64 2.92e-14  (median |ref| 2.35e+07)
+  triton: True torch path: True nb fp64: True G32 nb fp64: False
+  vdw   nb-fp32 variant vs fp64 max rel 7.92e-08
+  elec  nb-fp32 variant vs fp64 max rel 3.12e-07
+  air   nb-fp32 variant vs fp64 max rel 3.60e-16
+  Hx    nb-fp32 variant vs fp64 max rel 3.66e-07
+  Hy    nb-fp32 variant vs fp64 max rel 2.90e-07
+  Hz    nb-fp32 variant vs fp64 max rel 2.82e-07
+  Tx    nb-fp32 variant vs fp64 max rel 4.42e-07
+  Ty    nb-fp32 variant vs fp64 max rel 3.49e-07
+  Tz    nb-fp32 variant vs fp64 max rel 3.12e-07
+  vdw   triton vs torch max rel 2.09e-16
+  elec  triton vs torch max rel 5.78e-16
+  air   triton vs torch max rel 3.60e-16
+  Hx    triton vs torch max rel 1.16e-15
+  Hy    triton vs torch max rel 3.65e-16
+  Hz    triton vs torch max rel 4.57e-16
+  Tx    triton vs torch max rel 6.11e-16
+  Ty    triton vs torch max rel 3.93e-16
+  Tz    triton vs torch max rel 4.22e-16
+  timing triton nonbonded: 89.3 ms per 2048 models
+  timing triton air      : 25.3 ms per 2048 models
+  timing tri-f32 nonbonded: 14.6 ms per 2048 models
+  timing tri-f32 air      : 25.3 ms per 2048 models
+  timing torch  nonbonded: 387.8 ms per 2048 models
+  timing torch  air      : 167.4 ms per 2048 models
+  surface (contact poses; gpu fp32 shortcut vs cpu fp64 full) bsa gpu [1580.438 1588.482 1526.433 1363.764 1384.329 1491.77  1520.691 1379.745] cpu [1580.438 1588.481 1526.433 1363.764 1384.329 1491.769 1520.691 1379.745] desolv [-23.7283 -22.6793  -3.9777  -4.3762 -20.5462  -4.0869 -12.6616  -6.4398] [-23.7283 -22.6793  -3.9777  -4.3763 -20.5462  -4.0869 -12.6616  -6.4398]
+bench: 1024 models docked in 18.2s -> 178s per 10000 (no surfaces/IO) {'rounds': 1610, 'evals': 388934, 't_eval': 14.603304147720337, 't_host': 3.5535736083984375}
+bench: surfaces for 2048 candidates 8.5s -> 83s per 10000
+peak mem 4449 MiB
+[2026-12-15 21:03:58,632 cli INFO] 
+##############################################
+#                                            #
+#                 HADDOCK3                   #
+#                                            #
+##############################################
+
+!! Some of the HADDOCK3 components use CNS (Crystallographic and NMR System) which is free of use for non-profit applications. !!
+!! For commercial use it is your own responsibility to have a proper license. !!
+!! For details refer to the DISCLAIMER file in the HADDOCK3 repository. !!
+
+Starting HADDOCK3 v2026.5.0 on 2026-12-15 21:03:00
+
+Python 3.11.15 | packaged by conda-forge | (main, Mar  5 2026, 16:45:40) [GCC 14.3.0]
+
+[2026-12-15 21:04:00,573 libworkflow INFO] Reading instructions step 0_topoaa
+[2026-12-15 21:04:00,573 libworkflow INFO] Reading instructions step 1_rigidbody
+[2026-12-15 21:04:00,611 base_cns_module INFO] Running [topoaa] module
+[2026-12-15 21:04:00,612 __init__ INFO] [topoaa] Molecule 1: receptor_rechain.pdb
+[2026-12-15 21:04:00,625 __init__ INFO] [topoaa] Termini of molecule 1:
+ N-ter: uncharged C-ter: uncharged 5'phosphate: no
+[2026-12-15 21:04:00,625 __init__ INFO] [topoaa] Sanitizing molecule receptor_rechain.pdb
+[2026-12-15 21:04:00,649 __init__ INFO] [topoaa] Topology CNS input created
+[2026-12-15 21:04:00,650 __init__ INFO] [topoaa] Molecule 2: peptide_rechain.pdb
+[2026-12-15 21:04:00,655 __init__ INFO] [topoaa] Termini of molecule 2:
+ N-ter: uncharged C-ter: uncharged 5'phosphate: no
+[2026-12-15 21:04:00,655 __init__ INFO] [topoaa] Sanitizing molecule peptide_rechain.pdb
+[2026-12-15 21:04:00,664 __init__ INFO] [topoaa] Topology CNS input created
+[2026-12-15 21:04:00,665 __init__ INFO] [topoaa] Running CNS Jobs n=2
+[2026-12-15 21:04:00,665 libutil INFO] Selected 2 cores to process 2 jobs, with 8 maximum available cores.
+[2026-12-15 21:04:00,734 libparallel INFO] Using 2 cores
+[2026-12-15 21:04:03,847 libparallel INFO] 2 tasks finished
+[2026-12-15 21:04:03,847 __init__ INFO] [topoaa] CNS jobs have finished
+[2026-12-15 21:04:03,854 base_cns_module INFO] Module [topoaa] finished.
+[2026-12-15 21:04:03,854 __init__ INFO] [topoaa] took 3 seconds
+[2026-12-15 21:04:04,313 base_cns_module INFO] Running [rigidbody] module
+[2026-12-15 21:04:04,314 __init__ INFO] [rigidbody] crossdock=true
+[2026-12-15 21:04:04,379 __init__ INFO] [rigidbody] gpu=true: running the rigid-body protocol on the GPU
+[2026-12-15 21:04:07,949 __init__ INFO] [rigidbody] [gpu] system: 3415+127 atoms, 15 restraints, 88011 AIR pairs, 107x4 tiles; setup 1.5s
+[2026-12-15 21:04:41,076 __init__ INFO] [rigidbody] [gpu] CNS constant terms from one CNS run: 33.1s (overlapped)
+[2026-12-15 21:04:56,188 __init__ INFO] [rigidbody] [gpu] 1000/10000 models, 48s (rounds 547, evals 1120256, eval 35s, host 9s, surface 3s)
+[2026-12-15 21:05:16,597 __init__ INFO] [rigidbody] [gpu] 2000/10000 models, 68s (rounds 740, evals 1515520, eval 47s, host 14s, surface 7s)
+[2026-12-15 21:05:32,889 __init__ INFO] [rigidbody] [gpu] 3000/10000 models, 85s (rounds 887, evals 1816576, eval 56s, host 17s, surface 11s)
+[2026-12-15 21:05:51,088 __init__ INFO] [rigidbody] [gpu] 4000/10000 models, 103s (rounds 1054, evals 2158592, eval 65s, host 21s, surface 15s)
+[2026-12-15 21:06:12,607 __init__ INFO] [rigidbody] [gpu] 5000/10000 models, 124s (rounds 1255, evals 2570240, eval 77s, host 26s, surface 19s)
+[2026-12-15 21:06:33,247 __init__ INFO] [rigidbody] [gpu] 6000/10000 models, 145s (rounds 1451, evals 2971207, eval 88s, host 31s, surface 23s)
+[2026-12-15 21:06:51,372 __init__ INFO] [rigidbody] [gpu] 7000/10000 models, 163s (rounds 1632, evals 3290991, eval 98s, host 35s, surface 27s)
+[2026-12-15 21:07:05,947 __init__ INFO] [rigidbody] [gpu] 8000/10000 models, 178s (rounds 1813, evals 3516550, eval 106s, host 38s, surface 31s)
+[2026-12-15 21:07:17,926 __init__ INFO] [rigidbody] [gpu] 9000/10000 models, 190s (rounds 2045, evals 3686014, eval 111s, host 40s, surface 35s)
+[2026-12-15 21:07:29,254 __init__ INFO] [rigidbody] [gpu] 10000/10000 models, 201s (rounds 2991, evals 3787405, eval 117s, host 41s, surface 39s)
+[2026-12-15 21:07:29,552 __init__ INFO] [rigidbody] [gpu] 10000 models in 201s (rounds 2991, evals 3787405, eval 117s, host 41s, surface+choice 39s)
+[2026-12-15 21:07:29,570 __init__ INFO] [rigidbody] GPU rigid-body docking has finished
+[2026-12-15 21:07:34,365 base_cns_module INFO] Module [rigidbody] finished.
+[2026-12-15 21:07:34,365 __init__ INFO] [rigidbody] took 3 minutes and 30 seconds
+[2026-12-15 21:07:34,365 cli INFO] This HADDOCK3 run took: 3 minutes and 36 seconds
+[2026-12-15 21:07:34,365 greetings INFO] Your feedback matters in Haddock3! Share your experience and help us grow:
+[2026-12-15 21:07:34,365 greetings INFO] GitHub issues: https://github.com/haddocking/haddock3/issues
+[2026-12-15 21:07:34,365 greetings INFO] BioExcel feedback: https://www.bonvinlab.org/feedback
+[2026-12-15 21:07:34,365 greetings INFO] BioExcel forum: https://ask.bioexcel.eu/c/haddock/6
+[2026-12-15 21:07:34,366 greetings INFO] BioExcel survey: https://forms.gle/6Y83f4qQgLQnon9VA
+[2026-12-15 21:07:34,366 greetings INFO] Haddock3 user manual: https://www.bonvinlab.org/haddock3-user-manual/
+[2026-12-15 21:07:34,366 cli INFO] Finished at 15/12/2026 21:07:34. Slán! Mandi! Do widzenia!
+[2026-12-15 21:04:00,573 libworkflow INFO] Reading instructions step 1_rigidbody
+[2026-12-15 21:04:04,313 base_cns_module INFO] Running [rigidbody] module
+[2026-12-15 21:04:04,314 __init__ INFO] [rigidbody] crossdock=true
+[2026-12-15 21:04:04,379 __init__ INFO] [rigidbody] gpu=true: running the rigid-body protocol on the GPU
+[2026-12-15 21:04:07,949 __init__ INFO] [rigidbody] [gpu] system: 3415+127 atoms, 15 restraints, 88011 AIR pairs, 107x4 tiles; setup 1.5s
+[2026-12-15 21:04:41,076 __init__ INFO] [rigidbody] [gpu] CNS constant terms from one CNS run: 33.1s (overlapped)
+[2026-12-15 21:04:56,188 __init__ INFO] [rigidbody] [gpu] 1000/10000 models, 48s (rounds 547, evals 1120256, eval 35s, host 9s, surface 3s)
+[2026-12-15 21:05:16,597 __init__ INFO] [rigidbody] [gpu] 2000/10000 models, 68s (rounds 740, evals 1515520, eval 47s, host 14s, surface 7s)
+[2026-12-15 21:05:32,889 __init__ INFO] [rigidbody] [gpu] 3000/10000 models, 85s (rounds 887, evals 1816576, eval 56s, host 17s, surface 11s)
+[2026-12-15 21:05:51,088 __init__ INFO] [rigidbody] [gpu] 4000/10000 models, 103s (rounds 1054, evals 2158592, eval 65s, host 21s, surface 15s)
+[2026-12-15 21:06:12,607 __init__ INFO] [rigidbody] [gpu] 5000/10000 models, 124s (rounds 1255, evals 2570240, eval 77s, host 26s, surface 19s)
+[2026-12-15 21:06:33,247 __init__ INFO] [rigidbody] [gpu] 6000/10000 models, 145s (rounds 1451, evals 2971207, eval 88s, host 31s, surface 23s)
+[2026-12-15 21:06:51,372 __init__ INFO] [rigidbody] [gpu] 7000/10000 models, 163s (rounds 1632, evals 3290991, eval 98s, host 35s, surface 27s)
+[2026-12-15 21:07:05,947 __init__ INFO] [rigidbody] [gpu] 8000/10000 models, 178s (rounds 1813, evals 3516550, eval 106s, host 38s, surface 31s)
+[2026-12-15 21:07:17,926 __init__ INFO] [rigidbody] [gpu] 9000/10000 models, 190s (rounds 2045, evals 3686014, eval 111s, host 40s, surface 35s)
+[2026-12-15 21:07:29,254 __init__ INFO] [rigidbody] [gpu] 10000/10000 models, 201s (rounds 2991, evals 3787405, eval 117s, host 41s, surface 39s)
+[2026-12-15 21:07:29,552 __init__ INFO] [rigidbody] [gpu] 10000 models in 201s (rounds 2991, evals 3787405, eval 117s, host 41s, surface+choice 39s)
+[2026-12-15 21:07:29,570 __init__ INFO] [rigidbody] GPU rigid-body docking has finished
+[2026-12-15 21:07:34,365 base_cns_module INFO] Module [rigidbody] finished.
+[2026-12-15 21:07:34,365 __init__ INFO] [rigidbody] took 3 minutes and 30 seconds
+10005
+[2026-12-15 21:07:37,023 cli INFO] 
+##############################################
+#                                            #
+#                 HADDOCK3                   #
+#                                            #
+##############################################
+
+!! Some of the HADDOCK3 components use CNS (Crystallographic and NMR System) which is free of use for non-profit applications. !!
+!! For commercial use it is your own responsibility to have a proper license. !!
+!! For details refer to the DISCLAIMER file in the HADDOCK3 repository. !!
+
+Starting HADDOCK3 v2026.5.0 on 2026-12-15 21:07:00
+
+Python 3.11.15 | packaged by conda-forge | (main, Mar  5 2026, 16:45:40) [GCC 14.3.0]
+
+[2026-12-15 21:07:38,902 libworkflow INFO] Reading instructions step 0_topoaa
+[2026-12-15 21:07:38,902 libworkflow INFO] Reading instructions step 1_rigidbody
+[2026-12-15 21:07:38,941 base_cns_module INFO] Running [topoaa] module
+[2026-12-15 21:07:38,941 __init__ INFO] [topoaa] Molecule 1: receptor_rechain.pdb
+[2026-12-15 21:07:38,967 __init__ INFO] [topoaa] Termini of molecule 1:
+ N-ter: uncharged C-ter: uncharged 5'phosphate: no
+[2026-12-15 21:07:38,967 __init__ INFO] [topoaa] Sanitizing molecule receptor_rechain.pdb
+[2026-12-15 21:07:38,997 __init__ INFO] [topoaa] Topology CNS input created
+[2026-12-15 21:07:38,997 __init__ INFO] [topoaa] Molecule 2: peptide_rechain.pdb
+[2026-12-15 21:07:39,007 __init__ INFO] [topoaa] Termini of molecule 2:
+ N-ter: uncharged C-ter: uncharged 5'phosphate: no
+[2026-12-15 21:07:39,007 __init__ INFO] [topoaa] Sanitizing molecule peptide_rechain.pdb
+[2026-12-15 21:07:39,019 __init__ INFO] [topoaa] Topology CNS input created
+[2026-12-15 21:07:39,019 __init__ INFO] [topoaa] Running CNS Jobs n=2
+[2026-12-15 21:07:39,019 libutil INFO] Selected 2 cores to process 2 jobs, with 8 maximum available cores.
+[2026-12-15 21:07:39,029 libparallel INFO] Using 2 cores
+[2026-12-15 21:07:46,060 libparallel INFO] 2 tasks finished
+[2026-12-15 21:07:46,061 __init__ INFO] [topoaa] CNS jobs have finished
+[2026-12-15 21:07:46,106 base_cns_module INFO] Module [topoaa] finished.
+[2026-12-15 21:07:46,106 __init__ INFO] [topoaa] took 7 seconds
+[2026-12-15 21:07:46,570 base_cns_module INFO] Running [rigidbody] module
+[2026-12-15 21:07:46,571 __init__ INFO] [rigidbody] crossdock=true
+[2026-12-15 21:07:46,580 __init__ INFO] [rigidbody] gpu=true: running the rigid-body protocol on the GPU
+[2026-12-15 21:07:57,254 __init__ INFO] [rigidbody] [gpu] system: 6135+334 atoms, 29 restraints, 838006 AIR pairs, 192x11 tiles; setup 8.9s
+[2026-12-15 21:10:18,746 __init__ INFO] [rigidbody] [gpu] CNS constant terms from one CNS run: 141.5s (overlapped)
+[2026-12-15 21:11:13,513 __init__ INFO] [rigidbody] [gpu] 1000/10000 models, 196s (rounds 538, evals 1101824, eval 122s, host 61s, surface 12s)
+[2026-12-15 21:12:20,298 __init__ INFO] [rigidbody] [gpu] 2000/10000 models, 263s (rounds 683, evals 1398784, eval 144s, host 89s, surface 28s)
+[2026-12-15 21:13:41,666 __init__ INFO] [rigidbody] [gpu] 3000/10000 models, 344s (rounds 869, evals 1779712, eval 178s, host 120s, surface 44s)
+[2026-12-15 21:15:02,865 __init__ INFO] [rigidbody] [gpu] 4000/10000 models, 425s (rounds 1053, evals 2156544, eval 212s, host 151s, surface 60s)
+[2026-12-15 21:16:18,411 __init__ INFO] [rigidbody] [gpu] 5000/10000 models, 501s (rounds 1223, evals 2504704, eval 235s, host 187s, surface 76s)
+[2026-12-15 21:17:42,532 __init__ INFO] [rigidbody] [gpu] 6000/10000 models, 585s (rounds 1414, evals 2895519, eval 260s, host 228s, surface 93s)
+[2026-12-15 21:18:56,872 __init__ INFO] [rigidbody] [gpu] 7000/10000 models, 659s (rounds 1599, evals 3219428, eval 290s, host 256s, surface 109s)
+[2026-12-15 21:19:51,954 __init__ INFO] [rigidbody] [gpu] 8000/10000 models, 714s (rounds 1771, evals 3434625, eval 311s, host 275s, surface 124s)
+[2026-12-15 21:20:37,869 __init__ INFO] [rigidbody] [gpu] 9000/10000 models, 760s (rounds 1990, evals 3595320, eval 329s, host 286s, surface 139s)
+[2026-12-15 21:21:17,534 __init__ INFO] [rigidbody] [gpu] 10000/10000 models, 800s (rounds 3091, evals 3710900, eval 345s, host 293s, surface 155s)
+[2026-12-15 21:21:18,794 __init__ INFO] [rigidbody] [gpu] 10000 models in 801s (rounds 3091, evals 3710900, eval 345s, host 293s, surface+choice 156s)
+[2026-12-15 21:21:18,810 __init__ INFO] [rigidbody] GPU rigid-body docking has finished
+[2026-12-15 21:21:23,943 base_cns_module INFO] Module [rigidbody] finished.
+[2026-12-15 21:21:23,943 __init__ INFO] [rigidbody] took 13 minutes and 37 seconds
+[2026-12-15 21:21:23,944 cli INFO] This HADDOCK3 run took: 13 minutes and 47 seconds
+[2026-12-15 21:21:23,944 greetings INFO] Your feedback matters in Haddock3! Share your experience and help us grow:
+[2026-12-15 21:21:23,944 greetings INFO] GitHub issues: https://github.com/haddocking/haddock3/issues
+[2026-12-15 21:21:23,944 greetings INFO] BioExcel feedback: https://www.bonvinlab.org/feedback
+[2026-12-15 21:21:23,944 greetings INFO] BioExcel forum: https://ask.bioexcel.eu/c/haddock/6
+[2026-12-15 21:21:23,944 greetings INFO] BioExcel survey: https://forms.gle/6Y83f4qQgLQnon9VA
+[2026-12-15 21:21:23,944 greetings INFO] Haddock3 user manual: https://www.bonvinlab.org/haddock3-user-manual/
+[2026-12-15 21:21:23,944 cli INFO] Finished at 15/12/2026 21:21:23. Mandi! 再见! Au revoir!
+[2026-12-15 21:07:38,902 libworkflow INFO] Reading instructions step 1_rigidbody
+[2026-12-15 21:07:46,570 base_cns_module INFO] Running [rigidbody] module
+[2026-12-15 21:07:46,571 __init__ INFO] [rigidbody] crossdock=true
+[2026-12-15 21:07:46,580 __init__ INFO] [rigidbody] gpu=true: running the rigid-body protocol on the GPU
+[2026-12-15 21:07:57,254 __init__ INFO] [rigidbody] [gpu] system: 6135+334 atoms, 29 restraints, 838006 AIR pairs, 192x11 tiles; setup 8.9s
+[2026-12-15 21:10:18,746 __init__ INFO] [rigidbody] [gpu] CNS constant terms from one CNS run: 141.5s (overlapped)
+[2026-12-15 21:11:13,513 __init__ INFO] [rigidbody] [gpu] 1000/10000 models, 196s (rounds 538, evals 1101824, eval 122s, host 61s, surface 12s)
+[2026-12-15 21:12:20,298 __init__ INFO] [rigidbody] [gpu] 2000/10000 models, 263s (rounds 683, evals 1398784, eval 144s, host 89s, surface 28s)
+[2026-12-15 21:13:41,666 __init__ INFO] [rigidbody] [gpu] 3000/10000 models, 344s (rounds 869, evals 1779712, eval 178s, host 120s, surface 44s)
+[2026-12-15 21:15:02,865 __init__ INFO] [rigidbody] [gpu] 4000/10000 models, 425s (rounds 1053, evals 2156544, eval 212s, host 151s, surface 60s)
+[2026-12-15 21:16:18,411 __init__ INFO] [rigidbody] [gpu] 5000/10000 models, 501s (rounds 1223, evals 2504704, eval 235s, host 187s, surface 76s)
+[2026-12-15 21:17:42,532 __init__ INFO] [rigidbody] [gpu] 6000/10000 models, 585s (rounds 1414, evals 2895519, eval 260s, host 228s, surface 93s)
+[2026-12-15 21:18:56,872 __init__ INFO] [rigidbody] [gpu] 7000/10000 models, 659s (rounds 1599, evals 3219428, eval 290s, host 256s, surface 109s)
+[2026-12-15 21:19:51,954 __init__ INFO] [rigidbody] [gpu] 8000/10000 models, 714s (rounds 1771, evals 3434625, eval 311s, host 275s, surface 124s)
+[2026-12-15 21:20:37,869 __init__ INFO] [rigidbody] [gpu] 9000/10000 models, 760s (rounds 1990, evals 3595320, eval 329s, host 286s, surface 139s)
+[2026-12-15 21:21:17,534 __init__ INFO] [rigidbody] [gpu] 10000/10000 models, 800s (rounds 3091, evals 3710900, eval 345s, host 293s, surface 155s)
+[2026-12-15 21:21:18,794 __init__ INFO] [rigidbody] [gpu] 10000 models in 801s (rounds 3091, evals 3710900, eval 345s, host 293s, surface+choice 156s)
+[2026-12-15 21:21:18,810 __init__ INFO] [rigidbody] GPU rigid-body docking has finished
+[2026-12-15 21:21:23,943 base_cns_module INFO] Module [rigidbody] finished.
+[2026-12-15 21:21:23,943 __init__ INFO] [rigidbody] took 13 minutes and 37 seconds
+10005
