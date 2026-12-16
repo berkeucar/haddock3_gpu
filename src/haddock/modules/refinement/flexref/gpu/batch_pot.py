@@ -66,6 +66,74 @@ class BatchCDIH:
         return torch.zeros(X.shape[0], device=X.device, dtype=X.dtype).index_add(0, b, e)
 
 
+class BatchAIR:
+    """HADDOCK ambiguous restraints (energy.AIR), energies AND analytic forces
+    for B models with per-model working sets. Pairs of restraint k are the
+    contiguous block bounds[k]:bounds[k+1] (energy.AIR builds them in order).
+
+      S_k = sum_p r_p^-6 (fp64 segment sums of fp32 r^-6), R_k = S_k^(-1/6)
+      E = min(scale, ceiling) * sum_k active_k [soft(R_k - up_k; rsw, asym)
+                                               + soft(lo_k - R_k; mrsw, masym)]
+      soft(x) = x^2 (x <= sw) | a + b/x + asy x (x > sw), 0 for x <= 0
+      dR/dr_p^2 = (-1/6) S^(-7/6) * (-3) r^-8 = 0.5 S^(-7/6) r^-8
+      F_i = -2 (dE/dR)(dR/dr^2) d,  F_j = -F_i,  d = x_i - x_j.
+    Checked against energy.AIR + autograd in t_batch_pot.py.
+    """
+
+    def __init__(self, air, active, device, dtype, pair_dtype):
+        self.dev, self.dt, self.pdt = device, dtype, pair_dtype
+        self.K = air.K
+        if not self.K:
+            return
+        pk = air.pk.cpu().numpy()
+        if np.any(np.diff(pk) < 0):
+            raise ValueError("AIR pairs not grouped by restraint")
+        cnt = np.bincount(pk, minlength=self.K)
+        self.bounds = torch.as_tensor(np.concatenate([[0], np.cumsum(cnt)]), device=device)
+        self.pk = air.pk.to(device)
+        self.pi, self.pj = air.pi.to(device), air.pj.to(device)
+        self.up, self.lo = air.up.to(device, dtype), air.lo.to(device, dtype)
+        self.active = torch.as_tensor(np.asarray(active), device=device).to(dtype)
+
+    @staticmethod
+    def _soft(x, sw, asy):
+        b = (asy - 2.0 * sw) * sw * sw
+        a = sw * sw - b / sw - asy * sw
+        pos = x > 0
+        xs = torch.where(pos, x, torch.ones_like(x))
+        quad = xs <= sw
+        e = torch.where(quad, xs * xs, a + b / xs + asy * xs)
+        de = torch.where(quad, 2.0 * xs, -b / (xs * xs) + asy)
+        return torch.where(pos, e, torch.zeros_like(x)), torch.where(pos, de, torch.zeros_like(x))
+
+    def energy_forces(self, X, sc, forces=True):
+        B, N = X.shape[0], X.shape[1]
+        if not self.K:
+            return torch.zeros(B, device=self.dev, dtype=self.dt), None
+        d = (X[:, self.pi] - X[:, self.pj]).to(self.pdt)               # (B, P, 3)
+        r2 = (d * d).sum(-1)
+        inv2 = 1.0 / r2
+        inv6 = inv2 * inv2 * inv2
+        cs = torch.nn.functional.pad(torch.cumsum(inv6.to(torch.float64), dim=1), (1, 0))
+        S = (cs[:, self.bounds[1:]] - cs[:, self.bounds[:-1]]).to(self.dt)   # (B, K)
+        R = S.pow(-1.0 / 6.0)
+        eu, du = self._soft(R - self.up, sc.air_rsw, sc.air_asym)
+        el, dl = self._soft(self.lo - R, sc.air_mrsw, sc.air_masym)
+        scale = min(sc.air_scale, sc.air_ceiling)
+        E = scale * ((eu + el) * self.active).sum(-1)
+        if not forces:
+            return E, None
+        dEdR = scale * self.active * (du - dl)
+        coef = (dEdR * 0.5 * S.pow(-7.0 / 6.0)).to(self.pdt)          # (B, K)
+        dEdr2 = coef[:, self.pk] * inv6 * inv2                           # (B, P)
+        f = (-2.0 * dEdr2)[..., None] * d                                # force on i
+        F = torch.zeros(B * N, 3, device=self.dev, dtype=self.pdt)
+        off = (torch.arange(B, device=self.dev) * N)[:, None]
+        F.index_add_(0, (off + self.pi).reshape(-1), f.reshape(-1, 3))
+        F.index_add_(0, (off + self.pj).reshape(-1), -f.reshape(-1, 3))
+        return E, F.reshape(B, N, 3).to(self.dt)
+
+
 class BatchPotential:
     def __init__(self, fft, air, cdih_sets, active, device="cuda", dtype=torch.float64,
                  pair_dtype=None, cutnb=9.5):
@@ -111,6 +179,8 @@ class BatchPotential:
                                                    fft.inn.to(d), fft.idd.to(d, t))
         self.air = air
         self.air_dev = _air_to(air, d, t)
+        self.bair = BatchAIR(air, active, d, t, pt)
+        self._sub = None
         self.cdih = BatchCDIH(cdih_sets, d, t)
         self.active = torch.as_tensor(np.asarray(active), device=d)
 
@@ -170,7 +240,9 @@ class BatchPotential:
         pos = torch.searchsorted(self.k14, key).clamp(max=len(self.k14) - 1)
         is14 = self.k14[pos] == key
         intra = self.segi[lo] == self.segi[hi]
-        return dict(b=b, i=lo, j=hi, is14=is14, intra=intra, X0=X.detach().clone())
+        bounds = torch.searchsorted(b.contiguous(), torch.arange(B + 1, device=dev))
+        return dict(b=b, i=lo, j=hi, is14=is14, intra=intra, X0=X.detach().clone(),
+                    bounds=bounds, n=len(b))
 
     def to_static(self, pairs, static=None, headroom=1.3):
         """Copy a pair list into fixed-capacity buffers (for CUDA graphs).
@@ -202,6 +274,7 @@ class BatchPotential:
             static["valid"][P:] = 0.0
         static["X0"] = pairs["X0"]
         static["n"] = P
+        static["bounds"] = pairs["bounds"]
         return static, realloc
 
     def needs_rebuild(self, X, pairs, tol=0.5):
@@ -209,14 +282,18 @@ class BatchPotential:
         return bool(((X.detach() - pairs["X0"]).square().sum(-1) > tol * tol).any())
 
     # --------------------------------------------------------------- energies
-    def nonbonded(self, X, pairs, kinter, forces=True, chunk=2e7):
-        """(vdw + elec) per model (B,) and forces (B, N, 3) (or None)."""
+    def nonbonded(self, X, pairs, kinter, forces=True, energy=True, chunk=2e7):
+        """(vdw + elec) per model (B,) (or None if energy=False) and forces
+        (B, N, 3) (or None). Pairs are sorted by model; per-model energies are
+        fp64 segment sums of the pair energies (no atomic contention), forces
+        are accumulated in the pair dtype."""
         B, N = X.shape[0], self.N
-        E = torch.zeros(B, device=self.dev, dtype=self.dt)
-        F = torch.zeros(B * N, 3, device=self.dev, dtype=self.dt) if forces else None
         P = len(pairs["b"])
+        n = pairs.get("n", P)
         T = self.T
         Xf = X.reshape(-1, 3)
+        F = torch.zeros(B * N, 3, device=self.dev, dtype=self.pdt) if forces else None
+        e_all = torch.zeros(P, device=self.dev, dtype=torch.float64) if energy else None
         ch = int(chunk)
         for p0 in range(0, P, ch):
             sl = slice(p0, min(P, p0 + ch))
@@ -247,7 +324,8 @@ class BatchPotential:
                              torch.ones_like(s))
             sw = torch.where(inr, sw, torch.zeros_like(s))
             e = w * (lj + el)
-            E.index_add_(0, b, (e * sw).to(self.dt))
+            if energy:
+                e_all[sl] = (e * sw).to(torch.float64)
             if forces:
                 dlj = (-6.0 * A * inv3 + 3.0 * Bc) * inv3 * inv
                 del_ = -el * inv
@@ -255,12 +333,30 @@ class BatchPotential:
                                   torch.zeros_like(s))
                 dEds = (w * (dlj + del_) * sw + e * dsw)
                 f = (-2.0 * dEds)[:, None] * dvec
-                f = f.to(self.dt)
                 F.index_add_(0, ii, f)
                 F.index_add_(0, jg, -f)
-        return E, (F.reshape(B, N, 3) if forces else None)
+        E = None
+        if energy:
+            cs = torch.nn.functional.pad(torch.cumsum(e_all[:n], 0), (1, 0))
+            bnd = pairs.get("bounds")
+            if bnd is None:
+                bnd = torch.searchsorted(pairs["b"][:n].contiguous(),
+                                         torch.arange(B + 1, device=self.dev))
+            E = (cs[bnd[1:]] - cs[bnd[:-1]]).to(self.dt)
+        return E, (F.reshape(B, N, 3).to(self.dt) if forces else None)
 
-    def bonded(self, X, terms=("bond", "angle", "dihe", "impr")):
+    def set_tad_subset(self, group):
+        """Restrict the TAD bonded terms to dihedrals/impropers that are not
+        inside one rigid group in at least one model of the batch (the others
+        are constant and exert no generalized force)."""
+        sub = {}
+        for name, q in (("dihe", self.diheds), ("impr", self.imprs)):
+            g = group[:, q]                                           # (B, T, 4)
+            nonconst = (g != g[..., :1]).any(-1).any(0)
+            sub[name] = torch.nonzero(nonconst).ravel()
+        self._sub = sub
+
+    def bonded(self, X, terms=("bond", "angle", "dihe", "impr"), subset=False):
         e = torch.zeros(X.shape[0], device=self.dev, dtype=self.dt)
         if "bond" in terms:
             b = self.bonds
@@ -273,29 +369,40 @@ class BatchPotential:
             cos = (u * v).sum(-1) / (u.norm(dim=-1) * v.norm(dim=-1))
             th = torch.acos(torch.clamp(cos, -1.0, 1.0))
             e = e + (self.ak * (th - self.at) ** 2).sum(-1)
+        sub = self._sub if subset else None
         if "dihe" in terms:
-            e = e + _torsion(X, self.diheds, self.dk, self.dn, self.dd)
+            if sub is None:
+                e = e + _torsion(X, self.diheds, self.dk, self.dn, self.dd)
+            else:
+                k = sub["dihe"]
+                e = e + _torsion(X, self.diheds[k], self.dk[k], self.dn[k], self.dd[k])
         if "impr" in terms:
-            e = e + _torsion(X, self.imprs, self.ik, self.inn, self.idd)
+            if sub is None:
+                e = e + _torsion(X, self.imprs, self.ik, self.inn, self.idd)
+            else:
+                k = sub["impr"]
+                e = e + _torsion(X, self.imprs[k], self.ik[k], self.inn[k], self.idd[k])
         return e
 
     def energy_forces(self, X, pairs, sc, bonded_terms=("bond", "angle", "dihe", "impr"),
-                      e_const=None):
-        """Total energy (B,) and forces (B, N, 3) = nonbonded (analytic) +
-        bonded + AIR + CDIH (autograd). sc: em.EMScales (same for all B)."""
-        Enb, Fnb = self.nonbonded(X, pairs, sc.kinter)
+                      e_const=None, energy=True, bonded_subset=False):
+        """Energy (B,) (None if energy=False) and forces (B, N, 3): nonbonded
+        and AIR analytic, bonded + CDIH by autograd. sc: em.EMScales."""
+        Enb, Fnb = self.nonbonded(X, pairs, sc.kinter, energy=energy)
+        Eair, Fair = self.bair.energy_forces(X, sc)
         Xr = X.detach().clone().requires_grad_(True)
-        e = self.bonded(Xr, bonded_terms)
-        if self.air.K:
-            e = e + self.air_dev.energy(Xr, self.active, sc.air_scale, rsw=sc.air_rsw,
-                                        asym=sc.air_asym, mrsw=sc.air_mrsw,
-                                        masym=sc.air_masym, ceiling=sc.air_ceiling)
+        e = self.bonded(Xr, bonded_terms, subset=bonded_subset)
         e = e + self.cdih.energy(Xr, sc.cdih_scale)
         (g,) = torch.autograd.grad(e.sum(), Xr)
-        E = e.detach() + Enb
+        F = Fnb - g
+        if Fair is not None:
+            F = F + Fair
+        if not energy:
+            return None, F
+        E = e.detach() + Enb + Eair
         if e_const is not None:
             E = E + e_const
-        return E, Fnb - g
+        return E, F
 
 
 def _torsion(X, q, k, n, d):

@@ -99,8 +99,12 @@ for mode in ("fle", "back"):
     trees = [MD.build_tree(ff, sel, xs[b], ["A", "B"], fle, mode)[0] for b in range(3)]
     group = torch.as_tensor(np.stack([t.group for t in trees]), device=dev)
     pr = bp.build_pairs(X, "tad", group=group)
-    _, F_t = bp.energy_forces(X, pr, sc)
-    _, F_t2 = bp.energy_forces(X, pr, sc, bonded_terms=("dihe", "impr"))
+    bp.set_tad_subset(group)
+    _, F_t = bp.energy_forces(X, pr, sc, energy=False, bonded_subset=True)
+    print(f"    {mode}: TAD bonded subset dihe {len(bp._sub['dihe'])}/{len(bp.diheds)} "
+          f"impr {len(bp._sub['impr'])}/{len(bp.imprs)}")
+    _, F_t2 = bp.energy_forces(X, pr, sc, bonded_terms=("dihe", "impr"), energy=False,
+                               bonded_subset=True)
     # (D) bonds/angles exert no generalized force in TAD: accelerations with
     # and without them must agree
     from haddock.modules.refinement.flexref.gpu import batch_tad as BT

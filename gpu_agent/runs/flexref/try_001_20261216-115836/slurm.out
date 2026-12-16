@@ -19,3 +19,4 @@ budget: 20.3 min left < projection; full run on first 16 models
 initial EM done: mean E -449.4 -> -9417.2
 hightemp: last cycle bath 2000 K, T mean 2000 [1985, 2021]
 cool1: last cycle bath 500 K, T mean 499 [493, 507]
+cool2: last cycle bath 50 K, T mean 50 [49, 51]

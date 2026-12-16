@@ -668,3 +668,16 @@ hypothesis : the batched path runs on GPU; timing pass predicts full-length
              time; full protocol completes on as many of the 400 PeNi4 models
              as fit 24 min, giving the first GPU-vs-CNS distributions.
 job        : 9979624 gpu3090short runs/flexref/try_001_20261216-115836
+result     : TIMEOUT (30 min) during cool3 of a 16-model full run; no models
+             written. Learned: (1) GPU fp32 pair math vs fp64: |dE| 6.5e-5 kcal,
+             rel dF 1.5e-8 -- fp32 is fine. (2) timing pass at B=400: 1.33 s per
+             TAD step INCLUDING per-stage tree setup (CPU, then ~0.3 s/model);
+             GPU util ~25%. (3) B=16 full run: ~135 ms/step -> per-step cost is
+             launch/Python-overhead bound, nearly independent of B. (4) At full
+             step counts T tracks the bath (cool2 end: 50 K [49, 51]).
+conclusion : my budget logic assumed time ~ B; it is ~ constant + small*B, so
+             the 16-model fallback could not finish. Fixes made before try 2:
+             torsiontop/store5 vectorised (0.0044 s/model-stage, identical),
+             pointer-jumping FK + frame-based inertias (TADBatchFast, identical
+             to 2e-11), pair-list checks every 4 steps with 10.5 A list
+             (violations counted), two-batch-size timing + profiler.

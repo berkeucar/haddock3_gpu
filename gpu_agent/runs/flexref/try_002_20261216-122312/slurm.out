@@ -11,3 +11,84 @@ PeNi4_vs_ompC_ATCC_25922: 400 models, device cuda (NVIDIA GeForce RTX 3090), pai
 pair fp32 vs fp64 on 4 starts: max|dE| 6.536e-05 kcal (E ~ 7618.3), max rel dF 1.493e-08
 initial EM done: mean E -433.5 -> -2028.3
 hightemp: last cycle bath 2000 K, T mean 1988 [1969, 2000]
+cool1: last cycle bath 500 K, T mean 505 [496, 515]
+cool2: last cycle bath 50 K, T mean 77 [58, 168]
+cool3: last cycle bath 50 K, T mean 60 [57, 65]
+final EM done: mean E -2010.2 -> -2778.6
+timing pass B=400: init 13.1 s; hightemp 379 ms/step(+16s); cool1 329 ms/step(+7s); cool2 404 ms/step(+7s); cool3 718 ms/step(+8s); em_initial 1418 ms/step(+0s); em_final 556 ms/step(+0s); projected FULL 105.8 min; stats {'pair_builds': 24, 'force_evals': 996, 'list_violations': 0, 'max_disp_at_check': 0.9665166969779253}
+initial EM done: mean E -416.8 -> -1982.2
+hightemp: last cycle bath 2000 K, T mean 1987 [1969, 1998]
+cool1: last cycle bath 500 K, T mean 505 [497, 515]
+cool2: last cycle bath 50 K, T mean 79 [63, 125]
+cool3: last cycle bath 50 K, T mean 61 [56, 64]
+final EM done: mean E -1956.1 -> -2769.4
+timing pass B=64: init 2.1 s; hightemp 71 ms/step(+1s); cool1 71 ms/step(+1s); cool2 78 ms/step(+1s); cool3 129 ms/step(+1s); em_initial 95 ms/step(+0s); em_final 92 ms/step(+0s); projected FULL 19.3 min; stats {'pair_builds': 23, 'force_evals': 996, 'list_violations': 0, 'max_disp_at_check': 0.7882131568672578}
+PROFILE cool3 stage, B=400, 3 steps/cycle:
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                   Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                       aten::index_add_         0.03%      12.526ms         0.05%      22.709ms      12.183us        7.191s        17.00%        7.192s       3.858ms          1864  
+void at::native::indexFuncLargeIndex<double, long, u...         0.00%       0.000us         0.00%       0.000us       0.000us        6.140s        14.52%        6.140s       8.516ms           721  
+                                              aten::mul         1.33%     552.183ms         2.20%     916.719ms      14.028us        5.961s        14.10%        5.961s      91.219us         65349  
+                                              aten::bmm         0.42%     172.874ms         0.64%     267.450ms      33.365us        5.193s        12.28%        5.193s     647.824us          8016  
+    autograd::engine::evaluate_function: IndexBackward0         0.15%      60.658ms         2.28%     948.065ms     376.216us       0.000us         0.00%        4.918s       1.951ms          2520  
+                                         IndexBackward0         0.06%      22.935ms         2.01%     836.943ms     332.120us       0.000us         0.00%        4.636s       1.840ms          2520  
+                                 aten::_index_put_impl_         0.41%     170.246ms         1.70%     709.709ms     281.631us        4.504s        10.65%        4.537s       1.801ms          2520  
+void (anonymous namespace)::indexing_backward_kernel...         0.00%       0.000us         0.00%       0.000us       0.000us        4.432s        10.48%        4.432s       1.759ms          2520  
+                                              aten::pow         0.06%      25.278ms         0.12%      50.568ms      32.520us        4.041s         9.56%        4.057s       2.609ms          1555  
+void at::native::vectorized_elementwise_kernel<2, at...         0.00%       0.000us         0.00%       0.000us       0.000us        4.026s         9.52%        4.026s       5.592ms           720  
+void at::native::vectorized_elementwise_kernel<2, at...         0.00%       0.000us         0.00%       0.000us       0.000us        3.000s         7.09%        3.000s      93.075us         32237  
+                                           aten::matmul         0.12%      48.201ms         0.83%     347.345ms      49.234us       0.000us         0.00%        2.702s     382.974us          7055  
+                                            aten::index         0.40%     164.627ms         1.04%     431.163ms      30.471us        2.478s         5.86%        2.507s     177.184us         14150  
+                                           aten::einsum         0.03%      14.019ms         0.14%      58.477ms      60.850us       0.000us         0.00%        2.491s       2.592ms           961  
+      autograd::engine::evaluate_function: PowBackward0         0.03%      12.280ms         0.24%      99.066ms     137.591us       0.000us         0.00%        2.365s       3.284ms           720  
+                                           PowBackward0         0.02%       9.112ms         0.21%      86.786ms     120.536us       0.000us         0.00%        2.365s       3.284ms           720  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us        2.175s         5.14%        2.175s     212.035us         10260  
+                                              aten::sub         0.23%      95.174ms         0.38%     158.485ms      11.110us        1.823s         4.31%        1.823s     127.780us         14265  
+      autograd::engine::evaluate_function: MulBackward0         0.17%      72.416ms         0.75%     311.773ms      66.618us       0.000us         0.00%        1.775s     379.190us          4680  
+                                              aten::add         0.37%     152.211ms         0.61%     254.950ms      11.588us        1.633s         3.86%        1.634s      74.255us         22002  
+void at::native::index_elementwise_kernel<128, 4, at...         0.00%       0.000us         0.00%       0.000us       0.000us        1.566s         3.70%        1.566s     159.327us          9830  
+void cutlass::Kernel2<cutlass_80_tensorop_d884gemm_3...         0.00%       0.000us         0.00%       0.000us       0.000us        1.475s         3.49%        1.475s       2.048ms           720  
+void at::native::elementwise_kernel<128, 2, at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us        1.254s         2.96%        1.254s      51.838us         24187  
+                                             aten::add_         0.20%      83.124ms         0.37%     153.319ms      18.517us        1.242s         2.94%        1.242s     150.048us          8280  
+                               aten::linalg_cholesky_ex         0.02%       9.973ms         0.12%      48.096ms     199.568us        1.059s         2.50%        1.197s       4.966ms           241  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 41.639s
+Self CUDA time total: 42.290s
+
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                   Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                  cudaStreamSynchronize        87.50%       36.434s        87.50%       36.434s      79.724ms       0.000us         0.00%       0.000us       0.000us           457  
+                                            aten::copy_         0.19%      77.181ms        84.93%       35.364s       2.923ms        1.004s         2.37%        1.004s      82.997us         12097  
+                                               aten::to         0.02%       6.399ms        84.74%       35.286s       3.646ms       0.000us         0.00%     844.599ms      87.261us          9679  
+                                         aten::_to_copy         0.11%      44.878ms        84.73%       35.280s      14.191ms       0.000us         0.00%     844.599ms     339.742us          2486  
+                                       cudaLaunchKernel         3.39%        1.413s         3.43%        1.427s       5.635us       0.000us         0.00%       5.990ms       0.024us        253216  
+    autograd::engine::evaluate_function: IndexBackward0         0.15%      60.658ms         2.28%     948.065ms     376.216us       0.000us         0.00%        4.918s       1.951ms          2520  
+                                              aten::mul         1.33%     552.183ms         2.20%     916.719ms      14.028us        5.961s        14.10%        5.961s      91.219us         65349  
+                                         IndexBackward0         0.06%      22.935ms         2.01%     836.943ms     332.120us       0.000us         0.00%        4.636s       1.840ms          2520  
+                                 aten::_index_put_impl_         0.41%     170.246ms         1.70%     709.709ms     281.631us        4.504s        10.65%        4.537s       1.801ms          2520  
+                                             aten::item         0.00%     326.290us         1.65%     685.181ms       2.115ms       0.000us         0.00%     119.040us       0.367us           324  
+                              aten::_local_scalar_dense         0.00%     498.098us         1.64%     684.855ms       2.114ms     119.040us         0.00%     119.040us       0.367us           324  
+                                          aten::nonzero         0.00%       1.743ms         1.48%     614.881ms      10.601ms      66.365ms         0.16%      66.365ms       1.144ms            58  
+                                    aten::nonzero_numpy         0.00%      99.249us         1.40%     581.046ms      11.621ms       0.000us         0.00%      61.610ms       1.232ms            50  
+                                            aten::index         0.40%     164.627ms         1.04%     431.163ms      30.471us        2.478s         5.86%        2.507s     177.184us         14150  
+                                           aten::matmul         0.12%      48.201ms         0.83%     347.345ms      49.234us       0.000us         0.00%        2.702s     382.974us          7055  
+                                            aten::where         0.23%      95.448ms         0.77%     320.438ms      32.758us        1.014s         2.40%        1.033s     105.582us          9782  
+      autograd::engine::evaluate_function: MulBackward0         0.17%      72.416ms         0.75%     311.773ms      66.618us       0.000us         0.00%        1.775s     379.190us          4680  
+                                              aten::bmm         0.42%     172.874ms         0.64%     267.450ms      33.365us        5.193s        12.28%        5.193s     647.824us          8016  
+                                              aten::add         0.37%     152.211ms         0.61%     254.950ms      11.588us        1.633s         3.86%        1.634s      74.255us         22002  
+                                           MulBackward0         0.06%      24.091ms         0.49%     202.568ms      43.284us       0.000us         0.00%        1.147s     245.071us          4680  
+                                            aten::fill_         0.18%      76.641ms         0.42%     176.260ms      13.339us     305.417ms         0.72%     305.417ms      23.113us         13214  
+    autograd::engine::evaluate_function: WhereBackward0         0.04%      17.662ms         0.40%     166.988ms     154.618us       0.000us         0.00%      19.118ms      17.702us          1080  
+                                           aten::arange         0.10%      40.845ms         0.40%     166.765ms      22.065us       5.391ms         0.01%      10.783ms       1.427us          7558  
+                                              aten::sub         0.23%      95.174ms         0.38%     158.485ms      11.110us        1.823s         4.31%        1.823s     127.780us         14265  
+                                             aten::add_         0.20%      83.124ms         0.37%     153.319ms      18.517us        1.242s         2.94%        1.242s     150.048us          8280  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 41.639s
+Self CUDA time total: 42.290s
+
+budget: 15.2 min left; chosen full-run B=32 (projected 11.5 min)
+initial EM done: mean E -442.7 -> -9421.5
+hightemp: last cycle bath 2000 K, T mean 2002 [1973, 2017]
+cool1: last cycle bath 500 K, T mean 499 [489, 508]

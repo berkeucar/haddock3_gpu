@@ -174,7 +174,8 @@ class TADBatch:
     def coords(self, R, t):
         Rg = R[self.bi, self.group]
         tg = t[self.bi, self.group]
-        return (Rg @ self.x0[..., None])[..., 0] + tg
+        # elementwise 3x3 mat-vec (a batched bmm of 3x3s is slow on GPU)
+        return (Rg * self.x0[..., None, :]).sum(-1) + tg
 
     # ------------------------------------------------------------ velocities
     def motion_subspace(self, a, u):

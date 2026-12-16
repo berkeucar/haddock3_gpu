@@ -1,0 +1,4 @@
+/projects/btl_scratch/bucar/.conda/envs_dir/docking/lib/python3.11/site-packages/torch/profiler/profiler.py:272: UserWarning: Warning: Profiler clears events at the end of each cycle.Only events from the current cycle will be reported.To keep events across cycles, set acc_events=True.
+  _warn_once(
+USDT:2026-12-16 12:32:09 383240:383240 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-12-16 12:33:00 383240:383240 ActivityProfilerController.cpp:455] profiler_stop

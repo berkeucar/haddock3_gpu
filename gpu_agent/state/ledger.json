@@ -135,8 +135,10 @@
    "desc": "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/try_dev_run.sh PeNi4_vs_ompC_ATCC_25922 try_PeNi4 24",
    "kind": "try",
    "n": 1,
+   "note": "TIMEOUT in cool3 of 16-model full run; timing pass 1.33 s/step at B=400 (setup-inflated), ~135 ms/step at B=16",
    "partition": "gpu3090short",
-   "result": null,
+   "recorded": "2026-12-16 12:29:24",
+   "result": "fail",
    "stage": "flexref",
    "submitted": "2026-12-16 11:58:39"
   },

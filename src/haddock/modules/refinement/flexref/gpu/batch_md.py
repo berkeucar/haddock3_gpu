@@ -155,6 +155,7 @@ class BatchFlexref:
         cls = BT.TADBatchFast if self.fast else BT.TADBatch
         sysb = cls(trees, self.masses, device=self.dev, dtype=self.dt)
         group = sysb.group
+        self.pot.set_tad_subset(group)
         quat, com, theta = sysb.setup(self.X)
         R, t, a, u = sysb.frames(quat, com, theta)
         S = sysb.motion_subspace(a, u)
@@ -179,8 +180,11 @@ class BatchFlexref:
 
         def force_fn(x):
             pot.stats["force_evals"] += 1
+            # TAD needs forces only; bonded terms restricted to the dihedrals/
+            # impropers that are not internal to a rigid group in some model
             E, F = pot.pot.energy_forces(x, hold["static"], hold["sc"],
-                                         bonded_terms=("dihe", "impr"))
+                                         bonded_terms=("dihe", "impr"), energy=False,
+                                         bonded_subset=True)
             return F, E
 
         rebuild(current_x())
