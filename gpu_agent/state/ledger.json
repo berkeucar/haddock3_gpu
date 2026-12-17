@@ -236,7 +236,9 @@
    "submitted": "2026-12-16 17:50:37"
   },
   "9980563": {
+   "acct_state": "COMPLETED",
    "desc": "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/try9.sh",
+   "elapsed": "00:07:47",
    "kind": "try",
    "n": 9,
    "note": "lane A: defaults.yaml gpu_mem_gib lacked precision (my error); lane B: profile ok, LoGi1 cool2 maxwell Cholesky not PD",
@@ -245,6 +247,19 @@
    "result": "fail",
    "stage": "flexref",
    "submitted": "2026-12-16 21:12:25"
+  },
+  "9980586": {
+   "acct_state": "COMPLETED",
+   "desc": "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/try10.sh",
+   "elapsed": "00:20:27",
+   "kind": "try",
+   "n": 10,
+   "note": "all GPU equality tests PASS; module 200 PeNi4 in 10.9 min (~18x), mem 13.3 GB; LoGi1 ok, ~23x proj",
+   "partition": "gpu3090short",
+   "recorded": "2026-12-16 22:23:24",
+   "result": "success",
+   "stage": "flexref",
+   "submitted": "2026-12-16 22:01:49"
   },
   "hpce705:2931576": {
    "acct_state": "COMPLETED",

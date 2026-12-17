@@ -874,3 +874,91 @@ plan       : lane A: real module, 200 dev PeNi4 models (prep_arm.py as the
              validation), full protocol; lane B: eager profile cool2/cool3 at
              B=200, then LoGi1 (largest dev system) timing passes B=200/100 +
              a full run with what is left.
+result     : job 9980563 (dlhost10, 8 min). Lane A FAILED AT SETUP (my error):
+             the new gpu_mem_gib float parameter lacked the `precision` key
+             HADDOCK's defaults.yaml validator requires (I had not run the
+             module setup locally). Lane B: (1) eager profile at B=200 shows
+             the production pair kernel at 15.7 ms/call in cool2 and 66.8
+             ms/call in cool3 (try 6 measured 1.0 / 4.4 ms for the same
+             symmetric kernel on UNPADDED lists): 50-68 % of the step. Cause:
+             the fixed-capacity padding of to_static (b=0, i=0, j=1, valid=0;
+             ~25 % of the lanes) still executed the force atomics, all into
+             F[0] -- single-address contention. Bench B=200: cool2 87, cool3
+             262 ms/step. (2) LoGi1 (sltY, 6469 atoms): hightemp 140, cool1
+             145 ms/step at B=200, memory 12.2 GiB reserved; then CRASH at
+             the cool2 Maxwell draw: TAD mass matrix of batch element 12 not
+             positive definite.
+analysis   : model 13 of LoGi1: Cys139 (semi-flexible) is disulfide-bonded to
+             core Cys106. The GPU tree builder cut the ring at CB-SG, leaving
+             CB and SG as single-atom leaf groups ON their own joint axes ->
+             zero inertia (M_dd 2e-12, eigenvalue 1e-10). CNS probes (same
+             model, flexref.cns topology setup without MD, message=all): CNS
+             cuts the SG-SG bond ('Loop detected ... unfixed'), and SG then
+             joins CB's group (CA-CB joint, no CB-SG joint). Also found by the
+             probes: CNS never makes a proline's CA-C a joint and keeps the
+             ring N/CA/CB/CG/CD in one piece (peptide PRO17/PRO20, receptor
+             PRO136); PeNi4's peptide has no proline, so this was never tested.
+             Probes with a modified torsiontop.cns copy: without the Pro fix
+             group CA-C IS a joint; with it (one statement, one per residue,
+             or without N) it is not. Mechanism inside CNS not identified; the
+             rule reproduces it. And: the GPU TAD forces omitted ALL bond and
+             angle terms (assumed constant), which is wrong for a cut bond --
+             the disulfide could drift apart. CNS evaluates every term.
+fixes      : (a) tad_topology.build_tree: loops closed by cutting, SG-SG
+             bonds offered last (= CNS's choice); terminal-atom merge counts
+             cut bonds as absent; Pro ring + CA-C rigid. Trees now IDENTICAL
+             to CNS (joint for joint) on 9 dev models / 27 trees: LoGi1
+             models 13, 1, 57, 211, 350 (incl. a backbone loop cut GLN123 CA-C
+             that CNS also makes) and PeNi4 models 1, 77, 301 (t_tree_pair.py,
+             no-MD CNS dumps). Smallest mass-matrix eigenvalue over 80 LoGi1
+             models x side/back: fine (no near-singular joint). (b) TAD forces
+             include bond/angle terms that span groups (set_tad_subset): PeNi4
+             unchanged (t_batch_pot.py CPU: BATCH POT PASS, acc with/without
+             bonds/angles 3e-12). (c) pair kernel: padding lanes masked out of
+             the atomics (exact: they add zero). (d) TADBatchTree: prefix-sum
+             tree sums replace the dense O(D*G) ancestor products (t_tad_tree.py
+             CPU: M 6e-16, acc 1e-10 rel = Cholesky conditioning, 20 RKN4 steps
+             4e-13 A; PeNi4 and LoGi1 trees incl. cut loops); default. (e)
+             defaults.yaml validated with HADDOCK's own _read_defaults; CPU
+             module smoke (LoGi1, 3 models, short steps) rc 0.
+
+## flexref try 10/12 — 2026-12-16 22:01 — all fixes, 2 GPUs
+job        : 9980586 gpu3090short runs/flexref/try_010_*
+plan       : lane A: module, 200 dev PeNi4 models, full protocol (time,
+             memory, then dev metrics vs the CNS models of the same starts).
+             lane B: GPU equality tests (TAD tree, BatchPotential, Triton incl.
+             padded lists); bench fast vs tree TAD; LoGi1 timing passes B=200
+             /100 (incl. the model that crashed) + full run with the remainder.
+result     : job 9980586 (dlhost10, 20 min), all parts ran.
+             GPU equality: TAD TREE PASS (LoGi1 fle/side/back: M 2e-15, acc
+             4e-10 rel, 20 steps 1.5e-13 A), BATCH POT PASS, TRITON NB+AIR PASS
+             (incl. padded static lists, fp64 6e-16 / fp32 dF 5e-7).
+             Bench B=200 ms/step (try 9 -> fast TAD -> tree TAD): cool2 87 ->
+             41.6 -> 35.3; cool3 262 -> 67.5 -> 52.8.
+             Module, 200 dev PeNi4 models, full protocol: flexref step 10 min
+             51 s (protocol 598 s: EM 49 s, hightemp 26, cool1 25, cool2 40,
+             cool3 61 ms/step, final EM 8 s; reports 23 s) -> 400 models ~21.7
+             min = ~17.6x vs CNS 383 min. Peak 13,336 MiB (nvidia-smi). Util in
+             the module window ~100 % (initial EM minute ~45 %: CPU-side ZXCGR).
+             2 list-check "violations" (max displacement 1.003 A vs 1.0 A
+             validity radius, at 2000 K) -- at the boundary, negligible.
+             LoGi1 (sltY, 6469 atoms, the model that crashed included): passes
+             B=200 hightemp 90, cool1 94, cool2 136, cool3 189 ms/step, peak
+             14.7 GiB reserved; projected 400 models ~63 min = ~23x vs CNS
+             1474 min. Full protocol on 64 models in 10.9 min, T on the bath,
+             0 list violations; SG106-SG139 2.023-2.030 A in all 64 (disulfide
+             held by its bond term).
+dev metrics: (not a gate; frozen collect_metrics, 200 GPU models vs the CNS
+             flexref models of the same starts) score median -84.6 vs -79.3
+             (paired -4.3; CPU reseed-vs-orig on the validation pairs: paired
+             -3.9, margin 6.0); L-RMSD 21.4 vs 22.5 (paired -1.4); GPU-vs-CNS
+             same-start L-RMSD median 15.4 A (CPU reseed 15.4); AIR 32.3 vs
+             33.5; BSA +29; angles +17, impropers +20 (sums ~1900/3100).
+conclusion : ready for validation: Gate 1 passed earlier (scoring path
+             unchanged); speed ~18-23x; memory and utilisation within Gate 2.
+pre-flight : static residue scan of the validation receptors/peptides
+             (names only, nothing computed): standard residues only; lamB and
+             sltY have one receptor disulfide; 6 peptides have an internal
+             disulfide (cyclic) -- the GPU cuts SG-SG there too; CNS's choice
+             for a loop entirely inside the flexible peptide is NOT verified
+             (no dev peptide has one). Listed for human review.

@@ -1,0 +1,34 @@
+{
+ "window": [
+  -Infinity,
+  Infinity
+ ],
+ "devices_filter": [
+  "0",
+  "1"
+ ],
+ "gpus": {
+  "0": {
+   "name": "NVIDIA GeForce RTX 3090",
+   "uuid": "GPU-276dc5a6-c3c3-41b1-ad96-62728e451d78",
+   "samples": 1200,
+   "util_median": 0.0,
+   "util_mean": 44.659166666666664,
+   "frac_samples_ge70": 0.44583333333333336,
+   "mem_peak_mib": 13336.0,
+   "mem_total_mib": 24576.0
+  },
+  "1": {
+   "name": "NVIDIA GeForce RTX 3090",
+   "uuid": "GPU-de7b5261-322f-65e7-1e51-f9c08cfec415",
+   "samples": 1200,
+   "util_median": 100.0,
+   "util_mean": 59.465833333333336,
+   "frac_samples_ge70": 0.5925,
+   "mem_peak_mib": 15604.0,
+   "mem_total_mib": 24576.0
+  }
+ },
+ "util_median_over_job_gpus": 50.0,
+ "mem_peak_mib_max": 15604.0
+}
