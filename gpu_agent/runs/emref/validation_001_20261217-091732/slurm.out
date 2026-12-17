@@ -1,0 +1,83 @@
+index, name, memory.total [MiB], driver_version
+0, NVIDIA RTX 6000 Ada Generation, 49140 MiB, 580.95.05
+1, NVIDIA RTX 6000 Ada Generation, 49140 MiB, 580.95.05
+2, NVIDIA RTX 6000 Ada Generation, 49140 MiB, 580.95.05
+3, NVIDIA RTX 6000 Ada Generation, 49140 MiB, 580.95.05
+4, NVIDIA RTX 6000 Ada Generation, 49140 MiB, 580.95.05
+5, NVIDIA RTX 6000 Ada Generation, 49140 MiB, 580.95.05
+6, NVIDIA RTX 6000 Ada Generation, 49140 MiB, 580.95.05
+7, NVIDIA RTX 6000 Ada Generation, 49140 MiB, 580.95.05
+lanes: 4 on GPUs 0 4 5 6
+0 LoGi1_m13_vs_sltY_BAA_2469 PeNi2_m89_vs_surA WiCa1_vs_malE_ATCC_25922 RaCa2_vs_ompC_ATCC_25922
+1 RaCa2_vs_sltY_BAA_2469 TeRu4_p59_vs_malE_BAA_2469 TeRu4_vs_ompC_BAA_2469 OdMa2_vs_ompC_BAA_2469
+2 RaCa2_vs_sltY_ATCC_25922 TeRu4_p83_vs_malE_ATCC_25922 LoGi1_m13_vs_lamB TeBi1_m2_vs_ompC_ATCC_25922
+3 RaCa2A19K_vs_sltY_ATCC_25922 ApCe1_vs_surA RaCa15_vs_malE_BAA_2469 PeNi4_m41_vs_lamB
+=== LoGi1_m13_vs_sltY_BAA_2469 gpu 0 rc 1 Thu Dec 17 10:52:49 AM MST 2026
+[2026-12-17 10:51:12,413 __init__ INFO] [emref] [gpu] emref: 400 models, 6469 atoms, 29 restraints, flexible segments [(1, 29, 'B')]; setup 8.8s
+=== PeNi2_m89_vs_surA gpu 0 rc 0 Thu Dec 17 11:01:32 AM MST 2026
+[2026-12-17 10:55:25,481 __init__ INFO] [emref] [gpu] models 1-200: EM 130s
+[2026-12-17 10:58:09,628 __init__ INFO] [emref] [gpu] emref EM (3 stages x 200) 122s
+[2026-12-17 10:58:09,628 __init__ INFO] [emref] [gpu] models 201-400: EM 122s
+[2026-12-17 10:58:48,860 __init__ INFO] [emref] took 5 minutes and 40 seconds
+=== WiCa1_vs_malE_ATCC_25922 gpu 0 rc 0 Thu Dec 17 11:09:31 AM MST 2026
+[2026-12-17 11:04:10,443 __init__ INFO] [emref] [gpu] models 1-200: EM 127s
+[2026-12-17 11:06:51,492 __init__ INFO] [emref] [gpu] emref EM (3 stages x 200) 116s
+[2026-12-17 11:06:51,492 __init__ INFO] [emref] [gpu] models 201-400: EM 117s
+[2026-12-17 11:07:32,619 __init__ INFO] [emref] took 5 minutes and 39 seconds
+=== RaCa2_vs_ompC_ATCC_25922 gpu 0 rc 0 Thu Dec 17 11:16:48 AM MST 2026
+[2026-12-17 11:11:59,807 __init__ INFO] [emref] [gpu] models 1-200: EM 120s
+[2026-12-17 11:14:27,642 __init__ INFO] [emref] [gpu] emref EM (3 stages x 200) 106s
+[2026-12-17 11:14:27,643 __init__ INFO] [emref] [gpu] models 201-399: EM 107s
+[2026-12-17 11:15:04,851 __init__ INFO] [emref] took 5 minutes and 14 seconds
+=== RaCa2_vs_sltY_BAA_2469 gpu 4 rc 1 Thu Dec 17 10:52:49 AM MST 2026
+[2026-12-17 10:51:10,957 __init__ INFO] [emref] [gpu] emref: 400 models, 6353 atoms, 24 restraints, flexible segments [(1, 24, 'B')]; setup 7.4s
+=== TeRu4_p59_vs_malE_BAA_2469 gpu 4 rc 0 Thu Dec 17 11:02:29 AM MST 2026
+[2026-12-17 10:55:44,759 __init__ INFO] [emref] [gpu] models 1-200: EM 152s
+[2026-12-17 10:59:04,117 __init__ INFO] [emref] [gpu] emref EM (3 stages x 200) 150s
+[2026-12-17 10:59:04,118 __init__ INFO] [emref] [gpu] models 201-400: EM 150s
+[2026-12-17 11:00:02,546 __init__ INFO] [emref] took 6 minutes and 56 seconds
+=== TeRu4_vs_ompC_BAA_2469 gpu 4 rc 0 Thu Dec 17 11:11:09 AM MST 2026
+[2026-12-17 11:05:09,227 __init__ INFO] [emref] [gpu] models 1-200: EM 135s
+[2026-12-17 11:08:01,618 __init__ INFO] [emref] [gpu] emref EM (3 stages x 200) 129s
+[2026-12-17 11:08:01,618 __init__ INFO] [emref] [gpu] models 201-399: EM 129s
+[2026-12-17 11:08:49,530 __init__ INFO] [emref] took 6 minutes and 2 seconds
+=== OdMa2_vs_ompC_BAA_2469 gpu 4 rc 0 Thu Dec 17 11:18:26 AM MST 2026
+[2026-12-17 11:13:25,641 __init__ INFO] [emref] [gpu] models 1-200: EM 112s
+[2026-12-17 11:15:53,203 __init__ INFO] [emref] [gpu] emref EM (3 stages x 200) 109s
+[2026-12-17 11:15:53,204 __init__ INFO] [emref] [gpu] models 201-398: EM 109s
+[2026-12-17 11:16:36,111 __init__ INFO] [emref] took 5 minutes and 9 seconds
+=== RaCa2_vs_sltY_ATCC_25922 gpu 5 rc 1 Thu Dec 17 10:52:48 AM MST 2026
+[2026-12-17 10:51:11,626 __init__ INFO] [emref] [gpu] emref: 400 models, 6354 atoms, 24 restraints, flexible segments [(1, 24, 'B')]; setup 8.1s
+=== TeRu4_p83_vs_malE_ATCC_25922 gpu 5 rc 0 Thu Dec 17 11:02:09 AM MST 2026
+[2026-12-17 10:55:37,167 __init__ INFO] [emref] [gpu] models 1-200: EM 141s
+[2026-12-17 10:58:43,104 __init__ INFO] [emref] [gpu] emref EM (3 stages x 200) 134s
+[2026-12-17 10:58:43,104 __init__ INFO] [emref] [gpu] models 201-400: EM 134s
+[2026-12-17 10:59:33,218 __init__ INFO] [emref] took 6 minutes and 24 seconds
+=== LoGi1_m13_vs_lamB gpu 5 rc 0 Thu Dec 17 11:11:30 AM MST 2026
+[2026-12-17 11:04:57,951 __init__ INFO] [emref] [gpu] models 1-200: EM 142s
+[2026-12-17 11:08:06,439 __init__ INFO] [emref] [gpu] emref EM (3 stages x 200) 138s
+[2026-12-17 11:08:06,440 __init__ INFO] [emref] [gpu] models 201-399: EM 138s
+[2026-12-17 11:08:58,599 __init__ INFO] [emref] took 6 minutes and 29 seconds
+=== TeBi1_m2_vs_ompC_ATCC_25922 gpu 5 rc 0 Thu Dec 17 11:18:56 AM MST 2026
+[2026-12-17 11:13:52,054 __init__ INFO] [emref] [gpu] models 1-200: EM 118s
+[2026-12-17 11:16:27,002 __init__ INFO] [emref] [gpu] emref EM (3 stages x 200) 113s
+[2026-12-17 11:16:27,003 __init__ INFO] [emref] [gpu] models 201-398: EM 114s
+[2026-12-17 11:17:05,957 __init__ INFO] [emref] took 5 minutes and 18 seconds
+=== RaCa2A19K_vs_sltY_ATCC_25922 gpu 6 rc 1 Thu Dec 17 10:52:49 AM MST 2026
+[2026-12-17 10:51:11,588 __init__ INFO] [emref] [gpu] emref: 400 models, 6361 atoms, 24 restraints, flexible segments [(1, 24, 'B')]; setup 8.0s
+=== ApCe1_vs_surA gpu 6 rc 0 Thu Dec 17 11:02:02 AM MST 2026
+[2026-12-17 10:55:34,110 __init__ INFO] [emref] [gpu] models 1-200: EM 138s
+[2026-12-17 10:58:34,621 __init__ INFO] [emref] [gpu] emref EM (3 stages x 200) 134s
+[2026-12-17 10:58:34,622 __init__ INFO] [emref] [gpu] models 201-399: EM 134s
+[2026-12-17 10:59:22,217 __init__ INFO] [emref] took 6 minutes and 13 seconds
+=== RaCa15_vs_malE_BAA_2469 gpu 6 rc 0 Thu Dec 17 11:10:34 AM MST 2026
+[2026-12-17 11:04:31,139 __init__ INFO] [emref] [gpu] models 1-200: EM 123s
+[2026-12-17 11:07:25,655 __init__ INFO] [emref] [gpu] emref EM (3 stages x 200) 131s
+[2026-12-17 11:07:25,656 __init__ INFO] [emref] [gpu] models 201-400: EM 131s
+[2026-12-17 11:08:14,375 __init__ INFO] [emref] took 5 minutes and 53 seconds
+=== PeNi4_m41_vs_lamB gpu 6 rc 0 Thu Dec 17 11:19:20 AM MST 2026
+[2026-12-17 11:13:26,534 __init__ INFO] [emref] [gpu] models 1-200: EM 144s
+[2026-12-17 11:16:37,602 __init__ INFO] [emref] [gpu] emref EM (3 stages x 200) 144s
+[2026-12-17 11:16:37,602 __init__ INFO] [emref] [gpu] models 201-400: EM 144s
+[2026-12-17 11:17:29,278 __init__ INFO] [emref] took 6 minutes and 36 seconds
+=== done Thu Dec 17 11:19:20 AM MST 2026

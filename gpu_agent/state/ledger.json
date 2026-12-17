@@ -301,7 +301,9 @@
    "submitted": "2026-12-17 04:20:59"
   },
   "9981335": {
+   "acct_state": "COMPLETED",
    "desc": "bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/emref/eval/scripts/parity_try.sh /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/emref/eval/parity_data 110",
+   "elapsed": "00:08:53",
    "kind": "try",
    "n": 3,
    "note": "Gate1 parity PASS: 220 models, all 10 terms r=1.0, frac_within_tol=1.0",
@@ -312,7 +314,9 @@
    "submitted": "2026-12-17 08:43:33"
   },
   "9981356": {
+   "acct_state": "FAILED",
    "desc": "bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/emref/eval/scripts/em_perf_try.sh PeNi4_vs_ompC_ATCC_25922",
+   "elapsed": "00:00:31",
    "kind": "try",
    "n": 4,
    "note": "cfg-rewrite one-liner truncated arm.cfg (eval-order bug)",
@@ -323,7 +327,9 @@
    "submitted": "2026-12-17 08:59:01"
   },
   "9981359": {
+   "acct_state": "COMPLETED",
    "desc": "bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/emref/eval/scripts/em_perf_try.sh PeNi4_vs_ompC_ATCC_25922",
+   "elapsed": "00:11:41",
    "kind": "try",
    "n": 5,
    "note": "perf probe PeNi4: util 28.5% speedup 1.09x (Gate2 fail); dev dscore median -0.40 (Gate3 ok)",
@@ -334,11 +340,15 @@
    "submitted": "2026-12-17 09:01:14"
   },
   "9981386": {
+   "acct_state": "COMPLETED",
    "desc": "bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/emref/eval/scripts/em_validation.sh",
+   "elapsed": "00:31:29",
    "kind": "validation",
    "n": 1,
+   "note": "4/16 sltY pairs CUDA OOM (batch 200 @6.4k atoms); 12 ok; Gate2 ~2.2x util 34%",
    "partition": "gpuA6000",
-   "result": null,
+   "recorded": "2026-12-17 13:25:16",
+   "result": "fail",
    "stage": "emref",
    "submitted": "2026-12-17 09:17:36"
   },

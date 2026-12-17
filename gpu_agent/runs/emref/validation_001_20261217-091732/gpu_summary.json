@@ -1,0 +1,56 @@
+{
+ "window": [
+  -Infinity,
+  Infinity
+ ],
+ "devices_filter": [
+  "0",
+  "4",
+  "5",
+  "6"
+ ],
+ "gpus": {
+  "0": {
+   "name": "NVIDIA RTX 6000 Ada Generation",
+   "uuid": "GPU-3a3b1a72-584b-c5c4-3f32-143758a245b9",
+   "samples": 1831,
+   "util_median": 11.0,
+   "util_mean": 37.93118514472965,
+   "frac_samples_ge70": 0.3255051884216275,
+   "mem_peak_mib": 21374.0,
+   "mem_total_mib": 49140.0
+  },
+  "4": {
+   "name": "NVIDIA RTX 6000 Ada Generation",
+   "uuid": "GPU-a37e1313-0d69-eb3d-c851-6f756134a14f",
+   "samples": 1831,
+   "util_median": 35.0,
+   "util_mean": 42.17804478427089,
+   "frac_samples_ge70": 0.3511742217367559,
+   "mem_peak_mib": 21504.0,
+   "mem_total_mib": 49140.0
+  },
+  "5": {
+   "name": "NVIDIA RTX 6000 Ada Generation",
+   "uuid": "GPU-345081bd-0a3e-6f56-9827-8935a46fb449",
+   "samples": 1831,
+   "util_median": 40.0,
+   "util_mean": 42.669033315128345,
+   "frac_samples_ge70": 0.3724740578918624,
+   "mem_peak_mib": 21094.0,
+   "mem_total_mib": 49140.0
+  },
+  "6": {
+   "name": "NVIDIA RTX 6000 Ada Generation",
+   "uuid": "GPU-05dbaff5-4d5f-3144-dfd5-77578b923be4",
+   "samples": 1831,
+   "util_median": 33.0,
+   "util_mean": 42.28672856362643,
+   "frac_samples_ge70": 0.3599126160567996,
+   "mem_peak_mib": 21330.0,
+   "mem_total_mib": 49140.0
+  }
+ },
+ "util_median_over_job_gpus": 34.0,
+ "mem_peak_mib_max": 21504.0
+}

@@ -1168,3 +1168,34 @@ cpu_emref_s). Running the official Gate 2 (expected FAIL on util+speedup) and
 Gate 3 (expected PASS) -- consistent with how rigidbody/flexref got their
 verdicts; does not touch flexref's budget. After it finishes: em_val_post.sh
 then evaluate.py perf + stats -> verdict + email + ledger finish.
+
+## emref validation 1/3 — RESULT (session 14, 2026-12-17 13:25): INCOMPLETE, 4/16 OOM
+job 9981386 COMPLETED 31 min (4x RTX 6000 Ada). 12/16 pairs rc 0; the FOUR sltY
+pairs (6353-6469 atoms: LoGi1_m13_vs_sltY_BAA_2469, RaCa2_vs_sltY_BAA_2469,
+RaCa2_vs_sltY_ATCC_25922, RaCa2A19K_vs_sltY_ATCC_25922) crashed with CUDA OOM in
+batch_pot.build_pairs during EM1: gpu_batch=200 at 6.4k atoms exceeds the
+20.5 GiB allocator cap (PeNi4 at 4.2k atoms already peaked at 21.3 GiB). A
+memory-sizing bug in my code, not a physics result. The dev pair LoGi1 (sltY)
+was never run end-to-end on the GPU module, only in the parity harness -- the
+gap that let this through.
+Per-pair module speedup (cpu_emref_s / "[emref] took"): 1.65-3.18x, median
+~2.25x; job util median 34% -> Gate 2 fails clearly on 12 pairs regardless.
+Why: (a) BatchZXCGR is host numpy: every one of the ~600 evaluations per batch
+ships 200 x 3N float64 to the CPU and runs fancy-indexed numpy (0.24 s/eval);
+(b) the cdie_shift elec runs on the PyTorch pair path (Triton kernel forced off
+for cdie); (c) _finish_batch scores models serially on the CPU and runs a
+second (cosmetic) CPU-ZXCGR EM.
+PRE-COMMITMENT before looking at any Gate 3 numbers: the revision for
+validation 2/3 is PERFORMANCE AND MEMORY ONLY (GPU-resident ZXCGR, Triton
+cdie_shift, atom-count batch sizing, faster post-processing). No change to the
+energy function, EM protocol or step counts, whatever Gate 3 shows. Running the
+frozen post/evaluate on validation 1 now for the record (incomplete arms ->
+evaluate will not drop pairs).
+Frozen post + evaluate on validation 1: collect_metrics `pairs` crashes on the
+missing sltY gpu arms (incomplete), so Gate 3 stats CANNOT be computed (not run;
+no Gate 3 numbers were seen). evaluate.py perf (12 pairs): **FAIL** --
+complete False, median speedup **2.26x** (<5), util median **78.5%** (pass; the
+module-window util is fine, my "34%" above was the whole job), max mem 21374
+MiB (pass). runs/emref/eval/validation_001/perf.{json,md}.
+Conclusion: validation 1 = FAIL (incomplete + speed). Speed is the one Gate 2
+criterion failing; the revision targets it (see pre-commitment above).
