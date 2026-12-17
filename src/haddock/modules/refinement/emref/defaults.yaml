@@ -4661,3 +4661,63 @@ int_20_20:
     This can be used for example in ensemble docking to have two molecules binding to the same site without seeing eachother.
   group: 'interaction matrix'
   explevel: hidden
+gpu:
+  default: false
+  type: boolean
+  title: Run the emref protocol on a GPU (experimental)
+  short: Experimental batched GPU implementation of the emref protocol (AI-written, not yet reviewed by a human).
+  long: If true, the three Powell energy minimisations of emref.cns (with the
+    harmonic positional-restraint schedule) are run for batches of models at
+    once on a CUDA GPU with PyTorch instead of one CNS job per model. Same
+    output names, numbering, seeds, REMARK lines and io.json as the CNS path.
+    Electrostatics are constant-dielectric (cdie) with the CNS shifted-potential
+    truncation. Supports only two molecules with ambiguous restraints, automatic
+    semi-flexible segments, ssdihed none and cdie; anything else stops with an
+    error. Written by an AI agent and not yet reviewed by a human; CNS remains
+    the reference.
+  group: 'gpu'
+  explevel: guru
+gpu_batch:
+  default: 200
+  type: integer
+  min: 1
+  max: 10000
+  title: Models refined together on the GPU
+  short: Number of models refined concurrently on the GPU (gpu = true only).
+  long: Number of models refined concurrently on the GPU (gpu = true only). Lower it if the GPU runs out of memory.
+  group: 'gpu'
+  explevel: guru
+gpu_mem_gib:
+  default: 20.5
+  type: float
+  min: 1.0
+  max: 1000.0
+  precision: 1
+  title: GPU memory cap of the PyTorch allocator (GiB)
+  short: Upper bound on the memory the PyTorch caching allocator may hold (gpu = true only).
+  long: Upper bound (GiB) on the memory the PyTorch caching allocator may hold on the device (gpu = true only); cached blocks are released before this is exceeded. The CUDA context and libraries add about 0.5-1 GiB on top.
+  group: 'gpu'
+  explevel: guru
+gpu_pair_precision:
+  default: float32
+  type: string
+  choices:
+    - float32
+    - float64
+  minchars: 7
+  maxchars: 7
+  title: Precision of the pairwise force arithmetic
+  short: float32 or float64 arithmetic for nonbonded/restraint pair terms (gpu = true only).
+  long: float32 or float64 arithmetic for the nonbonded and restraint pair terms (gpu = true only); coordinates, energies and dynamics stay float64.
+  group: 'gpu'
+  explevel: guru
+gpu_device:
+  default: cuda
+  type: string
+  minchars: 1
+  maxchars: 20
+  title: Torch device
+  short: Torch device for gpu = true (e.g. cuda, cuda:1, cpu for testing).
+  long: Torch device for gpu = true (e.g. cuda, cuda:1, cpu for testing).
+  group: 'gpu'
+  explevel: guru

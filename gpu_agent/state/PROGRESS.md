@@ -1035,3 +1035,30 @@ Findings before any coding:
   (verify_rdie.py): rdie unchanged, elec_mode rdie_switch, batch==autograd.
 Next: write emref GPU module (3-stage harmonic EM via ZXCGR, emref free mask,
 REMARKs/io.json), then dev parity + paired-dscore check.
+
+## emref — GPU module written + dev-validated (no try used) 2026-12-17 ~05:00
+Wrote src/haddock/modules/refinement/emref/gpu/{protocol,engine,parity}.py +
+__init__, wired emref/__init__.py gpu path (default off) + 5 gpu params in
+defaults.yaml (mirrors flexref).
+- protocol.BatchEmref: 3-stage Powell/ZXCGR EM (reuses rigidbody BatchZXCGR and
+  flexref BatchPotential) with CNS harmonic positional restraints toward the
+  INPUT coords: EM1 k=5 heavy non-flex, EM2 k=1 backbone({N,CA,C}) non-flex,
+  EM3 none. Free mask = all atoms (campaign: no SHA/water, both molecules
+  auto-flex). Harmonic E=k|r-r0|^2 (flagged for human review).
+- engine.emref_terms: scoring/parity terms; cdie elec, emref AIR params, no
+  CDIH. Verified vs emref REMARKs (terms_probe): vdw/elec/air/dihe/desolv/score
+  within parity tol; bonds/angles/impr differ only by PDB 3-dec rounding (the
+  parity harness re-runs CNS on the written coords to remove that).
+- backbone_mask uses CNS "#"=digits (NOT flexref _match's "#"->"*", which would
+  wrongly grab all carbons); for all-atom proteins selects exactly {N,CA,C}.
+- "total" REMARK uses HADDOCK component-sum (vdw+elec+air); differs from CNS
+  $etot by ~4 kcal, cosmetic (scoring uses components, not total; not gated,
+  not a parity term). Flagged for review.
+DEV CHECK (CPU, 6 models PeNi4, from original flexref inputs, GPU EM vs CNS
+05_emref score): paired dscore median **-0.436**, mean -1.95, sd 4.24 (margin
+1.5SD=2.57). 5/6 within +-1.8; model 1 (seed 1002) outlier -11.0 (GPU better).
+Median well within margin and FAR better than flexref dev (-4.3): supports that
+the flexref +10 bias is from the MD trajectory, which emref lacks. 16-model run
+in progress to firm up median + break down the outlier.
+Next: finish 16-model dev check; if median in margin, run CNS emref nemsteps=0
+parity (Gate 1) on dev pairs, then a GPU try for perf, then validation.
