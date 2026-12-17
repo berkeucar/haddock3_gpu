@@ -41,11 +41,24 @@ def skew(v):
 
 
 def rodrigues(u, th):
-    """Rotation matrices for unit axes u (..., 3) and angles th (...)."""
+    """Rotation matrices for unit axes u (..., 3) and angles th (...):
+    R = I + sin K + (1 - cos) K^2 with K = [u]x, using K^2 = u u^T - I for
+    a unit u (elementwise, no batched 3x3 matmul)."""
     K = skew(u)
     s, c = torch.sin(th)[..., None, None], torch.cos(th)[..., None, None]
-    eye = torch.eye(3, dtype=u.dtype, device=u.device).expand(K.shape)
-    return eye + s * K + (1 - c) * (K @ K)
+    eye = torch.eye(3, dtype=u.dtype, device=u.device)
+    return eye + s * K + (1 - c) * (u[..., :, None] * u[..., None, :] - eye)
+
+
+def mv(A, x):
+    """Batched small matrix-vector product A (..., m, n) x (..., n), elementwise
+    (batched bmm of 3x3/6x6 matrices is slow on GPUs)."""
+    return (A * x[..., None, :]).sum(-1)
+
+
+def mm(A, B):
+    """Batched small matrix product A (..., m, k) B (..., k, n), elementwise."""
+    return (A[..., :, :, None] * B[..., None, :, :]).sum(-2)
 
 
 def quat_mul(a, b):
@@ -337,15 +350,19 @@ def rkn4_step(sysm, st, h, force_fn, gamma=0.0, T0=None):
     y, yd = st.y, st.yd
 
     def evaluate(yy, yyd, cache=None):
+        # cache: everything that depends on the positions only (k3 is
+        # evaluated at the same positions as k2): coordinates, forces,
+        # motion subspace, inertias (and, in TADBatch, the mass matrix and its
+        # Cholesky factor, memoised on the Ig object)
         quat, com, theta = yy
-        R, t, a, u = sysm.frames(quat, com, theta)
-        x = sysm.coords(R, t)
         if cache is None:
+            R, t, a, u = sysm.frames(quat, com, theta)
+            x = sysm.coords(R, t)
             F, E = force_fn(x)
-            cache = (F, E)
-        F, E = cache
-        S = sysm.motion_subspace(a, u)
-        Ig = sysm.inertias(x)
+            S = sysm.motion_subspace(a, u)
+            Ig = sysm.inertias(x)
+            cache = (F, E, x, S, Ig)
+        F, E, x, S, Ig = cache
         uu = sysm.u_from_ydot(quat, com, *yyd)
         ud, KE = sysm.accelerations(x, S, uu, Ig, F, gamma, T0)
         k = sysm.yddot_from_udot(quat, com, yyd[0], yyd[1], uu, ud)

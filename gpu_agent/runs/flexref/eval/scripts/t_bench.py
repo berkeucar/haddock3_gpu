@@ -35,6 +35,8 @@ def main():
     ap.add_argument("--nstep", type=int, default=60)
     ap.add_argument("--profile-steps", type=int, default=6)
     ap.add_argument("--stages", default="cool1,cool3")
+    ap.add_argument("--configs", default="00,10,11", help="triton+graphs flags per config")
+    ap.add_argument("--profile-stages", default="cool1,cool3")
     a = ap.parse_args()
     TD.refuse_validation(a.pair)
     torch.set_num_threads(8)
@@ -54,6 +56,9 @@ def main():
     for tri in (True, False):
         bf.pot.use_triton = tri
         bf.X = Xs.clone()
+        bf.em(BM.initial_em_scales(params), 2)          # warm-up (Triton JIT)
+        torch.cuda.synchronize()
+        bf.X = Xs.clone()
         t0 = time.time()
         bf.em(BM.initial_em_scales(params), 10)
         torch.cuda.synchronize()
@@ -65,7 +70,7 @@ def main():
         one = copy.copy(st0)
         one.cycles = [copy.copy(st0.cycles[-1])]
         one.cycles[0].nstep = a.nstep
-        for tri, gr in ((False, False), (True, False), (True, True)):
+        for tri, gr in [(c[0] == "1", c[1] == "1") for c in a.configs.split(",")]:
             bf.pot.use_triton = tri
             bf.graphs = gr
             bf.X = Xs.clone()
@@ -78,7 +83,7 @@ def main():
             print(f"{name} ({one.tree}) triton={int(tri)} graphs={int(gr)}: {ms:.1f} ms/step "
                   f"(setup {tm['setup_s']:.1f} s, capture {cap:.1f} s, pair builds "
                   f"{bf.stats['pair_builds']}, graphs on after: {int(bf.graphs)})", flush=True)
-        if a.profile_steps:
+        if a.profile_steps and name in a.profile_stages.split(","):
             from torch.profiler import ProfilerActivity, profile
             bf.pot.use_triton, bf.graphs = True, False
             bf.X = Xs.clone()

@@ -22,7 +22,7 @@ Padding scheme (per model b, maxima over the batch):
 import numpy as np
 import torch
 
-from .tad import KBOLTZ, KCAL, quat_mul, quat_conj, quat_rot, rodrigues, skew, vq
+from .tad import KBOLTZ, KCAL, mm, mv, quat_mul, quat_conj, quat_rot, rodrigues, skew, vq
 from .tad import TADSystem
 
 
@@ -220,7 +220,7 @@ class TADBatch:
 
     def mass_matrix(self, Ig, S):
         Ic = torch.einsum("bdg,bgij->bdij", self.sub, Ig)
-        F = (Ic @ S[..., None])[..., 0]
+        F = mv(Ic, S)
         P = S @ F.transpose(1, 2)
         Ms = P * self.descs
         return Ms + Ms.transpose(1, 2) + P * self.same + self.pad_eye
@@ -234,18 +234,22 @@ class TADBatch:
         c = torch.zeros(B, self.ndof_total, 6, device=self.dev, dtype=self.dt)
         c[:, nb6:] = self.crm(Vp, S[:, nb6:]) * qd[:, nb6:, None]
         abias = torch.einsum("bgd,bdk->bgk", self.anc, c)
-        IV = (Ig @ V[..., None])[..., 0]
-        fb = (Ig @ abias[..., None])[..., 0] + self.crf(V, IV)
+        IV = mv(Ig, V)
+        fb = mv(Ig, abias) + self.crf(V, IV)
         wr = torch.cat([torch.cross(x, F_atoms, dim=-1), F_atoms], -1)
         fe = torch.zeros(B * G, 6, device=self.dev, dtype=self.dt)
         fe.index_add_(0, self.gflat, wr.reshape(-1, 6))
         fe = fe.reshape(B, G, 6)
         tau = (S * torch.einsum("bdg,bgk->bdk", self.sub, fe * KCAL - fb)).sum(-1)
-        M = self.mass_matrix(Ig, S)
-        # cholesky_ex: no host sync on the error flag (CUDA-graph capturable);
-        # M is a mass matrix (SPD) -- a failure shows up as NaN coordinates,
-        # which the driver checks after every stage
-        L, _ = torch.linalg.cholesky_ex(M)
+        if getattr(self, "_mkey", None) is Ig:
+            M, L = self._mval              # same positions as the previous call
+        else:
+            M = self.mass_matrix(Ig, S)
+            # cholesky_ex: no host sync on the error flag (CUDA-graph
+            # capturable); M is a mass matrix (SPD) -- a failure shows up as
+            # NaN coordinates, which the driver checks after every stage
+            L, _ = torch.linalg.cholesky_ex(M)
+            self._mkey, self._mval = Ig, (M, L)
         acc = torch.cholesky_solve(tau[..., None], L)[..., 0] * self.vmask
         KE = 0.5 * (qd[:, None, :] @ M @ qd[..., None])[:, 0, 0] / KCAL
         if gamma and T0 is not None:
@@ -353,20 +357,20 @@ class TADBatchFast(TADBatch):
         th = theta.gather(1, self.gslot_c) * self.gis_joint
         Q = rodrigues(self.ref_e, th)                                # (B,G,3,3)
         Q = torch.where(self.gis_joint[..., None, None], Q, eye)
-        tq = self.ref_p - (Q @ self.ref_p[..., None])[..., 0]
+        tq = self.ref_p - mv(Q, self.ref_p)
         tq = tq * self.gis_joint[..., None]
         PR, Pt, par = Q, tq, self.gpar
         for _ in range(self.n_jump):
             Rp, tp = PR[self.bG, par], Pt[self.bG, par]
-            Pt = (Rp @ Pt[..., None])[..., 0] + tp
-            PR = Rp @ PR
+            Pt = mv(Rp, Pt) + tp
+            PR = mm(Rp, PR)
             par = par.gather(1, par)
         Rb = quat_rot(quat)                                          # (B,nb,3,3)
-        tb = com - (Rb @ self.c0[..., None])[..., 0]
+        tb = com - mv(Rb, self.c0)
         Rr = Rb[self.bG, self.root_slot]
         tr = tb[self.bG, self.root_slot]
-        R = Rr @ PR
-        t = (Rr @ Pt[..., None])[..., 0] + tr
+        R = mm(Rr, PR)
+        t = mv(Rr, Pt) + tr
         # dummy group: identity
         R[:, -1] = eye
         t[:, -1] = 0.0
@@ -374,8 +378,8 @@ class TADBatchFast(TADBatch):
         # joint axes in the world frame from the PARENT transform
         p = self.jpar
         Rp, tp = R[self.bi, p], t[self.bi, p]
-        xa = (Rp @ self.x0[self.bi, self.jin][..., None])[..., 0] + tp
-        xb = (Rp @ self.x0[self.bi, self.jout][..., None])[..., 0] + tp
+        xa = mv(Rp, self.x0[self.bi, self.jin]) + tp
+        xb = mv(Rp, self.x0[self.bi, self.jout]) + tp
         ax = xb - xa
         ax = ax / ax.norm(dim=-1, keepdim=True)
         return R, t, xa, ax
@@ -383,8 +387,8 @@ class TADBatchFast(TADBatch):
     def inertias(self, x=None, R=None, t=None):
         if R is None:
             R, t = self._last
-        c = (R @ self.ref_com[..., None])[..., 0] + t
-        Ic = R @ self.ref_Ic @ R.transpose(-1, -2)
+        c = mv(R, self.ref_com) + t
+        Ic = mm(mm(R, self.ref_Ic), R.transpose(-1, -2))
         m = self.gmass[..., None, None]
         eye = torch.eye(3, device=self.dev, dtype=self.dt)
         cc = c[..., :, None] * c[..., None, :]
