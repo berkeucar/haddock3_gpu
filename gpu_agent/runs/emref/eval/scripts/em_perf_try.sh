@@ -23,7 +23,8 @@ python -W ignore $GA/runs/stage0_baseline/eval/scripts/prep_arm.py --pair "$pair
 python - "$R/arm.cfg" <<'PY'
 import sys
 p = sys.argv[1]
-open(p, "w").write(open(p).read().rstrip("\n") + "\ngpu = true\n")
+s = open(p).read()               # read BEFORE reopening for write
+open(p, "w").write(s.rstrip("\n") + "\ngpu = true\n")
 PY
 echo "=== run start $(date +%s) ==="
 (cd "$R" && python -c "from haddock.clis.cli import maincli; maincli()" \

@@ -1,0 +1,9 @@
+Traceback (most recent call last):
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/analysis/collect_metrics.py", line 323, in <module>
+    main()
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/analysis/collect_metrics.py", line 319, in main
+    {"models": cmd_models, "pairs": cmd_pairs, "final": cmd_final, "perf": cmd_perf}[a.cmd](a)
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/analysis/collect_metrics.py", line 270, in cmd_perf
+    for line in open(Path(a.run_dir) / "log"):
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/emref/try_004_20261217-085858/PeNi4_vs_ompC_ATCC_25922/run/log'

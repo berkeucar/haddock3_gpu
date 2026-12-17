@@ -311,6 +311,17 @@
    "stage": "emref",
    "submitted": "2026-12-17 08:43:33"
   },
+  "9981356": {
+   "desc": "bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/emref/eval/scripts/em_perf_try.sh PeNi4_vs_ompC_ATCC_25922",
+   "kind": "try",
+   "n": 4,
+   "note": "cfg-rewrite one-liner truncated arm.cfg (eval-order bug)",
+   "partition": "gpu3090short",
+   "recorded": "2026-12-17 09:00:28",
+   "result": "fail",
+   "stage": "emref",
+   "submitted": "2026-12-17 08:59:01"
+  },
   "hpce705:2931576": {
    "acct_state": "COMPLETED",
    "desc": "bash gpu_agent/runs/stage0_baseline/eval/scripts/try_platform.sh PeNi4_vs_ompC_ATCC_25922",

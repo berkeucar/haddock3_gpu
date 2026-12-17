@@ -1,0 +1,35 @@
+index, name, memory.total [MiB], driver_version
+0, NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+1, NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+2, NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+3, NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+4, NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+5, NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+6, NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+7, NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+CUDA_VISIBLE_DEVICES=0
+=== run start 1797523161 ===
+=== haddock rc 1 1797523169 ===
+
+Starting HADDOCK3 v2026.5.0 on 2026-12-17 08:59:00
+
+Python 3.11.15 | packaged by conda-forge | (main, Mar  5 2026, 16:45:40) [GCC 14.3.0]
+
+[2026-12-17 08:59:29,203 libutil ERROR] Parameter 'gpu' is not a valid general parameter, did you mean 'max_cpus'?
+Traceback (most recent call last):
+  File "/projects/btl_scratch/bucar/haddock3_gpu/src/haddock/libs/libutil.py", line 383, in log_error_and_exit
+    yield
+  File "/projects/btl_scratch/bucar/haddock3_gpu/src/haddock/clis/cli.py", line 151, in main
+    params, other_params = setup_run(
+                           ^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/haddock3_gpu/src/haddock/gear/prepare_run.py", line 294, in setup_run
+    validate_parameters_are_not_misspelled(
+  File "/projects/btl_scratch/bucar/haddock3_gpu/src/haddock/gear/prepare_run.py", line 1142, in validate_parameters_are_not_misspelled
+    raise ValueError(emsg)
+ValueError: Parameter 'gpu' is not a valid general parameter, did you mean 'max_cpus'?
+[2026-12-17 08:59:29,283 libutil ERROR] Parameter 'gpu' is not a valid general parameter, did you mean 'max_cpus'?
+[2026-12-17 08:59:29,283 libutil ERROR] An error has occurred, see log file. And contact the developers if needed.
+[2026-12-17 08:59:29,284 libutil INFO] Finished at 17/12/2026 08:59:29. For any help contact us at https://github.com/haddocking/haddock3/issues. La revedere! Ciao! Au revoir!.
+--- [gpu]/[emref] log lines ---
+--- perf (collect_metrics) ---
+perf failed
