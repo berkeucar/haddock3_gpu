@@ -1062,3 +1062,17 @@ the flexref +10 bias is from the MD trajectory, which emref lacks. 16-model run
 in progress to firm up median + break down the outlier.
 Next: finish 16-model dev check; if median in margin, run CNS emref nemsteps=0
 parity (Gate 1) on dev pairs, then a GPU try for perf, then validation.
+
+## emref try 1/12 — 2026-12-17 04:19 — WASTED (rc127 path bug)
+Submitted parity_try.sh with a path relative to gpu_agent/, but jobs start in
+AGENT_ROOT (repo root). Same mistake as rigidbody try 1. 4s, nothing ran.
+job 9981113 recorded fail. Resubmitted with ABSOLUTE path as try 2 (9981122).
+
+## emref try 2/12 — 2026-12-17 04:21 — parity (Gate 1), running
+hypothesis: emref GPU energy terms match CNS emref (nemsteps=0) on identical
+coords, 2 dev pairs x 110 models. Expect PASS (verified component-wise:
+cdie elec -334.27 vs CNS -334.20; vdw/air/dihe/desolv/score within tol; bonded
+diffs in terms_probe were PDB-rounding, removed here by re-running CNS on the
+input coords). job 9981122 gpu3090short, runs/emref/try_002.
+Also: LoGi1 dev CPU run (dev_run2.py, 8 models) still in flight to confirm the
+PeNi4 dev median (-0.30) on the larger sltY system.

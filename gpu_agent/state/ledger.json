@@ -274,6 +274,28 @@
    "stage": "flexref",
    "submitted": "2026-12-16 22:26:25"
   },
+  "9981113": {
+   "acct_state": "FAILED",
+   "desc": "bash runs/emref/eval/scripts/parity_try.sh runs/emref/eval/parity_data 110",
+   "elapsed": "00:00:04",
+   "kind": "try",
+   "n": 1,
+   "note": "rc127: relative script path; jobs start in AGENT_ROOT not gpu_agent",
+   "partition": "gpu3090short",
+   "recorded": "2026-12-17 04:20:52",
+   "result": "fail",
+   "stage": "emref",
+   "submitted": "2026-12-17 04:19:09"
+  },
+  "9981122": {
+   "desc": "bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/emref/eval/scripts/parity_try.sh /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/emref/eval/parity_data 110",
+   "kind": "try",
+   "n": 2,
+   "partition": "gpu3090short",
+   "result": null,
+   "stage": "emref",
+   "submitted": "2026-12-17 04:20:59"
+  },
   "hpce705:2931576": {
    "acct_state": "COMPLETED",
    "desc": "bash gpu_agent/runs/stage0_baseline/eval/scripts/try_platform.sh PeNi4_vs_ompC_ATCC_25922",
@@ -381,7 +403,8 @@
  },
  "stages": {
   "emref": {
-   "status": "pending"
+   "started": "2026-12-17 04:18:59",
+   "status": "active"
   },
   "flexref": {
    "finished": "2026-12-17 03:31:05",
