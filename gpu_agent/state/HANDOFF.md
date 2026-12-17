@@ -12,16 +12,14 @@ PASSED. rigidbody FAILED (closed; reopen only if the user writes DECISIONS.md
   all GPU equality tests pass; module 200 dev PeNi4 models in 10.9 min (~18x
   vs CNS), peak 13.3 GB, util ~100 % in the module window; LoGi1 (sltY)
   projected ~23x, disulfide held (SG-SG 2.02 A).
-- validation_001: Slurm **9980650**, gpu3090, 3 GPUs, 12 cpus, 96G, 6 h,
-  runs/flexref/validation_001_20261216-222622, script
-  runs/flexref/eval/scripts/fr_validation.sh (3 lanes, LPT by CNS time; max
-  lane 71 h CNS -> ~4.1 h at 17.6x). PENDING (Priority): my priority 2,
-  fairshare 0; another user streams short 1-GPU jobs at priority 10-13, so
-  the start may take hours. gpuA6000 is worse (multi-day 4-GPU jobs at
-  priority 2001). Do NOT submit a second copy elsewhere (rigidbody lost a
-  validation that way). If it has not started and you must change it, cancel
-  with bin/cancel_job.sh (never-started jobs are refunded by
-  `ledger.py reconcile`).
+- validation_001: Slurm **9980650**, gpu3090 (dlhost10 GPUs 0,1,4), 6 h,
+  runs/flexref/validation_001_20261216-222622, src snapshot = commit af718df
+  (clean). **STARTED 22:56, RUNNING.** fr_validation.sh: 3 lanes, LPT by CNS
+  time (lanes.txt). At ~56 min each lane had finished its 1st 200-model batch
+  and was in cool3 of the 2nd; ~30 min/batch on the 6,350-atom sltY pairs;
+  peak 16.0 GiB reserved (< 23 GB, allocator cap 20.5). Should finish well
+  inside 6 h. A background wait (task b566wt2w9) will fire when it ends.
+  Do NOT submit a second copy elsewhere (rigidbody lost a validation that way).
 
 ## Exact next action
 1. `bin/wait_job.sh 9980650` until it ends (or check squeue). The src

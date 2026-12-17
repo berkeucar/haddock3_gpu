@@ -91,11 +91,11 @@
    "context": 468259
   },
   "87f954e7-f673-4717-b70f-40daade3d72e": {
-   "offset": 2961170,
-   "new_tokens": 1239369,
-   "context": 377897
+   "offset": 3255144,
+   "new_tokens": 1266184,
+   "context": 278445
   }
  },
  "alerts": [],
- "campaign_new_tokens": 12419361
+ "campaign_new_tokens": 12446176
 }
