@@ -1,0 +1,49 @@
+index, name, memory.total [MiB], driver_version
+0, NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+1, NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+2, NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+3, NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+4, NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+5, NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+6, NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+7, NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+CUDA_VISIBLE_DEVICES=6
+=== run start 1797523280 ===
+=== haddock rc 0 1797523973 ===
+[2026-12-17 09:12:06,357 cli_analyse INFO] To view structures or download the structure files, in a terminal run the command: 
+>python -m http.server --directory /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/emref/try_005_20261217-090111/PeNi4_vs_ompC_ATCC_25922/run
+And open the link http://0.0.0.0:8000/analysis/3_emref_analysis/report.html in a web browser.
+[2026-12-17 09:12:06,357 cli_traceback INFO] Running haddock3-traceback on ./
+[2026-12-17 09:12:06,357 cli_traceback INFO] Reading input run directory
+[2026-12-17 09:12:06,359 cli_traceback INFO] All_steps: 0_topoaa, 1_flexref, 2_seletop, 3_emref
+[2026-12-17 09:12:06,362 cli_traceback INFO] Modules not to be analysed: 0_topoaa, 2_seletop
+[2026-12-17 09:12:06,362 cli_traceback INFO] Steps to trace back: 1_flexref, 3_emref
+[2026-12-17 09:12:06,365 cli_traceback INFO] Created directory: /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/emref/try_005_20261217-090111/PeNi4_vs_ompC_ATCC_25922/run/traceback
+[2026-12-17 09:12:06,365 cli_traceback INFO] Tracing back step 3_emref
+[2026-12-17 09:12:06,463 cli_traceback INFO] Tracing back step 1_flexref
+[2026-12-17 09:12:06,604 cli_traceback INFO] Output dataframe traceback/traceback.tsv created with shape (400, 6)
+[2026-12-17 09:12:06,789 cli INFO] This HADDOCK3 run took: 10 minutes and 45 seconds
+[2026-12-17 09:12:06,789 greetings INFO] Your feedback matters in Haddock3! Share your experience and help us grow:
+[2026-12-17 09:12:06,789 greetings INFO] GitHub issues: https://github.com/haddocking/haddock3/issues
+[2026-12-17 09:12:06,789 greetings INFO] BioExcel feedback: https://www.bonvinlab.org/feedback
+[2026-12-17 09:12:06,789 greetings INFO] BioExcel forum: https://ask.bioexcel.eu/c/haddock/6
+[2026-12-17 09:12:06,789 greetings INFO] BioExcel survey: https://forms.gle/6Y83f4qQgLQnon9VA
+[2026-12-17 09:12:06,789 greetings INFO] Haddock3 user manual: https://www.bonvinlab.org/haddock3-user-manual/
+[2026-12-17 09:12:06,789 cli INFO] Finished at 17/12/2026 09:12:06. Do widzenia! Adiós! La revedere!
+--- [gpu]/[emref] log lines ---
+[2026-12-17 09:11:57,101 cli_clean INFO] Compressing '../3_emref' folder
+[2026-12-17 09:11:57,101 clean_steps INFO] Cleaning output for '../3_emref' using 7 cores.
+>python -m http.server --directory /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/emref/try_005_20261217-090111/PeNi4_vs_ompC_ATCC_25922/run
+>python -m http.server --directory /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/emref/try_005_20261217-090111/PeNi4_vs_ompC_ATCC_25922/run
+[2026-12-17 09:12:06,350 cli_analyse INFO] updating paths in analysis/3_emref_analysis/capri_ss.tsv
+[2026-12-17 09:12:06,357 cli_analyse INFO] View the results in analysis/3_emref_analysis/report.html
+>python -m http.server --directory /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/emref/try_005_20261217-090111/PeNi4_vs_ompC_ATCC_25922/run
+And open the link http://0.0.0.0:8000/analysis/3_emref_analysis/report.html in a web browser.
+[2026-12-17 09:12:06,359 cli_traceback INFO] All_steps: 0_topoaa, 1_flexref, 2_seletop, 3_emref
+[2026-12-17 09:12:06,362 cli_traceback INFO] Steps to trace back: 1_flexref, 3_emref
+[2026-12-17 09:12:06,365 cli_traceback INFO] Created directory: /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/emref/try_005_20261217-090111/PeNi4_vs_ompC_ATCC_25922/run/traceback
+[2026-12-17 09:12:06,365 cli_traceback INFO] Tracing back step 3_emref
+--- perf (collect_metrics) ---
+{'pair': 'PeNi4_vs_ompC_ATCC_25922', 'module': 'emref', 'gpu_seconds': 519.245, 'n_gpus': 1, 'gpu_name': 'NVIDIA GeForce RTX 3090', 'util_median': 28.5, 'mem_peak_mib': 21274.0}
+pair,module,gpu_seconds,n_gpus,gpu_name,util_median,mem_peak_mib
+PeNi4_vs_ompC_ATCC_25922,emref,519.245,1,NVIDIA GeForce RTX 3090,28.5,21274.0
