@@ -272,3 +272,95 @@ def air_forces(X, pi, pj, bounds, coef, K, pair_dtype, block=256):
     _air_f_kernel[(B, K)](X.contiguous(), pi, pj, bounds, coef.contiguous(), F, N, K,
                           BLOCK=block, PAIR64=(pair_dtype == torch.float64), num_warps=4)
     return F
+
+
+# ---------------------------------------------------------------------------
+# AIR as tiles: restraint k's pairs are the product sel1_k x sel2_k
+# (energy.AIR builds them with meshgrid), so a program (model b, restraint k)
+# loops over [BI x BJ] tiles of sel1 x sel2: same per-pair arithmetic as
+# _air_s_kernel / _air_f_kernel, but the force on each sel1 atom is reduced
+# over the tile row and on each sel2 atom over the tile column in registers,
+# so atomics are per atom and tile, not per pair (scattered per-pair atomics
+# were the cost of the pair-list kernels, try 6).
+# ---------------------------------------------------------------------------
+@triton.jit
+def _air_tile_kernel(X, S1, S2, N1, N2, C, SOUT, F, N, K, M1, M2,
+                     BI: tl.constexpr, BJ: tl.constexpr, FORCES: tl.constexpr,
+                     PAIR64: tl.constexpr):
+    b = tl.program_id(0).to(tl.int64)
+    k = tl.program_id(1)
+    n1 = tl.load(N1 + k)
+    n2 = tl.load(N2 + k)
+    xb = X + b * N * 3
+    if FORCES:
+        c = tl.load(C + b * K + k)
+        go = c != 0.0
+    else:
+        go = n1 > 0
+    if go:
+        acc = tl.zeros([BI, BJ], dtype=tl.float64)
+        for i0 in range(0, n1, BI):
+            ri = i0 + tl.arange(0, BI)
+            mi = ri < n1
+            ii = tl.load(S1 + k * M1 + ri, mask=mi, other=0).to(tl.int64) * 3
+            xi = tl.load(xb + ii, mask=mi, other=0.0)
+            yi = tl.load(xb + ii + 1, mask=mi, other=0.0)
+            zi = tl.load(xb + ii + 2, mask=mi, other=0.0)
+            fxi = tl.zeros([BI], dtype=tl.float64)
+            fyi = tl.zeros([BI], dtype=tl.float64)
+            fzi = tl.zeros([BI], dtype=tl.float64)
+            for j0 in range(0, n2, BJ):
+                rj = j0 + tl.arange(0, BJ)
+                mj = rj < n2
+                jj = tl.load(S2 + k * M2 + rj, mask=mj, other=0).to(tl.int64) * 3
+                m2 = mi[:, None] & mj[None, :]
+                dx = xi[:, None] - tl.load(xb + jj, mask=mj, other=1.0)[None, :]
+                dy = yi[:, None] - tl.load(xb + jj + 1, mask=mj, other=0.0)[None, :]
+                dz = zi[:, None] - tl.load(xb + jj + 2, mask=mj, other=0.0)[None, :]
+                if not PAIR64:
+                    dx = dx.to(tl.float32)
+                    dy = dy.to(tl.float32)
+                    dz = dz.to(tl.float32)
+                r2 = tl.where(m2, dx * dx + dy * dy + dz * dz, 1.0)
+                inv2 = 1.0 / r2
+                inv6 = inv2 * inv2 * inv2
+                if FORCES:
+                    q = tl.where(m2, -2.0 * (c * inv6 * inv2), 0.0)
+                    fx = q * dx
+                    fy = q * dy
+                    fz = q * dz
+                    fxi += tl.sum(fx, axis=1).to(tl.float64)
+                    fyi += tl.sum(fy, axis=1).to(tl.float64)
+                    fzi += tl.sum(fz, axis=1).to(tl.float64)
+                    fb = F + b * N * 3
+                    tl.atomic_add(fb + jj, -tl.sum(fx, axis=0), mask=mj, sem="relaxed")
+                    tl.atomic_add(fb + jj + 1, -tl.sum(fy, axis=0), mask=mj, sem="relaxed")
+                    tl.atomic_add(fb + jj + 2, -tl.sum(fz, axis=0), mask=mj, sem="relaxed")
+                else:
+                    acc += tl.where(m2, inv6.to(tl.float64), 0.0)
+            if FORCES:
+                fb = F + b * N * 3
+                tl.atomic_add(fb + ii, fxi.to(F.dtype.element_ty), mask=mi, sem="relaxed")
+                tl.atomic_add(fb + ii + 1, fyi.to(F.dtype.element_ty), mask=mi, sem="relaxed")
+                tl.atomic_add(fb + ii + 2, fzi.to(F.dtype.element_ty), mask=mi, sem="relaxed")
+        if not FORCES:
+            tl.store(SOUT + b * K + k, tl.sum(tl.sum(acc, axis=1), axis=0))
+
+
+def air_tiles(X, sel, K, pair_dtype, coef=None, BI=32, BJ=64):
+    """sel = (S1 (K, M1), S2 (K, M2), n1 (K,), n2 (K,)) int32 device tensors.
+    coef None -> S (B, K) float64 (sum of r^-6); else forces (B*N, 3)."""
+    B, N = X.shape[0], X.shape[1]
+    S1, S2, n1, n2 = sel
+    Xc = X.contiguous()
+    p64 = pair_dtype == torch.float64
+    if coef is None:
+        out = torch.zeros(B, K, device=X.device, dtype=torch.float64)
+        _air_tile_kernel[(B, K)](Xc, S1, S2, n1, n2, out, out, out, N, K, S1.shape[1],
+                                 S2.shape[1], BI=BI, BJ=BJ, FORCES=False, PAIR64=p64,
+                                 num_warps=4)
+        return out
+    F = torch.zeros(B * N, 3, device=X.device, dtype=pair_dtype)
+    _air_tile_kernel[(B, K)](Xc, S1, S2, n1, n2, coef.contiguous(), F, F, N, K, S1.shape[1],
+                             S2.shape[1], BI=BI, BJ=BJ, FORCES=True, PAIR64=p64, num_warps=4)
+    return F

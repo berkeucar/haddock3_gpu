@@ -1,0 +1,23 @@
+{
+ "window": [
+  -Infinity,
+  Infinity
+ ],
+ "devices_filter": [
+  "3"
+ ],
+ "gpus": {
+  "3": {
+   "name": "NVIDIA GeForce RTX 3090",
+   "uuid": "GPU-4ebe3185-55ad-7f2c-5324-d09cc0aa445b",
+   "samples": 674,
+   "util_median": 0.0,
+   "util_mean": 33.5727002967359,
+   "frac_samples_ge70": 0.33086053412462907,
+   "mem_peak_mib": 20218.0,
+   "mem_total_mib": 24576.0
+  }
+ },
+ "util_median_over_job_gpus": 0.0,
+ "mem_peak_mib_max": 20218.0
+}

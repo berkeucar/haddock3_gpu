@@ -196,8 +196,10 @@
    "desc": "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/try6.sh",
    "kind": "try",
    "n": 6,
+   "note": "symmetric list 30x faster pair kernel; timing pass ran old code (edit race)",
    "partition": "gpu3090short",
-   "result": null,
+   "recorded": "2026-12-16 17:46:28",
+   "result": "success",
    "stage": "flexref",
    "submitted": "2026-12-16 17:29:30"
   },

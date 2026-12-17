@@ -163,6 +163,34 @@ class BatchAIR:
         self.up, self.lo = air.up.to(device, dtype), air.lo.to(device, dtype)
         self.active = torch.as_tensor(np.asarray(active), device=device).to(dtype)
         self.use_triton = False        # set by BatchPotential
+        # tile form of the pairs (kernels_triton.air_tiles): restraint k's
+        # pairs are sel1_k x sel2_k in meshgrid order; None if not
+        self.sel = None
+        pi_np, pj_np = air.pi.cpu().numpy(), air.pj.cpu().numpy()
+        b = np.concatenate([[0], np.cumsum(cnt)])
+        s1s, s2s, ok = [], [], True
+        for k in range(self.K):
+            i_blk, j_blk = pi_np[b[k]:b[k + 1]], pj_np[b[k]:b[k + 1]]
+            s1 = i_blk[np.sort(np.unique(i_blk, return_index=True)[1])]
+            s2 = j_blk[np.sort(np.unique(j_blk, return_index=True)[1])]
+            mi, mj = np.meshgrid(s1, s2, indexing="ij")
+            if mi.size != len(i_blk) or not (np.array_equal(mi.ravel(), i_blk)
+                                             and np.array_equal(mj.ravel(), j_blk)):
+                ok = False
+                break
+            s1s.append(s1)
+            s2s.append(s2)
+        if ok:
+            M1 = max(1, max(len(v) for v in s1s))
+            M2 = max(1, max(len(v) for v in s2s))
+            S1 = np.zeros((self.K, M1), np.int32)
+            S2 = np.zeros((self.K, M2), np.int32)
+            for k in range(self.K):
+                S1[k, :len(s1s[k])] = s1s[k]
+                S2[k, :len(s2s[k])] = s2s[k]
+            T = lambda a: torch.as_tensor(a, device=device)  # noqa: E731
+            self.sel = (T(S1), T(S2), T(np.array([len(v) for v in s1s], np.int32)),
+                        T(np.array([len(v) for v in s2s], np.int32)))
 
     @staticmethod
     def _soft(x, sw, asy):
@@ -180,7 +208,11 @@ class BatchAIR:
         if not self.K:
             return torch.zeros(B, device=self.dev, dtype=self.dt), None
         tri = self.use_triton
-        if tri:
+        tiles = tri and self.sel is not None
+        if tiles:
+            from .kernels_triton import air_tiles
+            S = air_tiles(X, self.sel, self.K, self.pdt).to(self.dt)
+        elif tri:
             from .kernels_triton import air_forces, air_sums
             S = air_sums(X, self.pi, self.pj, self.bounds, self.K, self.pdt).to(self.dt)
         else:
@@ -199,6 +231,9 @@ class BatchAIR:
             return E, None
         dEdR = scale * self.active * (du - dl)
         coef = (dEdR * 0.5 * S.pow(-7.0 / 6.0)).to(self.pdt)          # (B, K)
+        if tiles:
+            F = air_tiles(X, self.sel, self.K, self.pdt, coef=coef)
+            return E, F.reshape(B, N, 3).to(self.dt)
         if tri:
             F = air_forces(X, self.pi, self.pj, self.bounds, coef, self.K, self.pdt)
             return E, F.reshape(B, N, 3).to(self.dt)

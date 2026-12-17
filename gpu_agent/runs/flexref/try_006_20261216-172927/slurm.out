@@ -61,3 +61,16 @@ initial EM done: mean E -433.5 -> -2028.3
 hightemp: last cycle bath 2000 K, T mean 1988 [1969, 2000]
 cool1: last cycle bath 500 K, T mean 505 [496, 515]
 cool2: last cycle bath 50 K, T mean 77 [58, 168]
+cool3: last cycle bath 50 K, T mean 60 [57, 65]
+final EM done: mean E -2010.3 -> -2778.7
+timing pass B=400: init 21.1 s; hightemp 100 ms/step(+20s); cool1 80 ms/step(+13s); cool2 173 ms/step(+17s); cool3 559 ms/step(+39s); em_initial 674 ms/step(+0s); em_final 616 ms/step(+0s); projected FULL 60.9 min; stats {'pair_builds': 24, 'force_evals': 381, 'list_violations': 0, 'max_disp_at_check': 0.9665166963753506, 'graph_captures': 41, 'graph_capture_s': 33.004175424575806}
+initial EM done: mean E -399.1 -> -1969.9
+hightemp: last cycle bath 2000 K, T mean 1988 [1969, 1998]
+cool1: last cycle bath 500 K, T mean 505 [496, 515]
+cool2: last cycle bath 50 K, T mean 77 [63, 125]
+cool3: last cycle bath 50 K, T mean 61 [57, 64]
+final EM done: mean E -1948.0 -> -2758.1
+timing pass B=200: init 10.5 s; hightemp 43 ms/step(+5s); cool1 43 ms/step(+7s); cool2 83 ms/step(+8s); cool3 267 ms/step(+19s); em_initial 297 ms/step(+0s); em_final 397 ms/step(+0s); projected FULL 29.4 min; stats {'pair_builds': 24, 'force_evals': 381, 'list_violations': 0, 'max_disp_at_check': 0.9371903005994577, 'graph_captures': 41, 'graph_capture_s': 17.338078260421753}
+budget: 15.2 min left; chosen full-run B=0 (projected nan min)
+NO full run this try (timing only)
+[t+674s] done
