@@ -1,69 +1,98 @@
 # Handoff
 
-Written 2026-12-17 ~03:35 (session 11). stage0_baseline PASSED. rigidbody
-FAILED. flexref **BLOCKED — awaiting user review** (tries 10/12, validations
-1/3; 2 tries + 2 validations left). emref/integration pending.
-PROGRESS.md "## flexref ... VERDICT: FAIL" is the detailed record.
+Written 2026-12-17 ~13:55 (session 14). This session stopped because
+`gpu_agent/STOP` appeared at 13:46. It is empty, and no frozen file changed
+(git status clean apart from token_usage.json), so the user most likely created
+it. **Do not delete STOP.** Start again only once it is gone.
 
-## THE OPEN DECISION (do this first)
-flexref validation 1/3 (job 9980650, runs/flexref/validation_001_20261216-222622)
-finished clean: **Gate 1 PASS, Gate 2 PASS (16.1x, util 100%, 21.3 GiB), Gate 3
-FAIL.** The GPU scores ~10 kcal/mol BETTER than CNS (fr_score_median -10.1,
-fr_paired_dscore_median -10.7; both ~2.2sigma beyond margin; p_bias 1.8e-4).
-L-RMSD metrics pass. The GPU packs the peptide tighter into the interface
-(+78 A^2 BSA, better vdw/elec/desolv/air; higher bonded strain). Full analysis:
-runs/flexref/eval/REPORT.md.
+Ledger: stage0_baseline PASSED, rigidbody FAILED, flexref **BLOCKED** (waiting
+for the user's answer in DECISIONS.md, still empty at 13:25), **emref ACTIVE**:
+tries 5/12, validations 1/3, integration pending.
 
-I emailed the user **action-needed** and marked the stage **blocked**. They
-answer in `state/DECISIONS.md` (currently empty). Two options I gave them:
- (a) ACCEPT better-scoring behaviour -> `ledger.py finish flexref passed
-     "accepted by user <date>"`, then do emref.
- (b) FIX: implement CNS-style high-T velocity reassignment at stage starts and
-     re-validate (2 tries + 2 vals left).
+## emref: where things stand
+- Gate 1 parity PASSED earlier (try 3; 220 dev models, every term r=1.0).
+- **Validation 1/3** (job 9981386) = FAIL, recorded:
+  - 12/16 pairs ran clean. The 4 sltY pairs (6.4k atoms) died with CUDA OOM:
+    a fixed batch of 200 did not fit at that size.
+  - evaluate.py perf on the 12 pairs: speedup **2.26x** (needs 5x) FAIL;
+    util 78.5% pass; memory 21.4 GiB pass.
+  - Gate 3 was not computed. Frozen collect_metrics `pairs` crashes when arms
+    are missing, so **no Gate 3 numbers have been seen**.
+  - Files: runs/emref/eval/validation_001/perf.{json,md}. The user got an
+    `info` email.
+- **Pre-commitment** (PROGRESS.md, written before any Gate 3 data): the
+  revision for validation 2/3 is PERFORMANCE AND MEMORY ONLY. No change to the
+  energy function, EM protocol or step counts. Keep to it.
+- **Revision: implemented, CPU-verified, committed (4e3bf5d5). Not yet run on
+  a GPU.**
+  - emref/gpu/zxcgr_torch.py: ZXCGR with its vectors on the GPU. selftest vs
+    BatchZXCGR: dx 6e-12, ier/ncalls identical.
+  - kernels_triton CDIE switch (cdie_shift in the fused kernel). batch_pot:
+    Triton for both elec modes, and `build_pairs_compact` (int32 indices,
+    per-chunk filtering). It is opt-in via `pot.compact_pairs`; flexref
+    still uses its validated build_pairs.
+  - protocol.em_stage: device ZXCGR plus per-stage stats in the log (evals,
+    list builds, pairs, build/eval/zxcgr seconds). H3GPU_HOST_ZXCGR=1 gives
+    the old path.
+  - engine: batch size set from the atom count (budget 3e8 symmetric pairs at
+    450/atom: 4.2k atoms -> 3x134, 6.4k atoms -> 4x100). Surface, REMARKs and
+    PDB writing run in a spawn pool of ncores-1 CPU workers, overlapping the
+    next batch's EM.
+  - CPU tests all PASS (runs/emref/dev/t_em_device_cpu.log): compact lists ==
+    old lists; Triton cdie == PyTorch; full EM energy_forces Triton ==
+    PyTorch; device ZXCGR == host ZXCGR. Module smoke: pool and in-process
+    PDBs identical except the DATE line.
+- Expected speed: dev PeNi4 has 1.35M symmetric pairs per model. Try 6 of
+  flexref measured ~13G pairs/s for this kernel, so the EM should take tens of
+  seconds per pair. That is an estimate, not a measurement.
 
-**At the start of the next session: read DECISIONS.md and act on their answer.**
-If still empty, do NOT guess and do NOT start emref (it reuses this kernel and
-inherits the same velocity-init question). Wait / work only on things their
-answer cannot invalidate.
+## EXACT NEXT ACTION (try 6/12), once STOP is gone
+```
+bin/submit_job.sh emref try gpu3090short --gpus 2 --cpus 16 --mem 64G -- \
+  bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/emref/eval/scripts/em_dev_try.sh \
+  "PeNi4_vs_ompC_ATCC_25922 LoGi1_vs_sltY_BAA_2469" 8
+```
+(Use ABSOLUTE script paths: jobs start in the repo root. Tries 1 and 4 were
+wasted on path and cfg mistakes.)
+em_dev_try.sh does the following:
+1. Takes a src snapshot.
+2. Runs t_em_device.py on the GPU: lists, Triton cdie, full energy
+   Triton-vs-PyTorch, device-vs-host ZXCGR at 50 steps.
+3. Runs the real module on both dev pairs, one per GPU, 400 models each.
+   LoGi1/sltY at 6.4k atoms was the OOM case.
+4. Runs per-pair collect_metrics perf.
 
-## If the user chose (b) FIX — the candidate and how to test it
-Hypothesis for the +10 kcal: the GPU draws Maxwell velocities at the stage BATH
-temperature (`batch_tad.maxwell_u_batch`, called in `batch_md.stage`), while CNS
-`reassign true` injects Cartesian Maxwell at a very high effective T (hot 5e5 K,
-cool1 5.7e5 K, cool2 1.9e5 K, cool3 0.8 K — measured from CNS logs), erased by
-tcoupling in ~5-10 steps. A calmer start -> tighter settle. The fix = reproduce
-CNS's reassignment:
-- `tad.cns_reassign` + `reassign_plan` exist (reconstructed by probing the CNS
-  binary; TAD_NOTES.md item 3) but are **UNVERIFIED on the full system** (base-
-  group rule for small trees unpinned). Verify them first against CNS on a dev
-  model (a deterministic known-velocity probe) before trusting them.
-- The dev-pair bias is only -4.3 (within margin), so you CANNOT confirm a fix
-  on dev pairs by the gate; you can only check (i) cns_reassign reproduces CNS's
-  velocity map, and (ii) the dev-pair paired dscore moves toward 0. Confirming
-  on the held-out panel is a validation submission (2 left) and must not be
-  iterated (p-hacking; STATS_PLAN §7.2) — one principled change, one validation.
-- Simpler alternative worth weighing: CNS's high-T kick is erased in ~10 steps;
-  maybe the bias is from the ABSENCE of that transient disruption. A cheaper
-  test: draw Maxwell at a high T (e.g. match CNS's per-stage reassign T) WITHOUT
-  the full Cartesian-reassign machinery, and see if the dev-pair score shifts.
+Read in the output:
+- the `[gpu] EMk:` stats lines
+- `GPU terms` per batch, and the `finishing ... waited` line
+- speedup = cpu_emref_s / gpu_seconds in each pair's perf.csv
+- peak memory, which must be < 23,000 MiB
 
-## State of the code (all committed on gpu-dev, pushed)
-- flexref GPU path validated at commit af718df; HEAD is 83218a2 (= af718df +
-  the eval report/review-list/email, no src change). The validated code:
-  TADBatchTree (prefix-sum tree sums, default), CNS-identical torsion trees for
-  disulfide loops + prolines, pair kernel padding-lane fix, gpu_batch=200 +
-  gpu_mem_gib=20.5 allocator cap. All GPU equality tests pass (try 10).
-- runs/flexref/eval/: parity, perf, stats (.json/.md), REPORT.md, REVIEW_LIST.md,
-  email_flexref.txt — all committed.
+If speed is still short of 5x, the stats show where the time goes: list
+builds (cut list_cut 10.5->9.5?), eval, zxcgr syncs, or the GPU terms / free
+EM in _finish_batch. Each fix must be perf-only.
+
+## Then validation 2/3
+```
+bin/submit_job.sh emref validation gpuA6000 --gpus 4 --cpus 32 --hours 3 -- \
+  bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/emref/eval/scripts/em_validation.sh
+```
+em_validation.sh now passes ncores 8 per lane (H3GPU_NCORES). Validation 1
+had only 8 CPUs shared by 4 lanes, which slowed setup. Afterwards:
+1. `em_val_post.sh <valdir> 4`
+2. evaluate.py perf + stats, which is the verdict
+3. REPORT.md with a "For human review" section, updating
+   runs/emref/eval/REVIEW_LIST.md with the new files: zxcgr_torch.py, the
+   Triton CDIE branch, build_pairs_compact, finish_model
+4. email, then `ledger.py finish emref`
 
 ## Ruled out / learned
-- The +10 kcal is NOT a scoring bug: Gate 1 parity passes on given coordinates.
-  It is a trajectory/sampling difference.
-- It is NOT a few outliers: 15/16 pairs, per-model paired median -10.3 (n=6392).
-- It is NOT the peptide drifting off: L-RMSD metrics pass (gpu as near-native as
-  a CPU reseed).
-- Dev pairs underestimate it (-4.3 vs -10.7): small/rigid peptide. Any future
-  dev-only check will look better than validation.
+- The emref util criterion passes even with host ZXCGR: the module-window
+  util was 78.5%. Speed is the one failing Gate 2 criterion.
+- CNS `minimize powell nstep=0` minimises to convergence. This is why the
+  parity harness removes that line; see PROGRESS try 2.
+- The 9_smoke_cpu_w* folders inside runs/emref/try_005_*/.../run/ are leftovers
+  from my smoke test and are harmless.
 
 ## In-flight jobs
-- None. Validation 1/3 (9980650) COMPLETED and recorded.
+- None.

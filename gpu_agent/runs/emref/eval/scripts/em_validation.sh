@@ -46,7 +46,7 @@ run_pair() {   # run_pair PAIR GPU
   local pair=$1 gpu=$2 R=$out/$1
   mkdir -p $R
   python -W ignore $GA/runs/stage0_baseline/eval/scripts/prep_arm.py --pair $pair \
-      --arm emref_only --offset 0 --out $R/run --ncores 4 > $R/prep.log 2>&1 \
+      --arm emref_only --offset 0 --out $R/run --ncores ${H3GPU_NCORES:-8} > $R/prep.log 2>&1 \
       || { echo "PREP FAILED $pair"; return 1; }
   python - $R/arm.cfg <<'PY'
 import sys

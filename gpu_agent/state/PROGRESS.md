@@ -1225,3 +1225,11 @@ build_pairs (one-sided and symmetric, identical tensors); Triton cdie == PyTorch
 max|dX| 9e-13 A, max|dE| 4e-11. Module smoke (t_em_module_smoke.py, real
 run_emref_gpu on 5 try-5 models, CPU): pool vs in-process PDBs identical except
 the DATE line.
+CPU re-check incl. new test [4] (full EM energy_forces, Triton vs PyTorch,
+emref scales): max|dE| 1.6e-11, max|dF| 9.5e-6 of 394 -> PASS (all 4 PASS).
+Committed 4e3bf5d5. em_validation.sh: ncores 8 per lane (validation 1 ran 4
+lanes on 8 CPUs total).
+
+## session 14 STOPPED 13:55 — gpu_agent/STOP appeared (13:46, empty; no frozen
+file changed). Try 6 (dev GPU run of the revision) NOT submitted. Handoff written
+with the exact command. No jobs in flight.
