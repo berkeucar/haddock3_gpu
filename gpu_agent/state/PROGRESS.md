@@ -838,3 +838,39 @@ result     : ran from a snapshot of src/ (new, so edits cannot leak into a
   Gate-1 scoring path keeps the original code. Tiled AIR kernel (restraint k
   = sel1 x sel2 tiles, per-atom/tile atomics): == PyTorch (fp64 1e-12, fp32
   dF 2e-6, interpret mode).
+
+## flexref try 8/12 — 2026-12-16 17:50 — production path check + 400-model module run
+job        : 9980258 gpu3090short runs/flexref/try_008_20261216-175034 (28 min)
+result     : t_batch_pot.py on GPU (Triton, symmetric lists, tiled AIR vs the
+             independent MDPotential): BATCH POT PASS (E <= 2e-11, F <= 2e-12,
+             TAD wrenches <= 1e-13). Module, all 400 dev PeNi4 models at B=400,
+             full protocol: TIMED OUT in cool3. Stage wall times: setup 2 s,
+             initial EM 59 s, hightemp 2.7 min (82 ms/step), cool1 3.0 min
+             (90 ms/step), cool2 13.5 min (202 ms/step -- no faster than try 4
+             although cool2's pair kernel is 30x faster now: unexplained), cool3
+             > 7 min unfinished. Projected full ~40-50 min = ~8-9x vs CNS 383 min.
+             GPU util median 100 %. Peak memory 23,654 MiB > the 23,000 MiB of
+             Gate 2.
+conclusion : speed is above the 5x of Gate 2 on this pair, but (a) memory must
+             come down, (b) a 16-pair validation (200 h of CNS) in one 6-h job
+             needs ~4 GPUs at >= 10x or ~8 GPUs at ~9x (3090 nodes have <= 4
+             free GPUs tonight), (c) the module log did not say where cool2's
+             time goes.
+- Since (no try): per-stage instrumentation in batch_md (ms/step excluding
+  capture, graph captures, pair rebuild count/time, peak allocated/reserved
+  memory; EM peaks) logged by the module; allocator cap (new gpu_mem_gib,
+  default 20.5 GiB, torch set_per_process_memory_fraction); gpu_batch default
+  400 -> 200 (try 4: per-model throughput at B=100 equals B=400, the GPU is
+  saturated). Torsion-tree sizes (t_treesize.py, PeNi4): fle G=60 D=71 depth
+  29; side G=77-109 D=120; back G=99-161 D=172 depth <= 54. A Jacobi-scaled
+  fp32 Cholesky + fp64 refinement is NOT safe for the back tree (cond 1.3e7
+  after scaling; 3 refinements only reach 1e-6) -> fp64 kept.
+
+## flexref try 9/12 — 2026-12-16 21:12 — measurement try, 2 GPUs
+hypothesis : the instrumented log shows where cool2/cool3 time and memory go;
+             the batch/allocator change keeps peak memory < 23,000 MiB.
+job        : 9980563 gpu3090short runs/flexref/try_009_* (2 GPUs)
+plan       : lane A: real module, 200 dev PeNi4 models (prep_arm.py as the
+             validation), full protocol; lane B: eager profile cool2/cool3 at
+             B=200, then LoGi1 (largest dev system) timing passes B=200/100 +
+             a full run with what is left.

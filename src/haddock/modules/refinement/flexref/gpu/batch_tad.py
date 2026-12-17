@@ -189,7 +189,18 @@ class TADBatch:
         return S * self.vmask[..., None]
 
     def body_velocities(self, S, qd):
-        return torch.einsum("bgd,bdk->bgk", self.anc, S * qd[..., None])
+        return self._anc_sum(S * qd[..., None])
+
+    # sums over the tree (dense 0/1 ancestor matrix; TADBatchTree overrides)
+    def _anc_sum(self, x):
+        """(B, D, k) per-dof values -> (B, G, k): for every group, the sum over
+        the dofs of the groups on its root path (itself included)."""
+        return torch.einsum("bgd,bdk->bgk", self.anc, x)
+
+    def _sub_sum(self, w):
+        """(B, G, k) per-group values -> (B, D, k): for every dof, the sum over
+        the groups of the subtree of the dof's group (itself included)."""
+        return torch.einsum("bdg,bgk->bdk", self.sub, w)
 
     # --------------------------------------------------------------- dynamics
     def inertias(self, x):
@@ -219,7 +230,8 @@ class TADBatch:
     crf = staticmethod(TADSystem.crf)
 
     def mass_matrix(self, Ig, S):
-        Ic = torch.einsum("bdg,bgij->bdij", self.sub, Ig)
+        B, G, D = self.B, self.G, self.ndof_total
+        Ic = self._sub_sum(Ig.reshape(B, G, 36)).reshape(B, D, 6, 6)
         F = mv(Ic, S)
         P = S @ F.transpose(1, 2)
         Ms = P * self.descs
@@ -233,14 +245,14 @@ class TADBatch:
         Vp = V[self.bi, self.jpar]
         c = torch.zeros(B, self.ndof_total, 6, device=self.dev, dtype=self.dt)
         c[:, nb6:] = self.crm(Vp, S[:, nb6:]) * qd[:, nb6:, None]
-        abias = torch.einsum("bgd,bdk->bgk", self.anc, c)
+        abias = self._anc_sum(c)
         IV = mv(Ig, V)
         fb = mv(Ig, abias) + self.crf(V, IV)
         wr = torch.cat([torch.cross(x, F_atoms, dim=-1), F_atoms], -1)
         fe = torch.zeros(B * G, 6, device=self.dev, dtype=self.dt)
         fe.index_add_(0, self.gflat, wr.reshape(-1, 6))
         fe = fe.reshape(B, G, 6)
-        tau = (S * torch.einsum("bdg,bgk->bdk", self.sub, fe * KCAL - fb)).sum(-1)
+        tau = (S * self._sub_sum(fe * KCAL - fb)).sum(-1)
         if getattr(self, "_mkey", None) is Ig:
             M, L = self._mval              # same positions as the previous call
         else:
@@ -399,3 +411,110 @@ class TADBatchFast(TADBatch):
         I[..., 3:, :3] = -H
         I[..., 3:, 3:] = m * eye
         return I
+
+
+# ---------------------------------------------------------------------------
+# Tree sums by prefix sums (same mechanics as TADBatchFast; AI-written, not yet
+# reviewed by a human). In a POSTORDER layout of each model's groups (children
+# before their parent, every tree contiguous) the subtree of group g is the
+# contiguous range [pos(g) - size(g) + 1, pos(g)], so
+#   subtree sums  _sub_sum: difference of two entries of a prefix sum over the
+#                 groups in postorder (O(G) per model instead of O(D G));
+#   path sums     _anc_sum: "range add, point query": every dof d adds its
+#                 value over the range of its group's subtree (+x at the range
+#                 start, -x one past its end), and the prefix sum at pos(g)
+#                 collects exactly the dofs whose subtree contains g, i.e. the
+#                 dofs of g's root path.
+# Identical sums to the dense 0/1 products up to the order of the additions
+# (round-off). Trees are laid out smallest total mass first, so a prefix never
+# carries the large inertia of a receptor core into a small subtree's
+# difference. Checked against TADBatchFast in scripts/cnstad/t_tad_tree.py.
+# ---------------------------------------------------------------------------
+class TADBatchTree(TADBatchFast):
+    def __init__(self, trees, masses, device="cpu", dtype=torch.float64):
+        super().__init__(trees, masses, device, dtype)
+        B, G, D, Gm = self.B, self.G, self.ndof_total, self.Gm
+        m = np.asarray(masses, float)
+        perm = np.zeros((B, G), np.int64)          # postorder position -> group
+        lo = np.zeros((B, G), np.int64)            # subtree range [lo, hi) per group
+        hi = np.zeros((B, G), np.int64)
+        pos = np.zeros((B, G), np.int64)
+        dg = np.full((B, D), Gm, np.int64)
+        for b, tr in enumerate(trees):
+            ng, par = tr.ngroups, tr.parent
+            children = [[] for _ in range(ng)]
+            for g in tr.order:                     # tr.order: parents first
+                if par[g] >= 0:
+                    children[par[g]].append(g)
+            gm = np.bincount(tr.group, weights=m, minlength=ng)
+            roots = [g for g in tr.order if par[g] < 0]
+            tot = {}
+            for r in roots:                        # total mass of each tree
+                st, s_ = [r], 0.0
+                while st:
+                    h = st.pop()
+                    s_ += gm[h]
+                    st.extend(children[h])
+                tot[r] = s_
+            out = []
+            size = np.ones(ng, np.int64)
+            for r in sorted(roots, key=lambda r: tot[r]):
+                st = [(r, False)]                  # iterative postorder
+                while st:
+                    h, done = st.pop()
+                    if done:
+                        out.append(h)
+                        size[h] = 1 + sum(size[c] for c in children[h])
+                        continue
+                    st.append((h, True))
+                    for c in reversed(children[h]):
+                        st.append((c, False))
+            assert len(out) == ng
+            rest = [g for g in range(G) if g >= ng]    # unused slots + dummy (last)
+            order = out + rest
+            perm[b] = order
+            p_of = np.empty(G, np.int64)
+            p_of[order] = np.arange(G)
+            pos[b] = p_of
+            sz = np.ones(G, np.int64)
+            sz[:ng] = size
+            hi[b] = p_of + 1
+            lo[b] = p_of + 1 - sz
+            joints = [g for g in tr.order if par[g] >= 0]
+            for k, bg in enumerate(tr.bases):
+                dg[b, 6 * k:6 * k + 6] = bg
+            for k, g in enumerate(joints):
+                dg[b, 6 * self.nb + k] = g
+        T = lambda a: torch.as_tensor(a, device=self.dev)  # noqa: E731
+        self.t_perm = T(perm)
+        self.t_pos = T(pos)
+        bi = np.arange(B)[:, None]
+        # per dof: its group's subtree range (padded dofs -> the dummy's own
+        # one-slot range; their values are masked to zero anyway)
+        self.d_lo = T(lo[bi, dg])
+        self.d_hi = T(hi[bi, dg])
+        G1 = G + 1
+        off = T(np.arange(B))[:, None] * G1
+        self.d_lo_flat = (self.d_lo + off).reshape(-1)
+        self.d_hi_flat = (self.d_hi + off).reshape(-1)
+
+    def _sub_sum(self, w):
+        B, G = self.B, self.G
+        k = w.shape[-1]
+        wp = w.gather(1, self.t_perm[..., None].expand(B, G, k))
+        P = torch.cat([torch.zeros(B, 1, k, device=w.device, dtype=w.dtype),
+                       torch.cumsum(wp, dim=1)], 1)                     # (B, G+1, k)
+        out = (P.gather(1, self.d_hi[..., None].expand(-1, -1, k))
+               - P.gather(1, self.d_lo[..., None].expand(-1, -1, k)))
+        return out * self.vmask[..., None]
+
+    def _anc_sum(self, x):
+        B, G, D = self.B, self.G, self.ndof_total
+        k = x.shape[-1]
+        x = x * self.vmask[..., None]
+        diff = torch.zeros(B * (G + 1), k, device=x.device, dtype=x.dtype)
+        xf = x.reshape(B * D, k)
+        diff.index_add_(0, self.d_lo_flat, xf)
+        diff.index_add_(0, self.d_hi_flat, -xf)
+        C = torch.cumsum(diff.reshape(B, G + 1, k), dim=1)
+        return C.gather(1, self.t_pos[..., None].expand(B, G, k))

@@ -10,6 +10,7 @@ flexible segments/trees, own Maxwell draws from a per-run generator). The
 single-model driver stays the readable reference; t_batch_md.py compares the
 two.
 """
+import os
 import time
 
 import numpy as np
@@ -25,6 +26,9 @@ from . import schedule as SCH
 from . import ssdihed as SSD
 from . import tad_topology as TT
 from .tad import TADState, rkn4_step
+
+
+TAD_DEFAULT = "fast"
 
 
 def initial_em_scales(params):
@@ -152,7 +156,12 @@ class BatchFlexref:
             s5 = TT.store5(self.sel, Xn[b], self.segids, self.fle, st.tree)
             lab = TT.torsiontop_groups(self.ff.top, s5, self.segids)
             trees.append(TT.build_tree(self.ff, lab))
-        cls = BT.TADBatchFast if self.fast else BT.TADBatch
+        # TAD bookkeeping: "tree" (prefix-sum tree sums, TADBatchTree),
+        # "fast" (dense 0/1 ancestor products, TADBatchFast) or the plain
+        # TADBatch; H3GPU_TAD overrides the default
+        kind = os.environ.get("H3GPU_TAD", TAD_DEFAULT) if self.fast else "dense"
+        cls = {"tree": BT.TADBatchTree, "fast": BT.TADBatchFast, "dense": BT.TADBatch}[kind]
+        self.tad_kind = kind
         sysb = cls(trees, self.masses, device=self.dev, dtype=self.dt)
         group = sysb.group
         self.pot.set_tad_subset(group)

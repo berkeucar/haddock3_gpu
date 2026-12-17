@@ -1,0 +1,11 @@
+index, name, memory.total [MiB]
+0, NVIDIA GeForce RTX 3090, 24576 MiB
+1, NVIDIA GeForce RTX 3090, 24576 MiB
+2, NVIDIA GeForce RTX 3090, 24576 MiB
+3, NVIDIA GeForce RTX 3090, 24576 MiB
+4, NVIDIA GeForce RTX 3090, 24576 MiB
+5, NVIDIA GeForce RTX 3090, 24576 MiB
+6, NVIDIA GeForce RTX 3090, 24576 MiB
+7, NVIDIA GeForce RTX 3090, 24576 MiB
+haddock from /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/try_009_20261216-211222/src_snapshot/haddock/__init__.py
+GPUs: 0 7
