@@ -21,6 +21,7 @@ mkdir -p $out/src_snapshot
 tar -C $GA/../src --exclude=__pycache__ -cf - haddock | tar -C $out/src_snapshot -xf -
 (cd $GA/.. && git rev-parse HEAD && git status --short src | head -20) > $out/src_snapshot/GIT_STATE.txt
 export PYTHONPATH=$out/src_snapshot
+export H3GPU_GA=$GA      # parity.py finds gpu_agent/ through this when run from a copy
 export PATH=$GA/env/bin:$PATH OMP_NUM_THREADS=4
 nvidia-smi --query-gpu=index,name,memory.total,driver_version --format=csv
 IFS=',' read -ra GPUS <<< "${CUDA_VISIBLE_DEVICES:?no GPUs}"

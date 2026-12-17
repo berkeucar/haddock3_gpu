@@ -1,0 +1,46 @@
+Traceback (most recent call last):
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/t_bench.py", line 102, in <module>
+    main()
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/t_bench.py", line 44, in main
+    PAR, rbp, work, params, names, seeds, run = TD.setup(a)
+                                                ^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/try_dev.py", line 60, in setup
+    params, names, seeds = PAR.setup(a.pair, work)
+                           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/try_007_20261216-174636/src_snapshot/haddock/modules/refinement/flexref/gpu/parity.py", line 77, in setup
+    run = Path(rbp.pair_row(pair)["haddock_run"])
+               ^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/try_007_20261216-174636/src_snapshot/haddock/modules/sampling/rigidbody/gpu/parity.py", line 56, in pair_row
+    held = set((GA / "panels" / "validation_pairs.txt").read_text().split())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/.conda/envs_dir/docking/lib/python3.11/pathlib.py", line 1058, in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/.conda/envs_dir/docking/lib/python3.11/pathlib.py", line 1044, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/try_007_20261216-174636/gpu_agent/panels/validation_pairs.txt'
+Traceback (most recent call last):
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/try_dev.py", line 286, in <module>
+    main()
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/try_dev.py", line 282, in main
+    {"prep": cmd_prep, "run": cmd_run, "write": cmd_write}[a.mode](a)
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/try_dev.py", line 97, in cmd_run
+    PAR, rbp, work, params, names, seeds, run = setup(a)
+                                                ^^^^^^^^
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/try_dev.py", line 60, in setup
+    params, names, seeds = PAR.setup(a.pair, work)
+                           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/try_007_20261216-174636/src_snapshot/haddock/modules/refinement/flexref/gpu/parity.py", line 77, in setup
+    run = Path(rbp.pair_row(pair)["haddock_run"])
+               ^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/try_007_20261216-174636/src_snapshot/haddock/modules/sampling/rigidbody/gpu/parity.py", line 56, in pair_row
+    held = set((GA / "panels" / "validation_pairs.txt").read_text().split())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/.conda/envs_dir/docking/lib/python3.11/pathlib.py", line 1058, in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/.conda/envs_dir/docking/lib/python3.11/pathlib.py", line 1044, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/try_007_20261216-174636/gpu_agent/panels/validation_pairs.txt'

@@ -293,7 +293,7 @@ def finish_batch(bf, gt, Xfin, seeds, params, log=print):
     fin = BM.final_em_scales(bf.sched)
     # Gate-1 terms (vdw/elec intermolecular, bonded, air at cool3-end, bsa, desolv)
     Xn = X.cpu().numpy()
-    terms = [gt.terms(Xn[b], int(seeds[b])) for b in range(B)]
+    terms = [gt.terms(Xn[b], int(seeds[b]), fast_surface=True) for b in range(B)]
     rms4 = bonded_rmsdev(gt.fft, X.to(gt.dev))
     cdE, cdrms, cdnv = cdih_report(pot.cdih, X, fin.cdih_scale)
     act = np.stack([gt.active(int(s)) for s in seeds])

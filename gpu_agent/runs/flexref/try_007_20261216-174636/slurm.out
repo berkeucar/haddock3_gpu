@@ -1,0 +1,30 @@
+name, memory.total [MiB]
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+haddock from /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/try_007_20261216-174636/src_snapshot/haddock/__init__.py
+[t+3s] 1. BatchPotential (production GPU path) vs MDPotential reference
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/cnstad/t_batch_pot.py", line 35, in <module>
+    params, names, seeds = PAR.setup(pair, work)
+                           ^^^^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/try_007_20261216-174636/src_snapshot/haddock/modules/refinement/flexref/gpu/parity.py", line 77, in setup
+    run = Path(rbp.pair_row(pair)["haddock_run"])
+               ^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/try_007_20261216-174636/src_snapshot/haddock/modules/sampling/rigidbody/gpu/parity.py", line 56, in pair_row
+    held = set((GA / "panels" / "validation_pairs.txt").read_text().split())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/.conda/envs_dir/docking/lib/python3.11/pathlib.py", line 1058, in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/.conda/envs_dir/docking/lib/python3.11/pathlib.py", line 1044, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/try_007_20261216-174636/gpu_agent/panels/validation_pairs.txt'
+[t+67s] 2. bench B=400
+[t+71s] 3. timing pass + full run
+[t+74s] done

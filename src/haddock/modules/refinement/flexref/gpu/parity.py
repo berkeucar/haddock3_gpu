@@ -212,7 +212,9 @@ class GPUTerms:
         rnd = CNSRandom(seed)
         return np.array([1 + int(npart * rnd()) for _ in self.rest]) != npart
 
-    def terms(self, x, seed):
+    def terms(self, x, seed, fast_surface=False):
+        """Gate-1 terms of one model. fast_surface: surface.bsa_desolv (same
+        values, exact shortcut; t_surface.py) instead of the scorer's own."""
         torch = self.torch
         X = torch.as_tensor(x[None], device=self.dev, dtype=self.dt)
         b = self.fft.bonded(X)
@@ -226,7 +228,11 @@ class GPUTerms:
         air = self.air.energy(X, act, float(p["ambig_cool3"]), rsw=float(p["rswi_cool3"]),
                               asym=float(p["asy_cool3"]), mrsw=float(p["mrswi_cool3"]),
                               masym=float(p["masy_cool3"]), ceiling=1000.0)
-        bsa, desolv = self.surf.bsa_desolv(X[0], self.chains)
+        if fast_surface:
+            from .surface import bsa_desolv
+            bsa, desolv = bsa_desolv(self.surf, X[0], self.chains)
+        else:
+            bsa, desolv = self.surf.bsa_desolv(X[0], self.chains)
         g = dict(bonds=b["bond"], angles=b["angle"], improper=b["impr"], dihe=b["dihe"],
                  vdw=vdw, elec=elec, air=air, bsa=bsa, desolv=desolv)
         g = {k: float(v.reshape(-1)[0]) for k, v in g.items()}

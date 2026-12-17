@@ -821,3 +821,20 @@ caveat     : I edited batch_pot.py / kernels_triton.py at 17:38:23 -- the
 - Since (no try): symmetric pair lists in production (batch_pot.build_pairs
   when the Triton kernel is used; PyTorch path halves w for them), kernel
   default 1024/8/relaxed.
+
+## flexref try 7/12 — 2026-12-16 17:46 — WASTED (my error)
+job        : 9980256 runs/flexref/try_007_20261216-174636 (74 s)
+result     : ran from a snapshot of src/ (new, so edits cannot leak into a
+             running job) but I did not export H3GPU_GA, so rigidbody's
+             parity.py looked for gpu_agent/ inside the snapshot and every
+             step died at setup. The rigidbody stage hit and documented the
+             same thing. Fixed in try8.sh and fr_validation.sh; a snapshot run
+             was checked locally (imports + setup) before resubmitting.
+- Since (no try): exact surface shortcut (gpu/surface.py, as rigidbody's
+  SurfaceBatch: a chain with the same lowest slicing plane alone and in the
+  complex keeps bit-identical areas for its non-interface atoms, which cancel
+  in bsa/desolv). t_surface.py vs RigidScorer.bsa_desolv on 5 CNS models:
+  |d| <= 3e-12, 0.09 vs 1.62 s/model (CPU). Used by the engine's REMARKs; the
+  Gate-1 scoring path keeps the original code. Tiled AIR kernel (restraint k
+  = sel1 x sel2 tiles, per-atom/tile atomics): == PyTorch (fp64 1e-12, fp32
+  dF 2e-6, interpret mode).
