@@ -85,7 +85,35 @@ def make_input(params, names, idx, seed):
     s += "\n! Output structure\n" + write_eval_line("output_pdb_filename", f"emref_{idx}.pdb")
     s += write_eval_line("count", idx)
     s += write_eval_line("prot_segid_1", "A") + write_eval_line("prot_segid_2", "B")
-    return s + (REF_MODULE / "emref.cns").read_text()
+    return s + energy_only_cns()
+
+
+# --- energy-only reference -------------------------------------------------
+# CNS ``minimize powell nstep=0`` does NOT do zero steps: Powell treats nstep=0
+# as "no step limit" and minimises to convergence (verified from the CNS log:
+# hundreds of cycles, 10626 DOF). So emref.cns with nemsteps=0 FULLY relaxes the
+# input (bonds 400 -> 59 kcal/mol on flexref model 398) before writing its
+# REMARKs -- it does not report energies for the input coordinates. Gate 1 needs
+# "CNS energies for the SAME input coordinates" (STATS_PLAN 6). We therefore run
+# emref.cns with its single unconditional minimisation removed; the two
+# harmonic-restrained rounds are already skipped (guarded by ``nemsteps > 0``).
+# Nothing else in emref.cns moves coordinates before print_coorheader: refx/refy/
+# refz hold the (now unminimised) input and are restored at lines 346-348, so
+# every printed term is evaluated on the input frame. The energy function,
+# nbonds, dielectric and AIR scales are emref.cns verbatim -- only the
+# coordinate-moving step is dropped.  [AI-written, unreviewed: AI-POLICY.md]
+_UNCOND_MINI = "mini powell nstep=$nemsteps drop=10 nprint=10 end"
+
+
+def energy_only_cns():
+    txt = (REF_MODULE / "emref.cns").read_text()
+    if txt.count(_UNCOND_MINI) != 1:
+        raise RuntimeError(
+            f"expected exactly one {_UNCOND_MINI!r} in emref.cns; the reference "
+            "script changed -- re-check the energy-only parity derivation")
+    return txt.replace(
+        _UNCOND_MINI,
+        "! parity: final minimisation removed -- energies on the INPUT coords")
 
 
 def run_cns(d, idx):

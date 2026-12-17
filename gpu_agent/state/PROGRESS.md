@@ -1076,3 +1076,41 @@ diffs in terms_probe were PDB-rounding, removed here by re-running CNS on the
 input coords). job 9981122 gpu3090short, runs/emref/try_002.
 Also: LoGi1 dev CPU run (dev_run2.py, 8 models) still in flight to confirm the
 PeNi4 dev median (-0.30) on the larger sltY system.
+
+## emref try 2/12 — RESULT: TIMEOUT, parity harness BUG found (session 13, 12-17 08:30)
+job 9981122 ran 30 min, TIMEOUT. GPU idle the whole time (util 0): all time went
+to CNS `ref`, which completed only 24/110 PeNi4 models (~7 min/model) and never
+reached LoGi1 or the gpu/evaluate steps. Investigated the slowness and the
+harness itself on CPU (no try used):
+
+**ROOT CAUSE (critical): CNS `minimize powell nstep=0` does NOT do zero steps.**
+Powell treats nstep=0 as "no step limit" and minimises to CONVERGENCE (CNS log
+emref_26.out: hundreds of cycles on 10626 DOF). So emref.cns with nemsteps=0
+FULLY relaxes the input before writing REMARKs -- bonds 400->59 kcal/mol. The
+inherited harness (copied from flexref) assumed nemsteps=0 freezes coords; it
+does not. It was comparing GPU-on-strained-input vs CNS-on-minimised-output ->
+catastrophic mismatch (ran a 24-model gpu/evaluate on CPU: every term FAIL,
+median_abs_err bonds 361, angles 1633). The emref inputs (03_flexref models)
+carry huge bonded strain (flexref_398 own REMARK: bonds 400.25, angles 1874.6,
+impr 3238.9, dihe 1798.3 -- flexref deweights bonded), which emref minimises
+away; flexref parity "passed" only because its rigidbody inputs were already
+near-minimum so nstep=0's convergence barely moved them.
+
+**FIX:** parity.energy_only_cns() removes the single unconditional
+`mini powell nstep=$nemsteps...` (line 318) from the appended emref.cns text (the
+two harmonic rounds are already guarded by nemsteps>0). The reference emref.cns
+file is UNTOUCHED. refx/refy/refz hold the input and are restored at 346-348, so
+all printed terms are evaluated on the INPUT frame; the free-mol 100-step min in
+calc_free-ene is transient (coords restored) and feeds only the cosmetic
+"Internal energy free molecules" REMARK, not a gated term. Energy function,
+nbonds, dielectric, AIR scales = emref.cns verbatim. [FLAG FOR HUMAN REVIEW.]
+
+**VALIDATED (CPU, 1 model, no try):** energy-only ref = 4s/model (was ~7 min).
+CNS REMARK bonds 400.943 (= input, confirms freeze) and GPU matches ALL 10 terms
+to 6 sig figs: bonds 400.943/400.9435, angles 1874.26/1874.262, impr 3239/3238.996,
+dihe 1798.32/1798.321, vdw -26.7259/-26.72591, elec(cdie) -274.666/-274.6663,
+air 2.19041/2.190410, desolv 12.2549/12.2549, bsa 1372.76/1372.776, score
+-69.1852/-69.18523. Gate 1 will pass once >=200 models generated.
+Removed stale fully-minimised parity_* dirs; parity_try.sh now uses fresh
+eparity_* work dirs. Next: one try = energy-only ref (both pairs, n=110) + gpu
+(cuda) + evaluate.

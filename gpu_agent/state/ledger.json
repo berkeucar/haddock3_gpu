@@ -288,11 +288,15 @@
    "submitted": "2026-12-17 04:19:09"
   },
   "9981122": {
+   "acct_state": "TIMEOUT",
    "desc": "bash /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/emref/eval/scripts/parity_try.sh /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/emref/eval/parity_data 110",
+   "elapsed": "00:30:22",
    "kind": "try",
    "n": 2,
+   "note": "timeout: nemsteps=0 minimises to convergence (~7min/model), harness bug",
    "partition": "gpu3090short",
-   "result": null,
+   "recorded": "2026-12-17 08:43:03",
+   "result": "fail",
    "stage": "emref",
    "submitted": "2026-12-17 04:20:59"
   },
