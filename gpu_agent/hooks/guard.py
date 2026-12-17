@@ -538,13 +538,11 @@ def check_checkout():
 
 
 def blockers():
+    # A linked campaign must never supply even the pause state of another tree.
+    check_checkout()
     reasons = []
     if os.path.lexists(GA / "STOP"):
         reasons.append("gpu_agent/STOP is present")
-    try:
-        check_checkout()
-    except (OSError, ValueError, subprocess.CalledProcessError) as e:
-        return reasons + [str(e)]
     ok, bad = manifest_ok()
     if not ok:
         reasons.append(f"operator approval required for frozen files: {bad}")
@@ -587,7 +585,10 @@ def main():
             sys.exit(2)
         return
     if sys.argv[1:] == ["--check"]:
-        problems = blockers()
+        try:
+            problems = blockers()
+        except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+            problems = [str(exc)]
         for why in problems:
             print(why, file=sys.stderr)
         sys.exit(2 if problems else 0)

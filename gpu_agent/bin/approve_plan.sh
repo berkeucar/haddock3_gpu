@@ -3,7 +3,9 @@
 # human-owned files by hash. Inspect guard.py --inventory first. Missing or
 # unexpected files abort before any state is written. STOP is independent.
 set -euo pipefail
-GA=$(cd "$(dirname "$0")/.." && pwd -P)
+GA=$(CDPATH= cd -L -- "$(dirname -- "$0")/.." && pwd -L)
+# Check the invocation path before cd or Path.cwd() can hide a linked gpu_agent.
+python3 -IB "$GA/hooks/guard.py" --checkout
 cd "$GA"
 python3 -IB - "$@" <<'PY'
 import json, sys, time, getpass, tempfile

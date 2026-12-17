@@ -2,7 +2,7 @@
 # Operator helper. Commit only the named files and push only on explicit request.
 #   gpu_agent/bin/commit.sh [--push] "subject" -- src/path/to/file ...
 set -euo pipefail
-GA=$(cd "$(dirname "$0")/.." && pwd -P)
+GA=$(CDPATH= cd -L -- "$(dirname -- "$0")/.." && pwd -L)
 python3 -IB "$GA/hooks/guard.py" --check
 source "$GA/config.env"
 cd "$AGENT_ROOT"

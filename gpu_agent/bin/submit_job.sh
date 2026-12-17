@@ -18,7 +18,7 @@
 # is sampled every second into <run_dir>/gpu_util.csv and summarised into
 # gpu_summary.json. Prints "JOBID <id> RUN_DIR <dir>".
 set -euo pipefail
-GA=$(cd "$(dirname "$0")/.." && pwd -P)
+GA=$(CDPATH= cd -L -- "$(dirname -- "$0")/.." && pwd -L)
 python3 -IB "$GA/hooks/guard.py" --check
 source "$GA/config.env"
 ledger() { python3 -IB "$GA/bin/ledger.py" "$@"; }

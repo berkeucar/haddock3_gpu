@@ -94,8 +94,8 @@ print(json.dumps({"type":"turn.completed","usage":{
             files["main:" + name] = hashlib.sha256((self.root / name).read_bytes()).hexdigest()
         (self.state / "approvals.json").write_text(json.dumps({"manifest": files}))
 
-    def call(self, *args, code=0, stdin=None):
-        result = subprocess.run(args, cwd=self.root, env=self.env,
+    def call(self, *args, code=0, stdin=None, cwd=None):
+        result = subprocess.run(args, cwd=cwd or self.root, env=self.env,
                                 text=True, capture_output=True, input=stdin, timeout=30)
         self.assertEqual(result.returncode, code, result.stderr + result.stdout)
         self.assertFalse((self.root / "unexpected").exists())
@@ -212,41 +212,85 @@ elif not sys.argv[-1].startswith("squeue "):
             self.assertIn("held-out", result)
         self.assertFalse((self.ga / "runs").exists())
 
-    def test_copied_checkout_refuses_all_entry_points(self):
-        def fingerprint(root):
-            # Include the index, HEAD, refs, state, and any newly created files.
-            return {p.relative_to(root): (p.stat().st_mtime_ns, hashlib.sha256(p.read_bytes()).digest())
-                    for p in root.rglob("*") if p.is_file()}
+    def fingerprint(self):
+        # Cover both repositories, including Git metadata, links and empty directories.
+        tree = {}
+        root = self.root.parent
+        for path in root.rglob("*"):
+            stat = path.lstat()
+            if path.is_symlink():
+                content = os.readlink(path)
+            elif path.is_file():
+                content = hashlib.sha256(path.read_bytes()).digest()
+            else:
+                content = None
+            tree[path.relative_to(root)] = (stat.st_mode, stat.st_mtime_ns, content)
+        return tree
 
-        copy = self.root.parent / "copy"
-        shutil.copytree(self.root, copy)
-        (self.root / "src/sample").write_text("unrelated edit in original")
-        (copy / "src/sample").write_text("unrelated edit in copy")
+    def assert_checkout_refused(self, campaign, reason, cwd=None):
+        before = self.fingerprint()
         wrappers = (
             ("run_agent.sh", ["--task", "fixture task"]),
+            ("commit.sh", []),
             ("commit.sh", ["Update sample", "--", "src/sample"]),
             ("submit_job.sh", ["sample", "try", "mock", "--", "true"]),
             ("notify.sh", ["info", "test"]), ("wait_job.sh", ["123"]),
             ("cancel_job.sh", ["123"]), ("ledger.py", ["status"]),
         )
 
-        def assert_refused(reason):
-            before = fingerprint(self.root.parent)
-            for wrapper, args in wrappers:
-                with self.subTest(wrapper=wrapper, reason=reason):
-                    result = self.call(copy / "gpu_agent/bin" / wrapper, *args, code=2)
-                    self.assertIn(reason, result)
-            self.assertEqual(before, fingerprint(self.root.parent))
+        for wrapper, args in wrappers:
+            with self.subTest(wrapper=wrapper, reason=reason, path=campaign):
+                result = self.call(campaign / "bin" / wrapper, *args, code=2, cwd=cwd)
+                self.assertIn(reason, result)
+                self.assertNotIn("STOP", result)
+                self.assertNotIn("stages", result)
+        # Exercise the approval preflight without invoking the human-only utility.
+        for mode in ("--checkout", "--inventory", "--check"):
+            result = self.call(sys.executable, "-IB", campaign / "hooks/guard.py",
+                               mode, code=2, cwd=cwd)
+            self.assertIn(reason, result)
+            self.assertNotIn("STOP", result)
+        self.assertEqual(before, self.fingerprint())
 
-        assert_refused("configured campaign checkout")
+    def test_copied_checkout_refuses_all_entry_points(self):
+        copy = self.root.parent / "copy"
+        shutil.copytree(self.root, copy)
+        (self.root / "src/sample").write_text("unrelated edit in original")
+        (copy / "src/sample").write_text("unrelated edit in copy")
+        self.assert_checkout_refused(copy / "gpu_agent", "configured campaign checkout")
         for directory in ("hooks", "bin"):
             path = copy / "gpu_agent" / directory
             saved = path.with_suffix(".saved")
             path.rename(saved)
             path.symlink_to(self.ga / directory, target_is_directory=True)
-            assert_refused("symlink")
+            self.assert_checkout_refused(copy / "gpu_agent", "symlink")
             path.unlink()
             saved.rename(path)
+
+    def test_linked_campaign_rejected_before_reading_original_state(self):
+        copy = self.root.parent / "recovery copy"
+        shutil.copytree(self.root, copy, ignore=shutil.ignore_patterns("gpu_agent"))
+        linked = copy / "gpu_agent"
+        linked.symlink_to(self.ga, target_is_directory=True)
+        (self.root / "src/sample").write_text("preserve this edit")
+        # Absolute invocation from the original checkout and relative from its parent.
+        self.assert_checkout_refused(linked, "symlink")
+
+        original = self.ga.relative_to(copy.parent)
+        before = self.fingerprint()
+        result = self.call(original / "bin/run_agent.sh", "--dry-run", cwd=copy.parent)
+        self.assertIn("Offline checks passed", result)
+        self.assertEqual(before, self.fingerprint())
+
+        (self.ga / "STOP").touch()
+        self.assert_checkout_refused(linked.relative_to(copy.parent), "symlink", cwd=copy.parent)
+
+        # A valid checkout can still be addressed from outside its working tree.
+        before = self.fingerprint()
+        result = self.call(original / "bin/commit.sh", cwd=copy.parent, code=2)
+        self.assertIn("STOP", result)
+        self.assertNotIn("symlink", result)
+        self.assertEqual(before, self.fingerprint())
 
     def test_single_task_usage(self):
         self.assertIn("finished", self.driver("--task", "fixture task"))

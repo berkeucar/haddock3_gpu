@@ -4,7 +4,7 @@
 # level: info | action-needed | failure | tokens | done
 # info mails are capped at MAX_EMAILS_PER_DAY; the rest always go out.
 set -euo pipefail
-GA=$(cd "$(dirname "$0")/.." && pwd -P)
+GA=$(CDPATH= cd -L -- "$(dirname -- "$0")/.." && pwd -L)
 python3 -IB "$GA/hooks/guard.py" --checkout
 source "$GA/config.env"
 

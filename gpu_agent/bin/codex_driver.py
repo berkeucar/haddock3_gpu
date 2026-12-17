@@ -96,10 +96,15 @@ def main():
     mode.add_argument("--task", help="one operator-authorized local source task")
     args = parser.parse_args()
     os.umask(0o077)
+    # Validate the invocation path before reading or printing a ledger snapshot.
+    try:
+        problems = guard.blockers()
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        print(exc, file=sys.stderr)
+        return 2
     status = snapshot()
     print(json.dumps(status, indent=2))
     cli = shutil.which("codex")
-    problems = guard.blockers()
     if not cli:
         problems.append("codex is missing from PATH")
     if status["unrecorded_jobs"]:
