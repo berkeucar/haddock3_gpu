@@ -1,0 +1,13 @@
+index, name, memory.total [MiB], driver_version
+0, NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+1, NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+2, NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+3, NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+4, NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+5, NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+6, NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+7, NVIDIA GeForce RTX 3090, 24576 MiB, 580.95.05
+lanes: 3 on GPUs 0 1 4
+0 LoGi1_m13_vs_sltY_BAA_2469 TeRu4_p83_vs_malE_ATCC_25922 PeNi2_m89_vs_surA RaCa15_vs_malE_BAA_2469 TeBi1_m2_vs_ompC_ATCC_25922
+1 RaCa2_vs_sltY_ATCC_25922 ApCe1_vs_surA TeRu4_p59_vs_malE_BAA_2469 LoGi1_m13_vs_lamB OdMa2_vs_ompC_BAA_2469 PeNi4_m41_vs_lamB
+2 RaCa2A19K_vs_sltY_ATCC_25922 RaCa2_vs_sltY_BAA_2469 TeRu4_vs_ompC_BAA_2469 WiCa1_vs_malE_ATCC_25922 RaCa2_vs_ompC_ATCC_25922

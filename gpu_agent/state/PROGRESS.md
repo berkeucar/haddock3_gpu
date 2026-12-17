@@ -962,3 +962,11 @@ pre-flight : static residue scan of the validation receptors/peptides
              disulfide (cyclic) -- the GPU cuts SG-SG there too; CNS's choice
              for a loop entirely inside the flexible peptide is NOT verified
              (no dev peptide has one). Listed for human review.
+
+## flexref VALIDATION 1/3 — submitted 22:26, started 2026-12-16 22:56
+job        : 9980650 gpu3090 (3x RTX 3090, dlhost10 GPUs 0,1,4), 6 h limit,
+             runs/flexref/validation_001_20261216-222622, src snapshot = commit
+             af718df (clean). fr_validation.sh: 16 held-out pairs, real module
+             (haddock3 --extend-run from the original 02_seletop, all 400
+             models, ORIGINAL seeds), 3 lanes, longest CNS time first. Queued
+             ~30 min behind another user's stream of short 1-GPU jobs.
