@@ -43,11 +43,16 @@ from haddock.modules.refinement.flexref.gpu.engine import (
     read_template, write_pdb)
 
 # parameters the emref GPU path implements (any value)
-_HONOURED_PREFIX = ("ambig_", "unambig_", "hbond_", "w_", "gpu", "int_")
+# fle_* (fully-flexible segments) and nfle are implemented by flexible_segments()
+# + protocol.store5; nseg1/nseg2 (= -1, automatic interface flexibility) by
+# store5's flexauto path. All are honoured here; the nseg>0 (manual segment)
+# case is rejected in check_supported because its seg_sta_*/seg_end_* handling
+# is not implemented.
+_HONOURED_PREFIX = ("ambig_", "unambig_", "hbond_", "w_", "gpu", "int_", "fle_")
 _HONOURED = {"ambig_fname", "previous_ambig", "randremoval", "npart", "nemsteps",
              "epsilon", "dielec", "iniseed", "ssdihed", "dihedrals_on", "dihedrals_scale",
-             "nseg1", "nseg2", "sampling_factor", "max_nmodels", "tolerance", "log_level",
-             "elecflag", "contactairs", "error_dih"}
+             "nseg1", "nseg2", "nfle", "sampling_factor", "max_nmodels", "tolerance",
+             "log_level", "elecflag", "contactairs", "error_dih"}
 
 
 def _same(v, dv):
@@ -73,12 +78,22 @@ def check_supported(params, defaults):
     for k in ("unambig_fname", "hbond_fname", "dihe_fname"):
         if not _same(params.get(k), ""):
             bad.append(f"{k} (only ambiguous restraints are implemented)")
-    if str(params.get("ssdihed", "none")) not in ("none", "", "None"):
-        bad.append(f"ssdihed={params['ssdihed']!r} (none only)")
+    # ssdihed (alphabeta/alpha/...) reads secondary-structure dihedral
+    # restraints, but emref.cns only *applies* them when dihedrals_on is true
+    # (flags.cdih = dihedrals_on). The campaign configs set ssdihed="alphabeta"
+    # with dihedrals_on=false, so the CDIH energy is identically 0 (verified: the
+    # energy-only parity REMARK cdih field = 0) and the restraints never enter
+    # the minimisation. Reject only the active case (dihedrals_on=true); ssdihed
+    # with dihedrals_on=false is a no-op the GPU path safely ignores.
     if params.get("dielec", "cdie") != "cdie":
         bad.append(f"dielec={params.get('dielec')!r} (emref gpu is cdie only)")
     if bool(params.get("dihedrals_on", False)):
-        bad.append("dihedrals_on=true (CDIH not implemented)")
+        bad.append("dihedrals_on=true (CDIH dihedral restraints not implemented)")
+    for n in (1, 2):
+        ns = int(params.get(f"nseg{n}", -1))
+        if ns > 0:
+            bad.append(f"nseg{n}={ns} (manual semi-flexible segments not "
+                       "implemented; only automatic nseg=-1 or rigid nseg=0)")
     if bool(params.get("contactairs", False)):
         bad.append("contactairs=true")
     if int(params.get("sampling_factor", 1)) != 1:
