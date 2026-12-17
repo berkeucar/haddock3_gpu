@@ -1199,3 +1199,29 @@ module-window util is fine, my "34%" above was the whole job), max mem 21374
 MiB (pass). runs/emref/eval/validation_001/perf.{json,md}.
 Conclusion: validation 1 = FAIL (incomplete + speed). Speed is the one Gate 2
 criterion failing; the revision targets it (see pre-commitment above).
+
+## emref perf revision — code (session 14, no try used)
+Performance/memory only (pre-committed above); energy function, EM protocol and
+step counts unchanged.
+- emref/gpu/zxcgr_torch.py TorchBatchZXCGR: BatchZXCGR with the per-problem
+  vectors on the device (scalars/labels/branches on the host, transcribed line
+  by line); dot products reduced on the device, ~3 small transfers/eval.
+  selftest vs BatchZXCGR (4 seeds x 128 problems): max|dx| 6e-12, ier/ncalls
+  identical.
+- kernels_triton: CDIE constexpr = emref cdie_shift elec in the fused pair
+  kernel (flexref CDIE=False path is the same expression as before).
+  batch_pot: Triton enabled for both elec modes; new build_pairs_compact (int32
+  b/i/j, exclusion/1-4/symmetrisation per chunk of models), opt-in via
+  pot.compact_pairs (emref on; flexref keeps its validated build_pairs).
+- protocol.em_stage: device ZXCGR (H3GPU_HOST_ZXCGR=1 = old host path, kept as
+  reference), per-stage stats logged (evals, list builds, pairs, time split).
+- engine: batch size from atom count (symmetric-pair budget 3e8, 450/atom ->
+  PeNi4-val 4.2k atoms: 3x134, sltY 6.4k: 4x100); post split: per-model GPU
+  terms without surface, then surface + REMARKs + PDB writing in a spawn pool of
+  ncores-1 CPU workers overlapping the next batch's EM (in-process if 1 core).
+CPU checks (t_em_device.py, PeNi4 dev, TRITON_INTERPRET): compact lists ==
+build_pairs (one-sided and symmetric, identical tensors); Triton cdie == PyTorch
+(E d 7e-12 on -16676, max|dF| 2.3e-5 of 56); device vs host ZXCGR 3x20 steps:
+max|dX| 9e-13 A, max|dE| 4e-11. Module smoke (t_em_module_smoke.py, real
+run_emref_gpu on 5 try-5 models, CPU): pool vs in-process PDBs identical except
+the DATE line.

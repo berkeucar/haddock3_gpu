@@ -56,6 +56,7 @@ import torch
 from haddock.modules.refinement.flexref.gpu import batch_pot as BP
 from haddock.modules.refinement.flexref.gpu import em as EM
 from haddock.modules.refinement.flexref.gpu import tad_topology as TT
+from haddock.modules.refinement.emref.gpu.zxcgr_torch import TorchBatchZXCGR
 from haddock.modules.sampling.rigidbody.gpu.zxcgr_batch import BatchZXCGR
 
 
@@ -152,7 +153,16 @@ class BatchEmref:
         self.pot = BP.BatchPotential(gt.fft, gt.air, [([], [], [], [])] * self.B, act,
                                      device=device, dtype=dtype, pair_dtype=pair_dtype,
                                      cutnb=list_cut)
+        # compact (int32, chunk-filtered) pair lists: emref frees every atom,
+        # so its lists are ~10x flexref's (validation 1/3: OOM at 6.4k atoms)
+        self.pot.compact_pairs = True
         self.valid_tol = (list_cut - gt.fft.nb.roff) / 2.0
+        # minimiser: device-resident ZXCGR (zxcgr_torch; same arithmetic as
+        # the host BatchZXCGR) unless H3GPU_HOST_ZXCGR=1
+        import os
+        self.host_zxcgr = os.environ.get("H3GPU_HOST_ZXCGR") == "1"
+        self.prof = os.environ.get("H3GPU_PROFILE") == "1"
+        self.stats = []
         # emref main-noe soft-square parameters + ambig_scale
         self.sc = EM.EMScales(kinter=1.0, air_scale=float(params["ambig_scale"]),
                               air_rsw=0.5, air_asym=0.1, air_mrsw=0.5, air_masym=-0.1,
@@ -172,6 +182,85 @@ class BatchEmref:
         the harmonic energy/force and the emref free mask / EMScales."""
         if nstep <= 0:
             return
+        if self.host_zxcgr:
+            return self._em_stage_host(harm_k, nstep, drop, sc)
+        sc = self.sc if sc is None else sc
+        dev = self.dev
+        free = self.free
+        nfree = free.sum(1)
+        S = int(nfree.max())
+        allfree = bool(free.all())
+        fidx = np.zeros((self.B, S), np.int64)
+        fm = np.zeros((self.B, S), bool)
+        for b in range(self.B):
+            ii = np.nonzero(free[b])[0]
+            fidx[b, :len(ii)] = ii
+            fm[b, :len(ii)] = True
+        fidx_t = torch.as_tensor(fidx, device=dev)
+        fm_t = torch.as_tensor(fm, device=dev)
+        mask3 = fm_t.repeat_interleave(3, dim=1).to(self.dt)
+        X0 = self.X.clone()
+        free_t = torch.as_tensor(free, device=dev)
+        bi = torch.arange(self.B, device=dev)[:, None]
+        zx = TorchBatchZXCGR(self.B, 3 * S, device=dev, dtype=self.dt)
+        zx.start_all(0.0, int(nstep), float(drop), 3 * nfree)
+        pairs = None
+        nev = nbuild = 0
+        t_build = t_eval = t_zx = 0.0
+        sync = torch.cuda.synchronize if (self.prof and dev.type == "cuda") else (lambda: None)
+        t_start = time.time()
+        while True:
+            t0 = time.time()
+            idx = zx.waiting()
+            if not idx.size:
+                break
+            V = zx.x * mask3
+            if allfree:
+                Xc = X0 + V.reshape(self.B, -1, 3)
+            else:
+                Xc = X0.clone()
+                Xc[bi, fidx_t] = X0[bi, fidx_t] + V.reshape(self.B, -1, 3) * fm_t[..., None]
+            if pairs is None or self.pot.needs_rebuild(Xc, pairs, self.valid_tol):
+                sync()
+                tb = time.time()
+                pairs = None
+                pairs = self.pot.build_pairs(Xc, "em", free=free_t)
+                sync()
+                t_build += time.time() - tb
+                nbuild += 1
+            te = time.time()
+            E, F = self.pot.energy_forces(Xc, pairs, sc)
+            if harm_k is not None:
+                d = Xc - self.X0ref
+                E = E + (harm_k[..., None] * d * d).sum(dim=(1, 2))
+                F = F - 2.0 * harm_k[..., None] * d
+            if allfree:
+                G = -F.reshape(self.B, -1)
+            else:
+                G = -(F[bi, fidx_t] * fm_t[..., None]).reshape(self.B, -1)
+            En = E.detach().cpu().numpy()
+            t_eval += time.time() - te
+            tz = time.time()
+            zx.put(idx, En[idx], G)
+            zx.advance()
+            t_zx += time.time() - tz
+            nev += 1
+        V = zx.x * mask3
+        if allfree:
+            Xc = X0 + V.reshape(self.B, -1, 3)
+        else:
+            Xc = X0.clone()
+            Xc[bi, fidx_t] = X0[bi, fidx_t] + V.reshape(self.B, -1, 3) * fm_t[..., None]
+        self.X = Xc
+        npairs = int(pairs["n"]) if pairs is not None else 0
+        self.stats.append(dict(nev=nev, nbuild=nbuild, t=time.time() - t_start,
+                               t_build=t_build, t_eval=t_eval, t_zx=t_zx, npairs=npairs,
+                               ncalls_max=int(zx.ncalls.max()), syncs=zx.n_sync))
+        del pairs
+
+    def _em_stage_host(self, harm_k, nstep, drop=10.0, sc=None):
+        """The original host-numpy BatchZXCGR driver (H3GPU_HOST_ZXCGR=1),
+        kept as the reference for the device-resident one."""
         sc = self.sc if sc is None else sc
         dev = self.dev
         free = self.free
@@ -223,4 +312,9 @@ class BatchEmref:
         self.em_stage(self.k2, self.nemsteps)      # EM2: harm = 1 (backbone, non-flex)
         self.em_stage(None, self.nemsteps)         # EM3: no harmonic restraint
         self.log(f"[gpu] emref EM (3 stages x {self.nemsteps}) {time.time() - t0:.0f}s")
+        for k, st in enumerate(self.stats[-3:], 1):
+            self.log(f"[gpu]   EM{k}: {st['nev']} evals (max ncalls {st['ncalls_max']}), "
+                     f"{st['nbuild']} list builds, {st['npairs'] / 1e6:.0f}M pairs; "
+                     f"{st['t']:.1f}s = build {st['t_build']:.1f} + eval {st['t_eval']:.1f} "
+                     f"+ zxcgr {st['t_zx']:.1f} (+rest); {st['syncs']} zx syncs")
         return self.X

@@ -40,7 +40,7 @@ def _seg_add(k1, x1, y1, z1, k2, x2, y2, z2):
 def _pair_nb_kernel(X, PB, PI, PJ, F14, FIN, VAL, TI, QC, TAB, F, E, PRM, P, N, T,
                     BLOCK: tl.constexpr, ENERGY: tl.constexpr, FORCES: tl.constexpr,
                     HAS_VALID: tl.constexpr, PAIR64: tl.constexpr, SEM: tl.constexpr, SCAN: tl.constexpr,
-                    JSIDE: tl.constexpr):
+                    JSIDE: tl.constexpr, CDIE: tl.constexpr = False):
     pid = tl.program_id(0)
     # scalars in the pair dtype (a Python float argument would be float32)
     ron2 = tl.load(PRM)
@@ -85,22 +85,42 @@ def _pair_nb_kernel(X, PB, PI, PJ, F14, FIN, VAL, TI, QC, TAB, F, E, PRM, P, N, 
     inv = 1.0 / s
     inv3 = inv * inv * inv
     lj = (A * inv3 - Bc) * inv3
-    el = qq * inv
     x = roff2 - s
     mid = s > ron2
     sw = tl.where(mid, x * x * (roff2 + 2.0 * s - 3.0 * ron2) / den, one)
     sw = tl.where(inr, sw, 0.0)
-    e = w * (lj + el)
+    if CDIE:
+        # emref (batch_pot elec_mode "cdie_shift"): vdw switched + rmin-capped
+        # as above; elec = qq / r * (1 - r^2/roff^2)^2 on the TRUE r^2 (no
+        # cap, no switch), zero beyond roff
+        r2c = tl.maximum(r2, 1e-12)
+        invr = 1.0 / tl.sqrt(r2c)
+        u = 1.0 - r2 / roff2
+        sh = tl.maximum(u, 0.0)
+        sh = sh * sh
+        e_el = tl.where(inr, w * qq * invr * sh, 0.0)
+        etot = w * lj * sw + e_el
+    else:
+        el = qq * inv
+        e = w * (lj + el)
+        etot = e * sw
     if ENERGY:
         if JSIDE:
-            tl.store(E + offs, (e * sw).to(tl.float64), mask=m)
+            tl.store(E + offs, etot.to(tl.float64), mask=m)
         else:     # symmetric list: every pair appears twice
-            tl.store(E + offs, (0.5 * e * sw).to(tl.float64), mask=m)
+            tl.store(E + offs, (0.5 * etot).to(tl.float64), mask=m)
     if FORCES:
         dlj = (-6.0 * A * inv3 + 3.0 * Bc) * inv3 * inv
-        dl = -el * inv
         dsw = tl.where(mid & inr, -6.0 * x * (s - ron2) / den, 0.0)
-        dEds = w * (dlj + dl) * sw + e * dsw
+        if CDIE:
+            # d/d(r^2) of qq r^-1 (1 - r^2/roff^2)^2 (as batch_pot)
+            invu = 1.0 / r2c
+            dEdu_el = tl.where(inr, w * qq * (-0.5 * invr * invu * sh
+                                              + invr * 2.0 * u * (-1.0 / roff2)), 0.0)
+            dEds = w * (dlj * sw + lj * dsw) + dEdu_el
+        else:
+            dl = -el * inv
+            dEds = w * (dlj + dl) * sw + e * dsw
         c = -2.0 * dEds
         fx = c * dx
         fy = c * dy
@@ -161,12 +181,13 @@ if os.environ.get("H3GPU_NB_CFG"):          # e.g. the choice of t_kernel_bench.
 
 def pair_nonbonded(X, pb, pi, pj, is14, intra, valid, ti, qc, tab, T, prm, B, N, pair_dtype,
                    energy=True, forces=True, block=None, num_warps=None, sem=None,
-                   scan=None, jside=None):
+                   scan=None, jside=None, cdie=False):
     """X (B, N, 3) float64; pair arrays (P,); tab (T*T*6,) pair dtype; qc (N,)
     pair dtype; prm = nb_params(...). jside=False: (i, j) and (j, i) are both in
     the list (symmetric list, sorted by i); each pair then adds only to its i
     atom and half its energy. Returns (e_pair (P,) float64 or None, F (B*N, 3) pair dtype or
-    None)."""
+    None). cdie=True: emref's constant-dielectric shifted electrostatics
+    (batch_pot elec_mode "cdie_shift") instead of flexref's rdie switch."""
     P = pb.shape[0]
     dev = X.device
     Xf = X.reshape(-1, 3).contiguous()
@@ -188,7 +209,7 @@ def pair_nonbonded(X, pb, pi, pj, is14, intra, valid, ti, qc, tab, T, prm, B, N,
         prm, P, N, T,
         BLOCK=block, ENERGY=bool(energy), FORCES=bool(forces), HAS_VALID=valid is not None,
         PAIR64=(pair_dtype == torch.float64), SEM=sem, SCAN=bool(scan), JSIDE=bool(jside),
-        num_warps=num_warps)
+        CDIE=bool(cdie), num_warps=num_warps)
     return E, F
 
 

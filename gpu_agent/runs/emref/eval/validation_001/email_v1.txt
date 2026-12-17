@@ -1,0 +1,27 @@
+emref validation 1/3 (job 9981386, 16 held-out pairs, 4x RTX 6000 Ada): FAIL, incomplete.
+
+What happened
+- 12/16 pairs ran clean. The 4 sltY pairs (6.4k atoms) crashed with CUDA out-of-memory:
+  my fixed batch of 200 models does not fit the 20.5 GiB cap at that size. Bug in my
+  batch sizing, not a physics result.
+- Gate 2 (evaluate.py perf, 12 pairs): median speedup 2.26x (needs 5x) FAIL;
+  util median 78.5% (pass); peak mem 21.4 GiB (pass).
+- Gate 3 not computed: frozen collect_metrics `pairs` stops on the missing arms. I have not
+  seen any Gate 3 numbers for the held-out pairs.
+- Gate 1 parity had already passed (220 dev models, every term r=1.0).
+
+Why it is slow: the CNS-faithful conjugate-gradient minimiser (ZXCGR) runs on the host in
+numpy, so each of ~600 energy evaluations per batch copies 200 x 3N doubles off the GPU and
+back (0.24 s/eval). On top of that, cdie electrostatics run on the slow PyTorch pair path,
+and the post-EM REMARK scoring runs one model at a time.
+
+Next (decided before seeing any Gate 3 data, and written down in PROGRESS.md): a revision
+that touches PERFORMANCE AND MEMORY ONLY. No change to the energy function, EM protocol or
+step counts.
+  - ZXCGR kept on the GPU, same arithmetic
+  - cdie in the Triton pair kernel
+  - batch size set from atom count, plus compact pair lists
+  - REMARK scoring overlapped with the EM in CPU workers
+I check equality on the CPU, then spend 1-2 tries (7 left) measuring on dev pairs, LoGi1/sltY
+included this time. Then validation 2/3 on all 16 pairs. flexref is still blocked, waiting
+for your answer in DECISIONS.md.

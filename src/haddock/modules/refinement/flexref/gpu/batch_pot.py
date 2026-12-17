@@ -280,15 +280,21 @@ class BatchPotential:
         self._prm = {}
         # symmetric pair lists for the Triton kernel (see build_pairs)
         self.sym_lists = True
-        # electrostatics model (energy.NBSettings.elec_mode); the Triton
-        # kernel implements only "rdie_switch", so "cdie_shift" (emref) runs
-        # on the PyTorch path, which handles both.
+        # electrostatics model (energy.NBSettings.elec_mode): "rdie_switch"
+        # (flexref) or "cdie_shift" (emref); both the PyTorch path and the
+        # Triton kernel (its CDIE switch) implement both.
         self.elec_mode = getattr(fft.nb, "elec_mode", "rdie_switch")
+        if self.elec_mode not in ("rdie_switch", "cdie_shift"):
+            raise ValueError(f"unknown elec_mode {self.elec_mode!r}")
         # fused Triton pair kernel on CUDA (H3GPU_NO_TRITON=1 -> PyTorch path;
         # H3GPU_TRITON=1 forces it, e.g. on a CPU under TRITON_INTERPRET=1)
-        self._use_triton = (self.elec_mode == "rdie_switch") and (
+        self._use_triton = (
             os.environ.get("H3GPU_TRITON") == "1" or (
                 self.dev.type == "cuda" and os.environ.get("H3GPU_NO_TRITON") != "1"))
+        # compact pair lists (build_pairs_compact: int32 indices, built and
+        # filtered chunk by chunk -> a fraction of the peak memory). Off by
+        # default (flexref keeps its validated build_pairs); emref turns it on.
+        self.compact_pairs = False
         segs = sorted(set(fft.seg))
         self.segi = torch.as_tensor([segs.index(s) for s in fft.seg], device=d)
         ex = np.array(sorted(a * N + b for a, b in fft.excl), dtype=np.int64)
@@ -329,6 +335,9 @@ class BatchPotential:
 
         mode "tad": group (B, N) long, pairs with group[i] != group[j];
         mode "em" : free (B, N) bool, pairs with free[i] | free[j]."""
+        if self.compact_pairs:
+            return self.build_pairs_compact(X, mode, group=group, free=free,
+                                            max_elems=max_elems)
         B, N, dev = X.shape[0], self.N, self.dev
         if mode == "tad":
             # source atoms: every atom NOT in its model's largest group (all
@@ -398,6 +407,83 @@ class BatchPotential:
         return dict(b=b, i=i, j=j, is14=is14, intra=intra, X0=X.detach().clone(),
                     bounds=bounds, n=len(b), sym=sym)
 
+    def build_pairs_compact(self, X, mode, group=None, free=None, max_elems=1.5e8):
+        """build_pairs with the same pairs in the same order, at a fraction of
+        the peak memory: exclusion/1-4 filtering and the symmetric doubling
+        are done per chunk of models (chunks are model ranges, so the
+        concatenation is still sorted by (model, i) and the stable per-chunk
+        sort equals build_pairs' global one), and the Triton path gets int32
+        b/i/j. bounds come from per-chunk counts."""
+        B, N, dev = X.shape[0], self.N, self.dev
+        if mode == "tad":
+            cnt = torch.zeros(B, group.max().item() + 1, device=dev, dtype=torch.long)
+            cnt.scatter_add_(1, group, torch.ones_like(group))
+            big = cnt.argmax(1)
+            src = group != big[:, None]
+        elif mode == "em":
+            src = free.to(dev).bool()
+        else:
+            raise ValueError(mode)
+        ns = src.sum(1)
+        S = int(ns.max().item())
+        order = torch.argsort((~src).to(torch.int8), dim=1, stable=True)[:, :S]
+        smask = torch.arange(S, device=dev)[None, :] < ns[:, None]
+        sym = bool(self.sym_lists and self._use_triton)
+        idt = torch.int32 if self._use_triton else torch.long
+        outs, counts = [], []
+        bc = max(1, int(max_elems // max(1, S * N)))
+        Xp = X.detach().to(self.pdt)
+        jj = torch.arange(N, device=dev)
+        for b0 in range(0, B, bc):
+            b1 = min(B, b0 + bc)
+            sidx = order[b0:b1]
+            Xs = torch.gather(Xp[b0:b1], 1, sidx[..., None].expand(-1, -1, 3))
+            D2 = torch.cdist(Xs, Xp[b0:b1]).square_()
+            ok = (D2 < self.cutnb2) & smask[b0:b1, :, None]
+            del D2
+            ok &= sidx[..., None] != jj[None, None, :]
+            insrc = src[b0:b1]
+            ok &= ~(insrc[:, None, :] & (jj[None, None, :] < sidx[..., None]))
+            if mode == "tad":
+                g = group[b0:b1]
+                gs = torch.gather(g, 1, sidx)
+                ok &= gs[..., None] != g[:, None, :]
+            bb, si, j = torch.nonzero(ok, as_tuple=True)
+            del ok
+            i = sidx[bb, si]
+            b = bb + b0
+            del bb, si
+            lo, hi = torch.minimum(i, j), torch.maximum(i, j)
+            key = lo * N + hi
+            del lo, hi
+            pos = torch.searchsorted(self.excl, key).clamp(max=len(self.excl) - 1)
+            keep = self.excl[pos] != key
+            b, i, j, key = b[keep], i[keep], j[keep], key[keep]
+            pos = torch.searchsorted(self.k14, key).clamp(max=len(self.k14) - 1)
+            is14 = self.k14[pos] == key
+            del pos, key, keep
+            intra = self.segi[i] == self.segi[j]
+            if sym:
+                k2 = torch.cat([b * N + i, b * N + j])
+                o2 = torch.argsort(k2, stable=True)
+                del k2
+                b, i, j = torch.cat([b, b])[o2], torch.cat([i, j])[o2], torch.cat([j, i])[o2]
+                is14 = torch.cat([is14, is14])[o2]
+                intra = torch.cat([intra, intra])[o2]
+                del o2
+            counts.append(torch.bincount(b - b0, minlength=b1 - b0))
+            outs.append((b.to(idt), i.to(idt), j.to(idt), is14, intra))
+            del b, i, j, is14, intra
+        b = torch.cat([o[0] for o in outs])
+        i = torch.cat([o[1] for o in outs])
+        j = torch.cat([o[2] for o in outs])
+        is14 = torch.cat([o[3] for o in outs])
+        intra = torch.cat([o[4] for o in outs])
+        del outs
+        bounds = torch.nn.functional.pad(torch.cumsum(torch.cat(counts), 0), (1, 0))
+        return dict(b=b, i=i, j=j, is14=is14, intra=intra, X0=X.detach().clone(),
+                    bounds=bounds, n=len(b), sym=sym)
+
     def to_static(self, pairs, static=None, headroom=1.3):
         """Copy a pair list into fixed-capacity buffers (for CUDA graphs).
         Padding pairs are (b=0, i=0, j=1) with valid=0 -> zero energy/force
@@ -451,7 +537,8 @@ class BatchPotential:
             e_all, F = pair_nonbonded(
                 X, pairs["b"], pairs["i"], pairs["j"], pairs["is14"], pairs["intra"],
                 pairs.get("valid"), self.ti32, self.qc, self.tab6, self.T, prm, B, N,
-                self.pdt, energy=energy, forces=forces, jside=not pairs.get("sym", False))
+                self.pdt, energy=energy, forces=forces, jside=not pairs.get("sym", False),
+                cdie=(self.elec_mode == "cdie_shift"))
             return self._segment_energy(e_all, pairs, B, n) if energy else None, (
                 F.reshape(B, N, 3).to(self.dt) if forces else None)
         T = self.T
@@ -461,7 +548,7 @@ class BatchPotential:
         ch = int(chunk)
         for p0 in range(0, P, ch):
             sl = slice(p0, min(P, p0 + ch))
-            b, i, j = pairs["b"][sl], pairs["i"][sl], pairs["j"][sl]
+            b, i, j = pairs["b"][sl].long(), pairs["i"][sl].long(), pairs["j"][sl].long()
             is14, intra = pairs["is14"][sl], pairs["intra"][sl]
             valid = pairs["valid"][sl] if "valid" in pairs else None
             ii, jg = b * N + i, b * N + j

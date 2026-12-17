@@ -55,6 +55,12 @@ _HONOURED = {"ambig_fname", "previous_ambig", "randremoval", "npart", "nemsteps"
              "log_level", "elecflag", "contactairs", "error_dih"}
 
 
+# symmetric pair-list budget per batch (~30 B per entry incl. the per-pair
+# energies -> ~9 GB) and a conservative entries-per-atom estimate for emref
+EM_PAIR_BUDGET = 3.0e8
+EM_PAIRS_PER_ATOM = 450.0
+
+
 def _same(v, dv):
     def empty(x):
         return x is None or (isinstance(x, float) and math.isnan(x)) or str(x) in ("", ".")
@@ -114,11 +120,13 @@ def flexible_segments(params):
     return out
 
 
-def emref_terms(gt, x, seed, fast_surface=True):
+def emref_terms(gt, x, seed, fast_surface=True, surface=True):
     """Gate-1 / scoring terms of one emref model: bonded (full system),
     intermolecular vdw/elec (cdie_shift via gt.fft), AIR at the emref main-noe
     parameters, BSA + desolvation from the rigidbody surface. Returns a dict
-    with bonds, angles, improper, dihe, vdw, elec, air, bsa, desolv, score."""
+    with bonds, angles, improper, dihe, vdw, elec, air, bsa, desolv, score.
+    surface=False: everything except bsa, desolv and score (finished by
+    finish_model, e.g. in a CPU worker)."""
     import torch
 
     p = gt.p
@@ -132,16 +140,73 @@ def emref_terms(gt, x, seed, fast_surface=True):
     act = torch.as_tensor(gt.active(seed)[None], device=gt.dev)
     air = gt.air.energy(X, act, float(p["ambig_scale"]), rsw=0.5, asym=0.1,
                         mrsw=0.5, masym=-0.1, ceiling=1000.0)
+    g = dict(bonds=b["bond"], angles=b["angle"], improper=b["impr"], dihe=b["dihe"],
+             vdw=vdw, elec=elec, air=air)
+    if not surface:
+        return {k: float(v.reshape(-1)[0]) for k, v in g.items()}
     if fast_surface:
         from haddock.modules.refinement.flexref.gpu.surface import bsa_desolv
         bsa, desolv = bsa_desolv(gt.surf, X[0], gt.chains)
     else:
         bsa, desolv = gt.surf.bsa_desolv(X[0], gt.chains)
-    g = dict(bonds=b["bond"], angles=b["angle"], improper=b["impr"], dihe=b["dihe"],
-             vdw=vdw, elec=elec, air=air, bsa=bsa, desolv=desolv)
+    g.update(bsa=bsa, desolv=desolv)
     g = {k: float(v.reshape(-1)[0]) for k, v in g.items()}
     g["score"] = sum(gt.w[k] * g[k] for k in gt.w)
     return g
+
+
+# ---------------------------------------------------------------------------
+# finishing a model (surface terms + REMARK block + PDB file): run in a pool of
+# CPU worker processes (spawned, single-threaded torch) so that it overlaps
+# the GPU minimisation of the next batch; in-process (on the device) if the
+# module has a single core. Same arithmetic either way (surface.bsa_desolv).
+# ---------------------------------------------------------------------------
+_W = {}
+
+
+def _worker_init(rad, asp, accu, dt_name, chains, w, tmpl, heavy, npart):
+    import types
+
+    import torch
+    torch.set_num_threads(1)
+    dt = getattr(torch, dt_name)
+    cpu = torch.device("cpu")
+    _W.update(sc=types.SimpleNamespace(rad=torch.as_tensor(rad, dtype=dt),
+                                       asp=torch.as_tensor(asp, dtype=dt),
+                                       accu=accu, dev=cpu, dt=dt),
+              chains=[torch.as_tensor(c) for c in chains], w=w, tmpl=tmpl,
+              heavy=heavy, npart=npart)
+
+
+def finish_model(task, ctx=None):
+    """task = (path, inp, X (N,3) float64, g (emref_terms surface=False),
+    rms4, airrep, eint). Adds bsa/desolv/score to g, writes the PDB (REMARKs
+    on the pre-orient frame, then oriented coordinates) and returns
+    (path, g, written)."""
+    import torch
+
+    from haddock.modules.refinement.flexref.gpu.surface import bsa_desolv
+    c = _W if ctx is None else ctx
+    path, inp, X, g, rms4, airrep, eint = task
+    sc = c["sc"]
+    xt = torch.as_tensor(X, device=sc.dev, dtype=sc.dt)
+    bsa, desolv = bsa_desolv(sc, xt, c["chains"])
+    g = dict(g)
+    g["bsa"], g["desolv"] = float(bsa), float(desolv)
+    w = c["w"]
+    g["score"] = sum(w[k] * g[k] for k in w)
+    total = g["vdw"] + g["elec"] + g["air"]
+    hdr, _ = header_lines(os.path.basename(path), [inp], w, g, rms4, airrep, c["npart"],
+                          (0.0, 0.0, 0), eint, total)
+    Xo = orient_heavy(X, c["heavy"])
+    if not np.isfinite(Xo).all() or np.abs(Xo).max() > 9999.0:
+        return path, g, False
+    write_pdb(path, hdr, Xo, c["tmpl"])
+    return path, g, True
+
+
+def _worker_finish(task):
+    return finish_model(task)
 
 
 def run_emref_gpu(module, models, ambig_fnames):
@@ -198,44 +263,91 @@ def run_emref_gpu(module, models, ambig_fnames):
     paths = [_plain(m.rel_path if getattr(m, "rel_path", None) else
                     Path(m.path, m.file_name), tmp) for m in models]
     tmpl = read_template(paths[0], atoms)
-    out_models = []
     npart = int(params.get("npart", 2))
-    for b0 in range(0, len(models), bmax):
-        chunk = models[b0:b0 + bmax]
-        idxs = list(range(b0 + 1, b0 + 1 + len(chunk)))
-        X0 = np.stack([cnsio.read_pdb_coords(p, atoms) for p in paths[b0:b0 + bmax]])
-        if not np.isfinite(X0).all():
-            raise RuntimeError("an input model lacks coordinates for some topology atom")
-        seeds = [int(m.seed) for m in chunk]
-        t1 = time.time()
-        bf = BatchEmref(gt, params, X0, seeds, fle, device=dev, dtype=torch.float64,
-                        pair_dtype=pdt, log=log)
-        Xf = bf.run()
-        log(f"[gpu] models {idxs[0]}-{idxs[-1]}: EM {time.time() - t1:.0f}s")
-        rep = _finish_batch(bf, gt, Xf, seeds, params)
-        Xn = Xf.detach().cpu().numpy()
-        for k, (m, idx, r) in enumerate(zip(chunk, idxs, rep)):
-            name = f"{module.name}_{idx}.pdb"
-            rel = getattr(m, "rel_path", None)
-            inp = (os.path.join("..", Path(str(rel)).parent.name, Path(m.file_name).name)
-                   if rel else m.file_name)
-            hdr, _ = header_lines(name, [inp], w, r["g"], r["rms4"], r["air"], npart,
-                                  (0.0, 0.0, 0), r["eint"], r["total"])
-            pdb = prepare_expected_pdb(m, idx, ".", module.name)
-            pdb.restr_fname = tbl
-            try:
-                pdb.ori_name = m.file_name
-            except AttributeError:
-                pdb.ori_name = None
-            out_models.append(pdb)
-            Xo = orient_heavy(Xn[k], heavy)
-            if not np.isfinite(Xo).all() or np.abs(Xo).max() > 9999.0:
-                log(f"[gpu] {name}: coordinates non-finite or out of PDB range, not written")
-                continue
-            write_pdb(name, hdr, Xo, tmpl)
-        del bf
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
+    # --- batch size from the system size (validation 1/3: a fixed 200 ran
+    # out of memory at 6.4k atoms). emref frees every atom, so the symmetric
+    # pair list has ~380-450 entries per atom (dev PeNi4 3.5k atoms: 382);
+    # keep it near EM_PAIR_BUDGET, then even out the batches.
+    N = len(gt.seg)
+    budget = float(os.environ.get("H3GPU_EM_PAIR_BUDGET", EM_PAIR_BUDGET))
+    bfit = max(8, int(budget // (EM_PAIRS_PER_ATOM * N)))
+    nbatch = math.ceil(len(models) / max(1, min(bmax, bfit)))
+    bsz = math.ceil(len(models) / nbatch)
+    # --- finishing pool (surface + REMARKs + PDB writing on CPU workers)
+    try:
+        ncores = int(params.get("ncores") or 1)
+    except (TypeError, ValueError):
+        ncores = 1
+    ncores = max(1, min(ncores, len(os.sched_getaffinity(0))))
+    nwork = int(os.environ.get("H3GPU_EM_WORKERS", max(0, ncores - 1)))
+    pool = None
+    surf_dt = str(gt.surf.dt).replace("torch.", "")
+    if nwork >= 1:
+        import multiprocessing as mp
+        pool = mp.get_context("spawn").Pool(
+            nwork, initializer=_worker_init,
+            initargs=(gt.surf.rad.cpu().numpy(), gt.surf.asp.cpu().numpy(), gt.surf.accu,
+                      surf_dt, [c.cpu().numpy() for c in gt.chains], dict(w), tmpl, heavy,
+                      npart))
+    local_ctx = dict(sc=gt.surf, chains=gt.chains, w=dict(w), tmpl=tmpl, heavy=heavy,
+                     npart=npart)
+    log(f"[gpu] {nbatch} batch(es) of <= {bsz} models (pair budget {budget:.2g}, "
+        f"gpu_batch {bmax}); finishing on {nwork} CPU worker(s)"
+        + ("" if nwork else " (in-process)"))
+    out_models = []
+    pending = []
+    t_post = 0.0
+    try:
+        for b0 in range(0, len(models), bsz):
+            chunk = models[b0:b0 + bsz]
+            idxs = list(range(b0 + 1, b0 + 1 + len(chunk)))
+            X0 = np.stack([cnsio.read_pdb_coords(p, atoms) for p in paths[b0:b0 + bsz]])
+            if not np.isfinite(X0).all():
+                raise RuntimeError("an input model lacks coordinates for some topology atom")
+            seeds = [int(m.seed) for m in chunk]
+            t1 = time.time()
+            bf = BatchEmref(gt, params, X0, seeds, fle, device=dev, dtype=torch.float64,
+                            pair_dtype=pdt, log=log)
+            Xf = bf.run()
+            t2 = time.time()
+            rep = _finish_batch(bf, gt, Xf, seeds, params)
+            Xn = Xf.detach().cpu().numpy()
+            t3 = time.time()
+            t_post += t3 - t2
+            log(f"[gpu] models {idxs[0]}-{idxs[-1]}: EM {t2 - t1:.0f}s, GPU terms {t3 - t2:.1f}s")
+            for k, (m, idx, r) in enumerate(zip(chunk, idxs, rep)):
+                name = f"{module.name}_{idx}.pdb"
+                rel = getattr(m, "rel_path", None)
+                inp = (os.path.join("..", Path(str(rel)).parent.name, Path(m.file_name).name)
+                       if rel else m.file_name)
+                pdb = prepare_expected_pdb(m, idx, ".", module.name)
+                pdb.restr_fname = tbl
+                try:
+                    pdb.ori_name = m.file_name
+                except AttributeError:
+                    pdb.ori_name = None
+                out_models.append(pdb)
+                task = (os.path.abspath(name), inp, Xn[k], r["g"], r["rms4"], r["air"],
+                        r["eint"])
+                if pool is not None:
+                    pending.append(pool.apply_async(_worker_finish, (task,)))
+                else:
+                    pending.append(finish_model(task, local_ctx))
+            del bf, Xf
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        t4 = time.time()
+        results = [p.get() if pool is not None else p for p in pending]
+        for path, _, written in results:
+            if not written:
+                log(f"[gpu] {os.path.basename(path)}: coordinates non-finite or out of PDB "
+                    "range, not written")
+        log(f"[gpu] finishing (surface/REMARKs/PDB) waited {time.time() - t4:.1f}s after "
+            f"the last batch; GPU post terms {t_post:.1f}s total")
+    finally:
+        if pool is not None:
+            pool.close()
+            pool.join()
     return out_models
 
 
@@ -247,7 +359,7 @@ def _finish_batch(bf, gt, Xfin, seeds, params):
     B = Xfin.shape[0]
     X = Xfin.detach().to(torch.float64)
     Xn = X.cpu().numpy()
-    terms = [emref_terms(gt, Xn[b], int(seeds[b]), fast_surface=True) for b in range(B)]
+    terms = [emref_terms(gt, Xn[b], int(seeds[b]), surface=False) for b in range(B)]
     rms4 = bonded_rmsdev(gt.fft, X.to(gt.dev))
     act = np.stack([gt.active(int(s)) for s in seeds])
     airrep = air_report(gt.air, X.to(gt.dev), act)
@@ -264,8 +376,7 @@ def _finish_batch(bf, gt, Xfin, seeds, params):
     for b in range(B):
         g = terms[b]
         out.append(dict(g=g, rms4=rms4[b], air=airrep[b],
-                        eint=(float(efree[b]), float(ecplx[b])),
-                        total=g["vdw"] + g["elec"] + g["air"]))
+                        eint=(float(efree[b]), float(ecplx[b]))))
     return out
 
 
