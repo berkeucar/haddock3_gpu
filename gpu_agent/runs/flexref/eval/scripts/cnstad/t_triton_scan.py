@@ -39,7 +39,9 @@ def sl(pr, a, b):
     return {k: pr[k][a:b] for k in ("b", "i", "j", "is14", "intra")}
 
 
-for pdt, tol in ((torch.float64, 1e-12), (torch.float32, 3e-5)):
+# energy tolerance per dtype: fp32 pair energies differ in the last bits
+# between the fused kernel (FMA contraction) and PyTorch's elementwise ops
+for pdt, tol, tolE in ((torch.float64, 1e-12, 1e-12), (torch.float32, 3e-5, 1e-6)):
     bp = BP.BatchPotential(gt.fft, gt.air, [([], [], [], [])] * 2, act, device=dev,
                            pair_dtype=pdt, cutnb=10.5)
     free = torch.as_tensor(np.stack([EM.free_atom_mask(ff.top.atoms, TT.store5(
@@ -69,7 +71,7 @@ for pdt, tol in ((torch.float64, 1e-12), (torch.float32, 3e-5)):
             E1, F1 = bp.nonbonded(X, q, 0.37)
             dF = float((F0 - F1).abs().max() / F0.abs().max())
             dE = float((E0 - E1).abs().max() / E0.abs().max())
-            good = dF < tol and dE < 1e-9
+            good = dF < tol and dE < tolE
             ok &= good
             print(f"  {name:15s} static={int(static)} rel dF {dF:.2e} rel dE {dE:.2e} "
                   f"{'ok' if good else 'FAIL'}", flush=True)
