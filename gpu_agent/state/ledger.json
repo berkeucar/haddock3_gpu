@@ -384,8 +384,10 @@
    "status": "pending"
   },
   "flexref": {
+   "finished": "2026-12-17 03:31:05",
+   "note": "awaiting review: GPU scores ~10 kcal better than CNS (fr_score/paired_dscore fail equivalence, ~2.2sigma); candidate fix cns_reassign; 2 tries/2 vals left",
    "started": "2026-12-16 02:09:29",
-   "status": "active"
+   "status": "blocked"
   },
   "integration": {
    "status": "pending"
