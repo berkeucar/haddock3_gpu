@@ -280,10 +280,15 @@ class BatchPotential:
         self._prm = {}
         # symmetric pair lists for the Triton kernel (see build_pairs)
         self.sym_lists = True
+        # electrostatics model (energy.NBSettings.elec_mode); the Triton
+        # kernel implements only "rdie_switch", so "cdie_shift" (emref) runs
+        # on the PyTorch path, which handles both.
+        self.elec_mode = getattr(fft.nb, "elec_mode", "rdie_switch")
         # fused Triton pair kernel on CUDA (H3GPU_NO_TRITON=1 -> PyTorch path;
         # H3GPU_TRITON=1 forces it, e.g. on a CPU under TRITON_INTERPRET=1)
-        self._use_triton = (os.environ.get("H3GPU_TRITON") == "1" or (
-            self.dev.type == "cuda" and os.environ.get("H3GPU_NO_TRITON") != "1"))
+        self._use_triton = (self.elec_mode == "rdie_switch") and (
+            os.environ.get("H3GPU_TRITON") == "1" or (
+                self.dev.type == "cuda" and os.environ.get("H3GPU_NO_TRITON") != "1"))
         segs = sorted(set(fft.seg))
         self.segi = torch.as_tensor([segs.index(s) for s in fft.seg], device=d)
         ex = np.array(sorted(a * N + b for a, b in fft.excl), dtype=np.int64)
@@ -478,24 +483,49 @@ class BatchPotential:
             inv = 1.0 / s
             inv3 = inv * inv * inv
             lj = (A * inv3 - Bc) * inv3
-            el = qq * inv
             x = self.roff2 - s
             mid = s > self.ron2
             sw = torch.where(mid, x * x * (self.roff2 + 2.0 * s - 3.0 * self.ron2) / self.den,
                              torch.ones_like(s))
             sw = torch.where(inr, sw, torch.zeros_like(s))
-            e = w * (lj + el)
-            if energy:
-                e_all[sl] = (e * sw).to(torch.float64)
-            if forces:
-                dlj = (-6.0 * A * inv3 + 3.0 * Bc) * inv3 * inv
-                del_ = -el * inv
-                dsw = torch.where(mid & inr, -6.0 * x * (s - self.ron2) / self.den,
-                                  torch.zeros_like(s))
-                dEds = (w * (dlj + del_) * sw + e * dsw)
-                f = (-2.0 * dEds)[:, None] * dvec
-                F.index_add_(0, ii, f)
-                F.index_add_(0, jg, -f)
+            if self.elec_mode == "cdie_shift":
+                # vdw: switched + rmin-capped (s); elec: constant dielectric,
+                # shifted truncation on the TRUE r^2 (no cap), not switched.
+                inr_e = (r2 < self.roff2).to(r2.dtype)
+                invr = r2.clamp(min=1e-12).rsqrt()
+                sh = torch.clamp(1.0 - r2 / self.roff2, min=0.0) ** 2
+                e_vdw = w * lj * sw
+                e_el = w * qq * invr * sh * inr_e
+                if energy:
+                    e_all[sl] = (e_vdw + e_el).to(torch.float64)
+                if forces:
+                    dlj = (-6.0 * A * inv3 + 3.0 * Bc) * inv3 * inv
+                    dsw = torch.where(mid & inr, -6.0 * x * (s - self.ron2) / self.den,
+                                      torch.zeros_like(s))
+                    dEds_vdw = w * (dlj * sw + lj * dsw)
+                    # d/d(r^2) of qq r^-1 (1 - r^2/roff^2)^2
+                    invu = 1.0 / r2.clamp(min=1e-12)
+                    dEdu_el = w * qq * inr_e * (
+                        -0.5 * invr * invu * sh
+                        + invr * 2.0 * (1.0 - r2 / self.roff2) * (-1.0 / self.roff2))
+                    dEds = dEds_vdw + dEdu_el
+                    f = (-2.0 * dEds)[:, None] * dvec
+                    F.index_add_(0, ii, f)
+                    F.index_add_(0, jg, -f)
+            else:
+                el = qq * inv
+                e = w * (lj + el)
+                if energy:
+                    e_all[sl] = (e * sw).to(torch.float64)
+                if forces:
+                    dlj = (-6.0 * A * inv3 + 3.0 * Bc) * inv3 * inv
+                    del_ = -el * inv
+                    dsw = torch.where(mid & inr, -6.0 * x * (s - self.ron2) / self.den,
+                                      torch.zeros_like(s))
+                    dEds = (w * (dlj + del_) * sw + e * dsw)
+                    f = (-2.0 * dEds)[:, None] * dvec
+                    F.index_add_(0, ii, f)
+                    F.index_add_(0, jg, -f)
         E = self._segment_energy(e_all, pairs, B, n) if energy else None
         return E, (F.reshape(B, N, 3).to(self.dt) if forces else None)
 

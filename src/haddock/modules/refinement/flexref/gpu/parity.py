@@ -184,10 +184,15 @@ class GPUTerms:
         ut, A, B, A14, B14 = F.lj_tables14(ff.top.atoms.type, nb, fix)
         ti = np.array([ut.index(t.upper()) for t in ff.top.atoms.type])
         eps = float(params.get("epsilon", 1.0))
-        if params.get("dielec", "rdie") != "rdie":
-            raise NotImplementedError("only dielec=rdie")
+        dielec = params.get("dielec", "rdie")
+        if dielec == "rdie":          # flexref: r-dependent dielectric, switched
+            elec_mode = "rdie_switch"
+        elif dielec == "cdie":        # emref: constant dielectric, shifted
+            elec_mode = "cdie_shift"
+        else:
+            raise NotImplementedError(f"dielec={dielec!r} (only rdie or cdie)")
         self.fft = E.ForceFieldTorch(ff, A, B, A14, B14, ti, device=device, dtype=self.dt,
-                                     nb=E.NBSettings(eps=eps))
+                                     nb=E.NBSettings(eps=eps, elec_mode=elec_mode))
         self.rest = cnsio.read_tbl(tbl, ff.top.atoms)
         self.air = E.AIR(self.rest, device=device, dtype=self.dt)
         seg = np.array(ff.top.atoms.segid)

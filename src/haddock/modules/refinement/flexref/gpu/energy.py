@@ -78,6 +78,17 @@ class NBSettings:
     eps: float = 1.0
     e14fac: float = 0.4
     inhibit: float = 0.25
+    # Electrostatics model (CNS ``parameter nbonds``):
+    #   "rdie_switch" (flexref, default): E = qq / (eps r^2) * SWITCH(r), the
+    #       r-dependent dielectric with the CNS switch between ron and roff.
+    #   "cdie_shift" (emref): E = qq / (eps r) * (1 - r^2/roff^2)^2, the
+    #       constant dielectric with the CNS shifted-potential truncation at
+    #       roff (= ctofnb). No INHIBIT cap on r for electrostatics, and NOT
+    #       switched. Verified against an emref REMARK (elec -334.27 vs the
+    #       CNS -334.20 for PeNi4 model 1; runs/emref/dev/probe/elec_probe.py).
+    # Van der Waals is CNS-switched (ron..roff) with the INHIBIT rmin cap in
+    # BOTH modes; this was confirmed for emref from the same probe.
+    elec_mode: str = "rdie_switch"
 
 
 class ForceFieldTorch:
@@ -192,7 +203,15 @@ class ForceFieldTorch:
         qq = CNS_ELEC_CONST * self.q[i] * self.q[j] / self.nb.eps
         qq = torch.where(is14, qq * self.nb.e14fac, qq)
         vdw = ((A * inv6 - B) * inv6 * sw * w_vdw).sum(-1)
-        elec = (qq * inv2 * sw * w_elec).sum(-1)
+        if self.nb.elec_mode == "cdie_shift":
+            # constant dielectric, CNS shifted-potential truncation at roff;
+            # true r (no INHIBIT cap), not switched. See NBSettings.elec_mode.
+            inr_e = (r2 < self.roff2).to(X.dtype)
+            invr = r2.clamp(min=1e-12).rsqrt()
+            shift = torch.clamp(1.0 - r2 / self.roff2, min=0.0) ** 2
+            elec = (qq * invr * shift * inr_e * w_elec).sum(-1)
+        else:
+            elec = (qq * inv2 * sw * w_elec).sum(-1)
         return vdw, elec
 
 

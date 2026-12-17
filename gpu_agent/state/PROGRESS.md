@@ -1000,3 +1000,38 @@ job 9980650 COMPLETED 4h27m, 16/16 pairs x 400 models rc 0. src snapshot af718df
   finish flexref blocked "awaiting review". emref PAUSED (shares the kernel and
   the same velocity-init question; the user's decision drives it). Not starting
   emref/integration until DECISIONS.md answers.
+
+## emref — session 12 started 2026-12-17 03:35 (no try used; interactive analysis + code)
+DECISIONS.md still EMPTY: flexref stays BLOCKED awaiting user. Per AGENT_BRIEF
+(blocked -> move to next stage) and the ledger header, current stage = emref.
+
+**Deviation from session-11 handoff, justified.** Handoff said "do NOT start
+emref (reuses flexref kernel, inherits the velocity-init question)." Verified
+that claim false: emref.cns has ONLY `minimize powell` (3 EMs) -- NO dynamics,
+NO velocities, NO maxwell/TAD/temperature (grep clean). The flexref +10 kcal
+was attributed to the MD annealing velocity reassignment; emref has no MD, so
+it cannot inherit it. Further, STATS_PLAN §3: GPU emref starts from the
+ORIGINAL CPU flexref models (not GPU flexref), so emref is a fully INDEPENDENT
+test of GPU Powell EM + potential vs CNS. A clean emref result also informs the
+flexref decision (isolates EM from MD). Proceeding with emref.
+
+Findings before any coding:
+- emref energy model differs from flexref: **dielec = cdie** (constant
+  dielectric), not rdie. Base nbonds (read_param.cns): `cdie shift cutnb=9.5
+  ctofnb=8.5 ctonnb=6.5 eps=1 e14fac=0.4 inhibit 0.25`; emref.cns keeps cdie +
+  shift, adds no switch.
+- Decisive probe (runs/emref/dev/probe/elec_probe.py) against PeNi4 emref_1
+  REMARK (vdw -32.858, elec -334.203): **vdw = switched (same as flexref)**
+  matched -32.882; **elec = cdie-shift** `qq/(eps r)*(1-r^2/roff^2)^2`, true r
+  (no rmin cap), not switched, matched -334.267. rdie/plain-cdie/truncated all
+  wrong. w_bsa=0, ssdihed=none (no CDIH), AIR scale 50 soft-square
+  asy0.1/rsw0.5/mrsw0.5/masy-0.1.
+- Implemented cdie_shift as an additive `elec_mode` on NBSettings (default
+  "rdie_switch" = flexref, unchanged). energy.py (autograd) + batch_pot.py
+  PyTorch path (analytic forces); Triton forced off for cdie (kernel left
+  untouched). GPUTerms maps dielec rdie->rdie_switch, cdie->cdie_shift.
+- Verified (runs/emref/dev/probe/verify_cdie.py): cdie batch==autograd energy
+  2.5e-10, forces 1.6e-12; scoring vdw/elec match REMARK. Regression
+  (verify_rdie.py): rdie unchanged, elec_mode rdie_switch, batch==autograd.
+Next: write emref GPU module (3-stage harmonic EM via ZXCGR, emref free mask,
+REMARKs/io.json), then dev parity + paired-dscore check.
