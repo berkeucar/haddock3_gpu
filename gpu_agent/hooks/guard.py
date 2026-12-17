@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""PreToolUse guard for the unattended haddock3_gpu agent.
+"""Campaign integrity checks and sandbox settings for the Codex driver.
+
+The legacy PreToolUse adapter below is only for the archived Claude settings.
+Codex uses an OS sandbox, not the adapter's command parser.
 
 Enforces, before a tool runs:
   * nothing outside AGENT_ROOT is deleted, moved, overwritten, truncated or
@@ -29,15 +32,31 @@ import sys
 import time
 from pathlib import Path
 
-GA = Path(__file__).resolve().parent.parent
-ROOT = GA.parent.resolve()
+# Keep the invoking path until checkout validation. Resolving a linked hooks/
+# here would make a recovery checkout look like the original installation.
+GA = Path(os.path.abspath(__file__)).parent.parent
+ROOT = GA.parent
 HOME = Path.home()
 STATE = GA / "state"
 SAFE_SINKS = {"/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"}
-FROZEN_GLOBS = ["STATS_PLAN.md", "AGENT_BRIEF.md", "PRIORITY.md", "config.env",
-                "analysis/evaluate.py", "analysis/collect_metrics.py", "panels/*",
-                "bin/*", "hooks/*", "claude/*", "state/approvals.json",
-                "state/ledger.json", "state/ledger.lock", "state/DECISIONS.md"]
+# Required even on first approval or reapproval. A glob alone silently accepts
+# a missing file when the new manifest is computed from a damaged checkout.
+REQUIRED = {
+    "AGENT_BRIEF.md", "STATS_PLAN.md", "PRIORITY.md", "README.md", "config.env",
+    "analysis/collect_metrics.py", "analysis/evaluate.py", "analysis/stage_timing.py",
+    "analysis/out/per_run_stage_seconds.csv",
+    "panels/dev_pairs.txt", "panels/validation_pairs.txt", "panels/pair_index.csv",
+    "bin/approve_plan.sh", "bin/cancel_job.sh", "bin/codex_driver.py", "bin/commit.sh",
+    "bin/gpu_util.py", "bin/ledger.py", "bin/notify.sh", "bin/run_agent.sh",
+    "bin/submit_job.sh", "bin/wait_job.sh", "hooks/guard.py", "hooks/token_watch.py",
+    "claude/settings.json", "claude/stage_prompt.md", "codex/stage_prompt.md",
+}
+CONTROL_DIRS = ("bin", "hooks", "panels", "claude", "codex")
+PROJECT_RULES = ("CLAUDE.md", "AI-POLICY.md")
+FROZEN_GLOBS = sorted(REQUIRED) + [f"{d}/*" for d in CONTROL_DIRS] + [
+    "STOP", "state/approvals.json", "state/ledger.json", "state/ledger.lock",
+    "state/DECISIONS.md", "state/token_usage.json", "state/codex_usage.json",
+]
 SEP = {";", "&&", "||", "|", "&", "(", ")", "|&", ";;", "\n"}
 REDIR = {">", ">>", ">|", "&>", "&>>", "<>"}
 DESTRUCTIVE_ALL = {"rm", "rmdir", "unlink", "shred", "truncate", "chmod", "chown",
@@ -56,7 +75,7 @@ def frozen_files():
     for g in FROZEN_GLOBS:
         out |= {p.resolve() for p in GA.glob(g)
                 if p.is_file() and "__pycache__" not in p.parts}
-    return out | {(ROOT / "CLAUDE.md").resolve()}
+    return out | {(ROOT / name).resolve() for name in ("CLAUDE.md", "AGENTS.md")}
 
 
 def is_frozen(p):
@@ -406,6 +425,7 @@ def check_command(cmd, cwd, depth=0):
 
 
 SECRET_MARKERS = (".config/h3gpu", "claude_oauth_token", "CLAUDE_CODE_OAUTH_TOKEN",
+                  "OPENAI_API_KEY", "CODEX_API_KEY", ".codex/auth.json",
                   "ANTHROPIC_API_KEY", ".credentials.json", ".git-credentials", "/.ssh/")
 
 
@@ -425,16 +445,125 @@ def check_secrets(cmd):
             raise Deny("do not dump the environment (it holds credentials).")
 
 
-def manifest_ok():
-    ap = STATE / "approvals.json"
-    if not ap.exists():
-        return True, None
-    man = json.loads(ap.read_text())["manifest"]
-    for f, h in man.items():
-        p = GA / f
-        if not p.exists() or hashlib.sha256(p.read_bytes()).hexdigest() != h:
-            return False, f
-    return True, None
+def project_rules():
+    """Read both policy blobs from one revision. Never change or copy CLAUDE.md."""
+    def git(*args):
+        return subprocess.check_output(["git", "--no-optional-locks", *args], cwd=ROOT,
+                                       stderr=subprocess.PIPE)
+
+    try:
+        revision = git("rev-parse", "--verify", "refs/heads/main^{commit}").strip().decode()
+        return {f"main:{name}": git("cat-file", "blob", f"{revision}:{name}")
+                for name in PROJECT_RULES}
+    except subprocess.CalledProcessError as exc:
+        raise ValueError("local main and both project policy files are required") from exc
+
+
+def manifest(rules=None):
+    """Return a complete inventory or fail before an approval can be replaced."""
+    paths = {name: GA / name for name in REQUIRED}
+    paths["../AGENTS.md"] = ROOT / "AGENTS.md"
+    for directory in CONTROL_DIRS:
+        base = GA / directory
+        if base.is_symlink():
+            raise ValueError(f"symlink in frozen path: {base}")
+        for parent, dirs, files in os.walk(base, onerror=_walk_error):
+            for entry in dirs + files:
+                path = Path(parent) / entry
+                if path.is_symlink():
+                    raise ValueError(f"symlink in frozen path: {path}")
+            if "__pycache__" in dirs:
+                dirs.remove("__pycache__")
+            for entry in files:
+                name = (Path(parent) / entry).relative_to(GA).as_posix()
+                if name not in REQUIRED:
+                    raise ValueError(f"unexpected protected file: {name}")
+    result = {}
+    for name, path in sorted(paths.items()):
+        if path.resolve() != path or not path.is_file():
+            raise ValueError(f"missing or non-regular frozen file: {name}")
+        result[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    if rules is None:
+        rules = project_rules()
+    for name in PROJECT_RULES:
+        key = f"main:{name}"
+        result[key] = hashlib.sha256(rules[key]).hexdigest()
+    return result
+
+
+def _walk_error(error):
+    raise error
+
+
+def manifest_ok(rules=None):
+    try:
+        expected = json.loads((STATE / "approvals.json").read_text())["manifest"]
+        actual = manifest(rules)
+        if not isinstance(expected, dict):
+            raise ValueError("invalid manifest")
+        diff = sorted(k for k in expected.keys() | actual.keys()
+                      if k not in actual or expected.get(k) != actual[k])
+        return not diff, ", ".join(diff) if diff else None
+    except (OSError, KeyError, TypeError, ValueError, RuntimeError) as e:
+        return False, str(e)
+
+
+def check_checkout():
+    """Reject a relocated checkout before the shell can rebind GA via config.env."""
+    if Path(__file__).resolve() != GA / "hooks/guard.py":
+        raise ValueError("symlink in campaign guard path")
+    if any(k in os.environ for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
+                                     "GIT_COMMON_DIR")):
+        raise ValueError("refusing Git checkout environment overrides")
+    for path in (GA / "bin", GA / "config.env", STATE, GA / "logs", GA / "runs",
+                 *STATE.glob("*")):
+        if path.is_symlink():
+            raise ValueError(f"symlink in campaign checkout: {path}")
+    config = {}
+    for line in (GA / "config.env").read_text().splitlines():
+        key, _, value = line.partition("=")
+        if key in ("AGENT_ROOT", "GA", "GIT_BRANCH"):
+            (config[key],) = shlex.split(value, comments=True)
+    if (config.get("AGENT_ROOT") != str(ROOT)
+            or config.get("GA", "$AGENT_ROOT/gpu_agent") not in
+            ("$AGENT_ROOT/gpu_agent", "${AGENT_ROOT}/gpu_agent", str(GA))):
+        raise ValueError("expected the configured campaign checkout")
+    git = ["git", "--no-optional-locks", "-C", str(ROOT)]
+    top = subprocess.check_output([*git, "rev-parse", "--show-toplevel"], text=True).strip()
+    if Path(top) != ROOT:
+        raise ValueError("unexpected Git checkout root")
+    branch = subprocess.check_output([*git, "branch", "--show-current"], text=True).strip()
+    if branch != "gpu-dev" or config.get("GIT_BRANCH") != "gpu-dev":
+        raise ValueError("expected branch gpu-dev")
+
+
+def blockers():
+    reasons = []
+    if os.path.lexists(GA / "STOP"):
+        reasons.append("gpu_agent/STOP is present")
+    try:
+        check_checkout()
+    except (OSError, ValueError, subprocess.CalledProcessError) as e:
+        return reasons + [str(e)]
+    ok, bad = manifest_ok()
+    if not ok:
+        reasons.append(f"operator approval required for frozen files: {bad}")
+    return reasons
+
+
+def codex_settings(executable):
+    """Only src/ is writable. Keep the CLI itself readable on non-system mounts."""
+    src = ROOT / "src"
+    if not src.is_dir() or src.resolve() != src:
+        raise ValueError("invalid src directory")
+    binary = json.dumps(str(Path(executable).resolve(strict=True)))
+    fs = ('{":minimal"="read",' + binary + '="read",":workspace_roots"={'
+          '"."="read","src"="write",".git"="deny",".codex"="deny",".aws"="deny",'
+          '"gpu_agent/logs"="deny","gpu_agent/env"="deny","gpu_agent/config.env"="deny"}}')
+    return ['default_permissions="h3gpu"', 'permissions.h3gpu.filesystem=' + fs,
+            'permissions.h3gpu.network.enabled=false', 'web_search="disabled"',
+            'shell_environment_policy.inherit="none"',
+            'shell_environment_policy.set={PATH="/usr/bin:/bin",LANG="C.UTF-8"}']
 
 
 def deny(reason):
@@ -448,11 +577,34 @@ def deny(reason):
 
 
 def main():
+    if sys.argv[1:] in (["--checkout"], ["--inventory"]):
+        try:
+            check_checkout()
+            if sys.argv[1] == "--inventory":
+                print(json.dumps(manifest(), indent=2, sort_keys=True))
+        except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as e:
+            print(e, file=sys.stderr)
+            sys.exit(2)
+        return
+    if sys.argv[1:] == ["--check"]:
+        problems = blockers()
+        for why in problems:
+            print(why, file=sys.stderr)
+        sys.exit(2 if problems else 0)
+    # The legacy adapter can create a log and a halt marker on refusal. A
+    # recovery checkout must fail before either write or a notification.
+    try:
+        check_checkout()
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        print(exc, file=sys.stderr)
+        sys.exit(2)
     ev = json.load(sys.stdin)
     tool, ti = ev.get("tool_name", ""), ev.get("tool_input", {}) or {}
     cwd = ev.get("cwd") or str(ROOT)
     ok, bad = manifest_ok()
     if not ok:
+        if os.path.lexists(GA / "STOP"):
+            deny(f"paused, frozen files await approval: {bad}")
         flag = STATE / "tamper_notified"
         (GA / "STOP").write_text(f"frozen file changed: {bad}\n")
         if not flag.exists():

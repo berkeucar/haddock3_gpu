@@ -1,5 +1,21 @@
 # Handoff
 
+## Codex takeover, 2026-12-17 — PAUSED
+
+The operator approved phases 0 and 1 only. Claude session 18 exited with
+code 0 and its driver exited at 13:51:07 host time. Its final source revision
+is `4e3bf5d5`, followed by the handoff at `5ff72e57`. The ledger accounted
+for all 35 jobs. The Slurm campaign queue was empty at takeover. No new try,
+validation or permission to run is implied by the notes below.
+
+Keep STOP. The operator must review the controller migration and renew the
+frozen manifest separately from resuming. The flexref decision remains open.
+Before any emref acceptance, resolve the discrepancy between STATS_PLAN §5
+and evaluate.py concerning `em_lrmsd_median`. No verdict or budget changed.
+See `gpu_agent/README.md` for the offline checks and recovery procedure.
+
+## Original Claude handoff, preserved for reference
+
 Written 2026-12-17 ~13:55 (session 14). This session stopped because
 `gpu_agent/STOP` appeared at 13:46. It is empty, and no frozen file changed
 (git status clean apart from token_usage.json), so the user most likely created

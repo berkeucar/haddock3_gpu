@@ -3,7 +3,9 @@
 # jobs started on BASELINE_HOST by submit_job.sh (SIGTERM to the group).
 #   cancel_job.sh <jobid> [<jobid> ...]
 set -uo pipefail
-GA=$(cd "$(dirname "$0")/.." && pwd); source "$GA/config.env"
+GA=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
+python3 -IB "$GA/hooks/guard.py" --checkout || exit 2
+source "$GA/config.env" || exit 2
 [ $# -gt 0 ] || { echo "usage: cancel_job.sh <jobid> ..." >&2; exit 2; }
 rc=0
 for id in "$@"; do

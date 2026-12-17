@@ -4,6 +4,7 @@ logs/
 state/*.lock
 state/*.tmp
 state/session_prompt.md
+state/codex_usage.json
 state/tamper_notified
 __pycache__/
 # job dirs: keep verdicts, logs and GPU summaries; never models or raw samples

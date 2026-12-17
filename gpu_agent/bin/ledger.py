@@ -27,7 +27,7 @@ import sys
 import time
 from pathlib import Path
 
-GA = Path(__file__).resolve().parent.parent
+GA = Path(os.path.abspath(__file__)).parent.parent
 LEDGER = GA / "state" / "ledger.json"
 KINDS = ("try", "validation", "baseline")
 TERMINAL = ("passed", "failed", "blocked", "skipped")
@@ -43,6 +43,17 @@ def load_config():
             os.environ[k] = cfg[k]
     return cfg
 
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(GA / "hooks"))
+    from guard import check_checkout
+
+    try:
+        check_checkout()
+    except (OSError, ValueError, subprocess.CalledProcessError) as e:
+        print(e, file=sys.stderr)
+        sys.exit(2)
 
 CFG = load_config()
 STAGES = CFG["STAGES"].split()

@@ -1,108 +1,132 @@
-# GPU acceleration campaign — operator's guide
+# HADDOCK GPU campaign operator guide
 
-Everything the agent needs is in this directory; the only things it writes
-outside it are source changes under `../src/`.
+Codex is the controller on `gpu-dev`. The migration covers the handover and
+a supervised single-task driver. No unattended loop, scheduled retries, live
+cluster work, provider fallback, or automatic publication is enabled.
 
-## Before the first run (yours to do)
+## Migration checkpoint
 
-1. **Fix `git push`.** The agent cannot authenticate unattended today:
-   ```bash
-   gh auth login                     # or: add ~/.ssh/id_ed25519.pub to GitHub
-   git -C /projects/btl_scratch/bucar/haddock3_gpu remote set-url origin \
-       git@github.com:berkeucar/haddock3_gpu.git
-   ```
-   Without this it still commits locally and emails you once a day; nothing is
-   lost, but you lose the remote log you asked for.
+The Claude driver exited normally on December 17, 2026. Its last source
+revision is `4e3bf5d5` and its handoff commit is `5ff72e57`. All 35 jobs had
+recorded results. The previous usage file has a small post-commit update.
+Leave it intact. The CPU baseline, reference version `3105ef38`, compute
+budgets, evaluation code, statistical design and existing verdicts are unchanged.
 
-2. **Create the branch from the reference commit** (not `main` — see
-   `STATS_PLAN.md` §2):
-   ```bash
-   cd /projects/btl_scratch/bucar/haddock3_gpu
-   git checkout -b gpu-dev 3105ef38
-   ```
+The operator's STOP is still present. It was already tracked by Git at the
+handoff. A fresh checkout of that commit is paused too. Reapproving a
+manifest never clears STOP. Only the operator can authorize resumption.
 
-3. **Confirm which test email arrived** (one was sent from this host, one from
-   `slurmgpu`) and set `MAIL_HOST` in `config.env` accordingly.
+## Offline checks
 
-4. **Give the agent a login that works unattended.** The desktop app's login
-   expires and cannot be refreshed headless. In a terminal on hpce705:
-   ```bash
-   "$(ls -d ~/.claude/remote/ccd-cli/* | sort -V | tail -1)" setup-token
-   mkdir -p ~/.config/h3gpu && install -m 600 /dev/null ~/.config/h3gpu/claude_oauth_token
-   nano ~/.config/h3gpu/claude_oauth_token          # paste the token alone, save
-   ```
-   The dry run makes one real call to prove the login works.
-5. **Approve the plan.** Read `STATS_PLAN.md` and `PRIORITY.md`, then:
-   ```bash
-   gpu_agent/bin/approve_plan.sh "reviewed 2026-12-14"
-   ```
-   This freezes 30-odd files by SHA-256. The agent cannot start without it, and
-   the campaign halts if any of them changes afterwards.
-
-6. **Dry run, then launch:**
-   ```bash
-   gpu_agent/bin/run_agent.sh --dry-run
-   nohup gpu_agent/bin/run_agent.sh > gpu_agent/logs/nohup.out 2>&1 &
-   ```
-
-## While it runs
+From the repository root, inspect the paused installation with
 
 ```bash
-python3 gpu_agent/bin/ledger.py status     # stages, tries used, open jobs
-cat gpu_agent/state/PROGRESS.md            # what it tried and concluded
-tail -f gpu_agent/logs/driver.log          # session starts and exits
-git log --oneline gpu-dev                  # the real audit trail
-touch gpu_agent/STOP                       # stop after the current step
-$EDITOR gpu_agent/state/DECISIONS.md       # answer an action-needed email
+python3 -IB gpu_agent/hooks/guard.py --inventory
+gpu_agent/bin/run_agent.sh --dry-run
+python3 -IB gpu_agent/tests/test_takeover.py -v
 ```
 
-Emails come from the campaign at: stage pass/fail, budget exhaustion, 90%
-context, anything needing your decision, and completion. `info` mail is capped
-at 12/day.
+The inventory command prints the proposed hashes without writing an approval.
+The dry run prints a ledger snapshot and reports startup blockers. Exit 2 is
+expected while STOP is present or approval is pending. Neither command contacts
+a model, SSH, mail or the scheduler. The tests use disposable repositories,
+a fake CLI and a simulated scheduler. They exercise generated argument handling
+with a dummy program. They do not exercise live login, billing or GPU work.
 
-Sessions share your Claude plan's usage limits with your own Claude use. When a
-limit is hit, the driver emails once, waits for the reset named in the CLI's
-message (30 min if it names none), and carries on; jobs keep running meanwhile.
-It cannot warn before the limit, only when it is reached.
+## Human controls
 
-## What protects what
+- Review the migration diff including new files. Compare the scientific
+  files with the previous hashes in `state/approvals.json`. The approved
+  plan lists `em_lrmsd_median` as primary and the evaluator currently omits
+  it. Keep this open for human review before any emref acceptance.
+- Only the operator may run `gpu_agent/bin/approve_plan.sh "reason for approval"`
+  after reviewing the exact changes. The inventory in `hooks/guard.py` requires
+  the root `AGENTS.md`, this guide, campaign rules, timing inputs, evaluation
+  scripts, panels, wrappers, hooks, and both providers' instruction files.
+  Missing files, symlinks and unexpected files in the protected control
+  directories prevent renewal. Update the explicit inventory when intentionally
+  adding a protected file. A complete inventory is required before the operator
+  script can replace the prior record.
+- Approval of controller files and authorization to resume are separate.
+  Leave STOP in place during migration. If a later session needs to pause,
+  create `gpu_agent/STOP`. A running task is asked to stop at its next check.
+  The controller checks it at session boundaries and the submission wrapper
+  checks it before starting jobs. It does not cancel jobs or kill processes.
+- `state/DECISIONS.md` is reserved for the operator. A blocked or failed
+  stage stays that way unless handled under the approved scientific plan.
 
-| Risk | Control |
-|---|---|
-| Deleting the reference runs | `hooks/guard.py` denies any delete/overwrite/move outside `haddock3_gpu`, including via `ssh`, `bash -c`, backticks, `xargs`, `rsync --delete`, `find -exec rm`, `sed -i`, `dd`, and inline Python. 64 behaviour tests in `tests/test_guard.py`. |
-| Killing your MD jobs or processes | `scancel` is allowed only for job ids in the agent's own ledger; `MAX_CONCURRENT_GPU_JOBS=2` leaves your `gpu3090` work alone. On hpce705 raw `kill`, `pkill` and `setsid` are blocked; `bin/cancel_job.sh` signals a process group only if the ledger owns it and it is still that job. |
-| Swamping hpce705 | The CPU noise-baseline runs start there through `bin/submit_job.sh` at nice 10, under a 72 h timeout, with at most `MAX_CONCURRENT_CPU_CORES=60` cores (6 runs of 10) held at once. |
-| Runaway cluster use | All jobs go through `bin/submit_job.sh`: 12 tries × 30 min and 3 validations per stage, enforced by the ledger; direct `sbatch`/`srun` blocked. |
-| Moving the goalposts | `STATS_PLAN.md`, `evaluate.py`, `collect_metrics.py` and the panels are frozen by hash; a change halts the campaign and emails you. |
-| Tuning on the test set | `submit_job.sh` refuses a `try` that names a held-out validation pair. |
-| Leaking your Claude token | The token file must be chmod 600; the guard blocks commands that name it, the token variable or credential files, and blocks dumping the environment; `commit.sh` refuses commits containing an Anthropic token. |
-| Token overrun | `hooks/token_watch.py` emails at 90% of the 1M context window and tells the agent to hand off. |
-| Plan usage limit | `run_agent.sh` pauses until the reset instead of counting the session as failed. |
-| Silent failure | Every verdict is written as JSON + Markdown and committed; `PROGRESS.md` records each try. |
+## Supervised operation after authorization
 
-The guard is a backstop, not a sandbox: code the agent runs inside a job could
-still do anything the account can. The real protection is that the reference
-data is on a different filesystem tree and never passed to a writing command.
+The launcher requires the configured checkout, branch `gpu-dev`, matching
+manifest, no STOP, no jobs awaiting reconciliation and a clean `src/`.
+It takes one explicit task per invocation. A bare invocation never starts
+a worker. An example after authorization is
 
-## Layout
-
-```
-AGENT_BRIEF.md     rules the agent runs under (frozen, appended to its system prompt)
-STATS_PLAN.md      approved statistical design (frozen)
-PRIORITY.md        measured timings and stage order (frozen)
-config.env         budgets, partitions, contacts (frozen, yours to edit)
-bin/               submit_job, wait_job, cancel_job, ledger, notify, commit, run_agent, approve_plan
-hooks/             guard.py (safety), token_watch.py (90% alert)
-analysis/          stage_timing, collect_metrics, evaluate, simulate_power (+ out/)
-panels/            dev_pairs.txt (2, debugging), validation_pairs.txt (16, held out),
-                   pair_index.csv (original run paths and CPU times per pair)
-claude/            settings.json (hook wiring), stage_prompt.md (per-session prompt)
-state/             ledger.json, PROGRESS.md, HANDOFF.md, approvals.json, emails.log
-runs/              one directory per job: slurm.out, gpu_util.csv, gpu_summary.json
-tests/             guard behaviour table
+```bash
+gpu_agent/bin/run_agent.sh --task "Review the local Python imports and summarize risks."
 ```
 
-## If you want to change the design
+The driver uses the local Codex CLI and its separate login. It reads both
+policy blobs from one revision of the local `main` branch. The manifest entries
+`main:CLAUDE.md` and `main:AI-POLICY.md` pin their exact contents. A missing
+branch, missing policy, or changed policy blocks the session. Unrelated changes
+on `main` do not affect approval. The driver supplies the verified policies,
+handoff, ledger summary and decisions as context. The CLI permission profile allows
+source edits under `src/`, keeps campaign state read-only, and disables
+command network access. It hides Git metadata, the agent environment,
+configuration and logs from shell tools. The old Claude shell hook is not
+a Codex enforcement mechanism. No Claude token or shared provider login
+is needed. The Claude-specific settings in `config.env` are unused.
 
-Edit the frozen file, then re-run `bin/approve_plan.sh`. Changing a threshold
-mid-campaign invalidates earlier verdicts, so prefer finishing a stage first.
+The controller takes a single-writer lock. Session events, stderr and the
+final handoff are stored privately in `logs/codex_*/`. Check the final
+`result.md` and source diff before another task. Failures leave edits and
+logs in place. A failed session is never retried automatically. Human or
+supervised controller maintenance can update `state/HANDOFF.md` and
+`state/PROGRESS.md` after review.
+
+Codex usage is recorded in `state/codex_usage.json` from completed turns.
+New tokens are input minus cached input plus output. The optional campaign
+budget includes prior Claude usage in `state/token_usage.json`. Zero disables
+the limit. The check runs between sessions. A completed-turn report cannot
+provide a live context percentage or remaining subscription quota.
+
+The operator commit helper requires a clean index and explicitly named files.
+It makes a local commit with Codex attribution. Add `--push` before the
+subject only when publishing to `origin gpu-dev` is authorized.
+
+```bash
+gpu_agent/bin/commit.sh "Update the handoff" -- gpu_agent/state/HANDOFF.md
+```
+
+The existing ledger, notification and job wrappers remain separate operator
+tools. The submission wrapper treats each argument after `--` literally.
+It checks the original arguments and referenced input files for held-out
+names before generating the job script. The model session has no automatic
+access to the wrappers outside its sandbox.
+See [the brief](AGENT_BRIEF.md) and [the statistical plan](STATS_PLAN.md)
+for the original campaign rules.
+
+## Recover the Claude handover
+
+The host-local, Git-ignored checkpoint is `gpu_agent/logs/takeover-5ff72e57/`.
+Keep it private. It contains a complete Git bundle for `gpu-dev` and `main`,
+the working and staged diffs, the pre-migration state and logs, and selected
+development scripts and logs. Large run data and the environment remain
+where they were. To verify without changing the checkout, run
+
+```bash
+(cd gpu_agent/logs/takeover-5ff72e57 && sha256sum -c SHA256SUMS)
+git bundle verify gpu_agent/logs/takeover-5ff72e57/history.bundle
+```
+
+For recovery, clone the bundle's `gpu-dev` branch into a new private directory.
+Extract `campaign.tar.gz` and `dev.tar.gz` there. The campaign archive already
+includes the final usage update in `local.patch`. Do not apply it twice.
+The previous launcher is available with
+`git show 5ff72e57:gpu_agent/bin/run_agent.sh`. The archived configuration
+names the original checkout, so never run a recovered driver against live
+state. The helpers reject an unexpected physical root, configured campaign
+directory or Git branch before using the configured paths. Keep the recovered
+copy paused. The host-local `phase1.patch` is the initial migration draft.
+Review the committed migration against `5ff72e57` for the follow-up fixes.

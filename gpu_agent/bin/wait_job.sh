@@ -3,7 +3,9 @@
 # Exit 0 = finished (prints its final state), 3 = still queued/running.
 #   wait_job.sh <jobid> [minutes]
 # <jobid> is a Slurm id or a "<host>:<pgid>" id from submit_job.sh.
-GA=$(cd "$(dirname "$0")/.." && pwd); source "$GA/config.env"
+GA=$(cd "$(dirname "$0")/.." && pwd -P) || exit 2
+python3 -IB "$GA/hooks/guard.py" --checkout || exit 2
+source "$GA/config.env" || exit 2
 id=${1:?jobid}; mins=${2:-9}; end=$(( $(date +%s) + mins * 60 ))
 
 if [[ $id == *:* ]]; then

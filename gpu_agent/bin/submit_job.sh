@@ -18,9 +18,10 @@
 # is sampled every second into <run_dir>/gpu_util.csv and summarised into
 # gpu_summary.json. Prints "JOBID <id> RUN_DIR <dir>".
 set -euo pipefail
-GA=$(cd "$(dirname "$0")/.." && pwd)
+GA=$(cd "$(dirname "$0")/.." && pwd -P)
+python3 -IB "$GA/hooks/guard.py" --check
 source "$GA/config.env"
-L="python3 $GA/bin/ledger.py"
+ledger() { python3 -IB "$GA/bin/ledger.py" "$@"; }
 
 stage=${1:?stage}; kind=${2:?kind}; part=${3:?partition}; shift 3
 gpus=1; cpus=8; mem=32G; hours=""
@@ -32,7 +33,11 @@ while [ $# -gt 0 ] && [ "$1" != -- ]; do
   esac
 done
 [ "${1:-}" = -- ] || { echo "missing -- <command>" >&2; exit 2; }
-shift; cmd="$*"; [ -n "$cmd" ] || { echo "empty command" >&2; exit 2; }
+shift
+(( $# )) && [[ -n $1 ]] || { echo "empty command" >&2; exit 2; }
+argv=("$@")
+# A printable description for the ledger only. The job receives the original argv.
+printf -v description '%q ' "${argv[@]}"
 
 in_list() { local x=$1; shift; for y in $*; do [ "$x" = "$y" ] && return 0; done; return 1; }
 case $kind in
@@ -43,17 +48,21 @@ case $kind in
     # Validation pairs are held out: never named by a debugging try, directly
     # or through a file the command reads. (Plain `if`, not `&&`: a trailing
     # false test would make `set -e` kill this check without a word.)
-    files=""
-    for w in $cmd; do
-      if [ -f "$w" ]; then files="$files $w"; fi
+    files=()
+    for w in "${argv[@]}"; do
+      if [[ -f $w ]]; then files+=("$w"); fi
+      if [[ $w != /* && -f $AGENT_ROOT/$w ]]; then files+=("$AGENT_ROOT/$w"); fi
     done
-    while read -r p; do
+    while IFS= read -r p || [[ -n $p ]]; do
       if [ -z "$p" ]; then continue; fi
       hit=0
-      if grep -qF -- "$p" <<<"$cmd"; then hit=1; fi
-      if [ "$hit" = 0 ] && [ -n "$files" ]; then
-        if grep -qF -- "$p" $files 2>/dev/null; then hit=1; fi
-      fi
+      for arg in "${argv[@]}"; do
+        if [[ $arg == *"$p"* ]]; then hit=1; break; fi
+      done
+      for file in "${files[@]}"; do
+        if grep -qF -- "$p" "$file"; then hit=1; break
+        elif [[ $? != 1 ]]; then echo "cannot check input file" >&2; exit 2; fi
+      done
       if [ "$hit" = 1 ]; then
         echo "refused: a try may not reference held-out validation pair $p" >&2
         echo "debug on gpu_agent/panels/dev_pairs.txt instead" >&2
@@ -76,7 +85,7 @@ if [ "$part" = "$BASELINE_HOST" ]; then
   (( cpus >= 1 && cpus <= MAX_CONCURRENT_CPU_CORES )) || { echo "--cpus 1..$MAX_CONCURRENT_CPU_CORES" >&2; exit 2; }
 fi
 
-$L can-submit "$stage" "$kind" >/dev/null
+ledger can-submit "$stage" "$kind" >/dev/null
 
 # Run a shell snippet on BASELINE_HOST (here if this is that host).
 on_host() {
@@ -100,17 +109,20 @@ else
     echo "refused: $ngpu agent GPU jobs already queued/running (cap $MAX_CONCURRENT_GPU_JOBS)" >&2; exit 3; fi
 fi
 
-n=$($L can-submit "$stage" "$kind" | awk '{split($2,a,"/"); print a[1]}')
+n=$(ledger can-submit "$stage" "$kind" | awk '{split($2,a,"/"); print a[1]}')
 run_dir=$GA/runs/$stage/${kind}_$(printf %03d "$n")_$(date +%Y%m%d-%H%M%S)
 mkdir -p "$run_dir/tmp"
 name="h3gpu-${stage}-${kind}${n}"
 
 { echo "#!/bin/bash"
   echo "set -eo pipefail"
-  echo "cd $AGENT_ROOT"
-  echo "[ -x $AGENT_ENV/bin/python ] && export PATH=$AGENT_ENV/bin:\$PATH"
-  echo "export H3GPU_RUN_DIR=$run_dir"
-  echo "$cmd"; } > "$run_dir/cmd.sh"
+  printf 'cd -- %q\n' "$AGENT_ROOT"
+  printf 'if [[ -x %q ]]; then export PATH=%q:"$PATH"; fi\n' "$AGENT_ENV/bin/python" "$AGENT_ENV/bin"
+  printf 'export H3GPU_RUN_DIR=%q\n' "$run_dir"
+  printf 'set --'
+  printf ' %q' "${argv[@]}"
+  printf '\n"$@"\n'
+} > "$run_dir/cmd.sh"
 
 if (( local_job )); then
   hrs=${time%%:*}; (( 10#$hrs > 0 )) || hrs=0
@@ -129,6 +141,7 @@ exit \$rc
 EOF
   # Close every inherited descriptor above 2 first: a pipe held open by the
   # job would keep the caller (and a Bash tool call) waiting until it ends.
+  python3 -IB "$GA/hooks/guard.py" --check
   closefds='for f in /proc/$$/fd/*; do n=${f##*/}; [ "$n" -gt 2 ] 2>/dev/null && eval "exec $n>&-"; done 2>/dev/null;'
   on_host "$closefds cd $run_dir || exit 1; setsid nohup bash -c 'nice -n $BASELINE_NICE timeout --kill-after=300 ${mins}m bash $run_dir/job.local; echo \"wrapper_rc \$?\" >> $run_dir/meta.txt' > $run_dir/job.out 2> $run_dir/job.err < /dev/null &" \
     || { echo "could not start the job on $BASELINE_HOST" >&2; exit 1; }
@@ -137,7 +150,7 @@ EOF
   [[ $pgid =~ ^[0-9]+$ ]] || { echo "job did not start; see $run_dir/job.err" >&2; exit 1; }
   echo "$pgid $cpus" > "$run_dir/localjob"
   jobid="$BASELINE_HOST:$pgid"
-  $L record-job "$stage" "$kind" "$jobid" "$part" "$cmd"
+  ledger record-job "$stage" "$kind" "$jobid" "$part" "$description"
   echo "$jobid" > "$run_dir/jobid"
   echo "JOBID $jobid RUN_DIR $run_dir"
   exit 0
@@ -172,11 +185,12 @@ echo "end \$(date +%s) rc \$rc" >> meta.txt
 exit \$rc
 EOF
 
+python3 -IB "$GA/hooks/guard.py" --check
 out=$(timeout 60 ssh -o BatchMode=yes "$SLURM_HOST" \
         "sbatch --parsable $run_dir/job.sbatch" 2>&1) \
   || { echo "could not reach $SLURM_HOST / sbatch failed: $out" >&2; exit 1; }
 jobid=${out%%;*}
 [[ $jobid =~ ^[0-9]+$ ]] || { echo "sbatch failed: $out" >&2; exit 1; }
-$L record-job "$stage" "$kind" "$jobid" "$part" "$cmd"
+ledger record-job "$stage" "$kind" "$jobid" "$part" "$description"
 echo "$jobid" > "$run_dir/jobid"
 echo "JOBID $jobid RUN_DIR $run_dir"
