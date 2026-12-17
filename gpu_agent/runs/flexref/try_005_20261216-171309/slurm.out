@@ -33,3 +33,46 @@ PeNi4_vs_ompC_ATCC_25922: B=400 on NVIDIA GeForce RTX 3090
 init 13.5 s
 EM triton=1: 258 ms/call (incl. free-mask setup)
 EM triton=0: 346 ms/call (incl. free-mask setup)
+cool1 (fle) triton=1 graphs=1: 78.8 ms/step (setup 16.5 s, capture 0.3 s, pair builds 4, graphs on after: 1)
+cool2 (side) triton=1 graphs=1: 162.7 ms/step (setup 7.7 s, capture 0.5 s, pair builds 1, graphs on after: 1)
+cool3 (back) triton=1 graphs=1: 526.6 ms/step (setup 8.4 s, capture 1.2 s, pair builds 1, graphs on after: 1)
+PROFILE cool3 (back) B=400, 4 steps, eager, Triton:
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                   Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                        _pair_nb_kernel         0.00%       0.000us         0.00%       0.000us       0.000us        1.639s        64.61%        1.639s     136.593ms            12  
+                                    Command Buffer Full        69.20%        1.759s        69.20%        1.759s       1.119ms     856.770ms        33.77%     856.770ms     545.019us          1572  
+                                       cudaLaunchKernel         2.35%      59.823ms        71.42%        1.816s     154.622us       0.000us         0.00%     850.821ms      72.460us         11742  
+                               aten::linalg_cholesky_ex         0.03%     681.584us         1.94%      49.259ms       3.789ms      57.562ms         2.27%     723.177ms      55.629ms            13  
+                          aten::linalg_solve_triangular         0.05%       1.369ms         1.67%      42.387ms       1.284ms      28.391ms         1.12%     199.194ms       6.036ms            33  
+                                              aten::bmm         0.12%       3.154ms         0.16%       4.138ms      31.585us     192.758ms         7.60%     198.682ms       1.517ms           131  
+                                   aten::cholesky_solve         0.00%      80.730us         1.82%      46.207ms       2.888ms       0.000us         0.00%     198.288ms      12.393ms            16  
+                           aten::_cholesky_solve_helper         0.01%     175.484us         1.81%      46.126ms       2.883ms       0.000us         0.00%     198.288ms      12.393ms            16  
+                                           aten::einsum         0.04%     949.841us         0.18%       4.450ms      72.956us       0.000us         0.00%     159.216ms       2.610ms            61  
+void cutlass::Kernel2<cutlass_80_tensorop_d884gemm_3...         0.00%       0.000us         0.00%       0.000us       0.000us      98.073ms         3.87%      98.073ms       2.043ms            48  
+                                            aten::cdist         0.01%     207.579us         0.21%       5.380ms     215.199us       0.000us         0.00%      86.811ms       3.472ms            25  
+                                  aten::_euclidean_dist         0.02%     478.906us         0.20%       4.992ms     199.686us       0.000us         0.00%      86.811ms       3.472ms            25  
+                                              aten::mul         0.88%      22.461ms         3.95%     100.337ms      29.827us      61.278ms         2.42%      66.850ms      19.872us          3364  
+                                            aten::copy_         0.17%       4.392ms         3.27%      83.216ms     118.205us      61.530ms         2.43%      62.020ms      88.096us           704  
+void cutlass::Kernel2<cutlass_80_tensorop_d884gemm_6...         0.00%       0.000us         0.00%       0.000us       0.000us      55.220ms         2.18%      55.220ms       4.248ms            13  
+                                               aten::to         0.01%     330.715us         3.03%      77.021ms     283.167us       0.000us         0.00%      51.130ms     187.979us           272  
+                                         aten::_to_copy         0.81%      20.656ms         3.02%      76.691ms     536.299us       0.000us         0.00%      51.130ms     357.554us           143  
+                                           aten::matmul         0.02%     432.975us         0.11%       2.787ms      39.819us       0.000us         0.00%      39.465ms     563.788us            70  
+                                         aten::__iand__         0.00%      71.217us         0.03%     828.637us      11.048us       0.000us         0.00%      38.909ms     518.788us            75  
+                                     aten::bitwise_and_         0.02%     416.607us         0.03%     757.420us      10.099us      38.909ms         1.53%      38.909ms     518.788us            75  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us      38.909ms         1.53%      38.909ms     518.788us            75  
+void potrf_syrk_nc_kernel<double, 5, 6, 3, 3, 4>(int...         0.00%       0.000us         0.00%       0.000us       0.000us      38.846ms         1.53%      38.846ms     996.047us            39  
+                                               aten::lt         0.02%     513.986us         0.03%     817.862us      16.037us      38.369ms         1.51%      38.369ms     752.334us            51  
+                                       aten::index_add_         0.05%       1.165ms         0.16%       4.020ms      24.513us      30.037ms         1.18%      35.494ms     216.424us           164  
+void at::native::elementwise_kernel<128, 2, at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us      34.701ms         1.37%      34.701ms      16.691us          2079  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us      34.682ms         1.37%      34.682ms     462.431us            75  
+                                            aten::sqrt_         0.00%      91.899us         0.01%     193.135us       7.725us      34.600ms         1.36%      34.600ms       1.384ms            25  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us      34.600ms         1.36%      34.600ms       1.384ms            25  
+                                              aten::add         0.32%       8.230ms         1.60%      40.787ms      30.946us      31.145ms         1.23%      34.587ms      26.242us          1318  
+                                          aten::square_         0.00%      30.150us         0.01%     362.869us      14.515us       0.000us         0.00%      34.583ms       1.383ms            25  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 2.542s
+Self CUDA time total: 2.537s
+
+bench done
+[t+605s] 4. module run: 100 models, full protocol

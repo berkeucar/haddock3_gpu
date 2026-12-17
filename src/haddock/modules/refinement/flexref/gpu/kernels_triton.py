@@ -18,6 +18,9 @@ Per pair (b, i, j), d = x_i - x_j (float64 difference, then pair dtype):
   F_i = -2 dE/ds d,  F_j = -F_i     (capped pairs keep the capped-s force, as
                                      the PyTorch version and the CNS binary)
 """
+import json
+import os
+
 import torch
 import triton
 import triton.language as tl
@@ -36,7 +39,8 @@ def _seg_add(k1, x1, y1, z1, k2, x2, y2, z2):
 @triton.jit
 def _pair_nb_kernel(X, PB, PI, PJ, F14, FIN, VAL, TI, QC, TAB, F, E, PRM, P, N, T,
                     BLOCK: tl.constexpr, ENERGY: tl.constexpr, FORCES: tl.constexpr,
-                    HAS_VALID: tl.constexpr, PAIR64: tl.constexpr):
+                    HAS_VALID: tl.constexpr, PAIR64: tl.constexpr, SEM: tl.constexpr, SCAN: tl.constexpr,
+                    JSIDE: tl.constexpr):
     pid = tl.program_id(0)
     # scalars in the pair dtype (a Python float argument would be float32)
     ron2 = tl.load(PRM)
@@ -88,7 +92,10 @@ def _pair_nb_kernel(X, PB, PI, PJ, F14, FIN, VAL, TI, QC, TAB, F, E, PRM, P, N, 
     sw = tl.where(inr, sw, 0.0)
     e = w * (lj + el)
     if ENERGY:
-        tl.store(E + offs, (e * sw).to(tl.float64), mask=m)
+        if JSIDE:
+            tl.store(E + offs, (e * sw).to(tl.float64), mask=m)
+        else:     # symmetric list: every pair appears twice
+            tl.store(E + offs, (0.5 * e * sw).to(tl.float64), mask=m)
     if FORCES:
         dlj = (-6.0 * A * inv3 + 3.0 * Bc) * inv3 * inv
         dl = -el * inv
@@ -103,24 +110,30 @@ def _pair_nb_kernel(X, PB, PI, PJ, F14, FIN, VAL, TI, QC, TAB, F, E, PRM, P, N, 
         # segmented scan and add it once (at the run's last lane) instead of
         # one contended atomic per pair. Invalid/masked lanes get unique
         # negative keys so they never join a run.
-        key = tl.where(m, b * N + i, -1 - offs)
-        nxt = offs + 1
-        mn = nxt < P
-        bn = tl.load(PB + nxt, mask=mn, other=0).to(tl.int64)
-        inn = tl.load(PI + nxt, mask=mn, other=0).to(tl.int64)
-        keyn = tl.where(mn, bn * N + inn, -2 - offs)
-        if HAS_VALID:
-            key = tl.where(tl.load(VAL + offs, mask=m, other=0.0) != 0, key, -1 - offs)
-            keyn = tl.where(tl.load(VAL + nxt, mask=mn, other=0.0) != 0, keyn, -2 - offs)
-        _, sx, sy, sz = tl.associative_scan((key, fx, fy, fz), 0, _seg_add)
-        last = (key != keyn) | (tl.arange(0, BLOCK) == BLOCK - 1)
-        lm = m & last
-        tl.atomic_add(F + ii, sx, mask=lm)
-        tl.atomic_add(F + ii + 1, sy, mask=lm)
-        tl.atomic_add(F + ii + 2, sz, mask=lm)
-        tl.atomic_add(F + jj, -fx, mask=m)
-        tl.atomic_add(F + jj + 1, -fy, mask=m)
-        tl.atomic_add(F + jj + 2, -fz, mask=m)
+        if SCAN:
+            key = tl.where(m, b * N + i, -1 - offs)
+            nxt = offs + 1
+            mn = nxt < P
+            bn = tl.load(PB + nxt, mask=mn, other=0).to(tl.int64)
+            inn = tl.load(PI + nxt, mask=mn, other=0).to(tl.int64)
+            keyn = tl.where(mn, bn * N + inn, -2 - offs)
+            if HAS_VALID:
+                key = tl.where(tl.load(VAL + offs, mask=m, other=0.0) != 0, key, -1 - offs)
+                keyn = tl.where(tl.load(VAL + nxt, mask=mn, other=0.0) != 0, keyn, -2 - offs)
+            _, sx, sy, sz = tl.associative_scan((key, fx, fy, fz), 0, _seg_add)
+            last = (key != keyn) | (tl.arange(0, BLOCK) == BLOCK - 1)
+            lm = m & last
+            tl.atomic_add(F + ii, sx, mask=lm, sem=SEM)
+            tl.atomic_add(F + ii + 1, sy, mask=lm, sem=SEM)
+            tl.atomic_add(F + ii + 2, sz, mask=lm, sem=SEM)
+        else:
+            tl.atomic_add(F + ii, fx, mask=m, sem=SEM)
+            tl.atomic_add(F + ii + 1, fy, mask=m, sem=SEM)
+            tl.atomic_add(F + ii + 2, fz, mask=m, sem=SEM)
+        if JSIDE:
+            tl.atomic_add(F + jj, -fx, mask=m, sem=SEM)
+            tl.atomic_add(F + jj + 1, -fy, mask=m, sem=SEM)
+            tl.atomic_add(F + jj + 2, -fz, mask=m, sem=SEM)
 
 
 def nb_params(ron2, roff2, den, e14, kinter, pair_dtype, device):
@@ -128,10 +141,21 @@ def nb_params(ron2, roff2, den, e14, kinter, pair_dtype, device):
     return torch.tensor([ron2, roff2, den, e14, kinter, 1.0], dtype=pair_dtype).to(device)
 
 
+# launch configuration (block size, warps, memory semantics of the force
+# atomics: only the final sums matter, no thread reads them, so "relaxed" is
+# sufficient; Triton's default is "acq_rel"). Chosen by t_kernel_bench.py.
+PAIR_NB_CFG = dict(block=512, num_warps=4, sem="acq_rel", scan=True, jside=True)
+if os.environ.get("H3GPU_NB_CFG"):          # e.g. the choice of t_kernel_bench.py
+    PAIR_NB_CFG.update(json.loads(os.environ["H3GPU_NB_CFG"]))
+
+
 def pair_nonbonded(X, pb, pi, pj, is14, intra, valid, ti, qc, tab, T, prm, B, N, pair_dtype,
-                   energy=True, forces=True, block=512):
+                   energy=True, forces=True, block=None, num_warps=None, sem=None,
+                   scan=None, jside=None):
     """X (B, N, 3) float64; pair arrays (P,); tab (T*T*6,) pair dtype; qc (N,)
-    pair dtype; prm = nb_params(...). Returns (e_pair (P,) float64 or None, F (B*N, 3) pair dtype or
+    pair dtype; prm = nb_params(...). jside=False: (i, j) and (j, i) are both in
+    the list (symmetric list, sorted by i); each pair then adds only to its i
+    atom and half its energy. Returns (e_pair (P,) float64 or None, F (B*N, 3) pair dtype or
     None)."""
     P = pb.shape[0]
     dev = X.device
@@ -140,6 +164,11 @@ def pair_nonbonded(X, pb, pi, pj, is14, intra, valid, ti, qc, tab, T, prm, B, N,
     E = torch.empty(P, device=dev, dtype=torch.float64) if energy else None
     if P == 0:
         return E, F
+    block = block or PAIR_NB_CFG["block"]
+    num_warps = num_warps or PAIR_NB_CFG["num_warps"]
+    sem = sem or PAIR_NB_CFG["sem"]
+    scan = PAIR_NB_CFG["scan"] if scan is None else scan
+    jside = PAIR_NB_CFG["jside"] if jside is None else jside
     dummyf = torch.zeros(1, device=dev, dtype=pair_dtype)
     grid = (triton.cdiv(P, block),)
     _pair_nb_kernel[grid](
@@ -148,7 +177,8 @@ def pair_nonbonded(X, pb, pi, pj, is14, intra, valid, ti, qc, tab, T, prm, B, N,
         F if forces else dummyf, E if energy else torch.zeros(1, device=dev, dtype=torch.float64),
         prm, P, N, T,
         BLOCK=block, ENERGY=bool(energy), FORCES=bool(forces), HAS_VALID=valid is not None,
-        PAIR64=(pair_dtype == torch.float64), num_warps=4)
+        PAIR64=(pair_dtype == torch.float64), SEM=sem, SCAN=bool(scan), JSIDE=bool(jside),
+        num_warps=num_warps)
     return E, F
 
 
