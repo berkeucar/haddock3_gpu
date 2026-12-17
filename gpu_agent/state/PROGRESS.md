@@ -741,3 +741,38 @@ conclusion : correct but not yet fast enough, graphs never ran.
 - Gate 1 is GPU vs CNS energies on the SAME coordinates (not dynamics): CNS
   reference re-scoring costs ~4 s/model, so the 2 x 120 CNS refs run locally
   (1 core, nice 19); the GPU side goes into try 4.
+
+## flexref try 4/12 — 2026-12-16 16:39 — Triton + graphs + bench + Gate-1 GPU side
+hypothesis : fixed graphs + analytic bonded + Triton kernels cut the B=400
+             step time; the bench/profile shows where the rest goes.
+job        : 9980114 gpu3090short runs/flexref/try_004_20261216-163956 (22 min)
+result     : Triton vs PyTorch ON GPU: fp64 <= 5e-14, fp32 rel dF <= 1.5e-6.
+             Gate-1 GPU scoring PeNi4: 120/120 models within tolerance on
+             every term, r = 1.000 (median |err| score 1.4e-4, bsa 0.003);
+             LoGi1's CNS refs were not finished -> its GPU side next try.
+             CUDA graphs now capture (41 per run), but at B=400 they gain
+             only 2% (GPU-bound). Bench B=400 ms/step (Triton off / on):
+             cool1 (fle tree) 145 / 91; cool3 (back tree) 591 / 579.
+             Profile: the fused pair kernel costs 4.7 ns/pair in both trees
+             (cool3: 138 ms/call for 29M pairs, 63% of the step) -> bound by
+             contended atomics: consecutive pairs share an atom, so a warp's
+             32 lanes atomically add to one address. TAD algebra (fp64 bmm,
+             einsum, Cholesky) ~160 ms/step in cool3.
+             Timing pass B=400: hot 89, cool1 91, cool2 196, cool3 609
+             ms/step, EM 0.58 s/call -> projected FULL 65.1 min = 5.9x vs
+             CNS (383 min). Full run B=32 in 6.3 min, 0 list violations, T on
+             the bath. GPU util median 99%, peak 14.3 GB.
+conclusion : >= 5x on this pair, but a 16-pair validation in a 6-h job needs
+             ~33x on one GPU. Next: kill the atomic contention (segmented
+             scan, one atomic per run of a source atom), then the TAD algebra.
+- Since (no try): REMARK writer + module wiring (gpu/engine.py, flexref
+  `gpu` parameter, default false). t_remarks.py vs CNS's own REMARKs on the
+  same coordinates (6 PeNi4 models): rms-dev bonds/angles/impropers/dihe
+  rel <= 3e-6, AIR rms/violations and CV test violations/rms exact,
+  Internal energy complex within 0.005 kcal, free molecules (100-step EM)
+  within 0.003, orientation within 2e-4 A. REMARK total = vdw+elec+air+cdih
+  (original CNS outputs: total - (vdw+elec+air) = the CDIH energy at scale
+  200, e.g. 2.209 vs 2.1997 for model 1), cdih column 0 as in CNS.
+  Module smoke run (haddock3 --extend-run, 3 dev models, gpu_device=cpu,
+  reduced steps): rc 0, flexref_1..3.pdb.gz, io.json with original seeds,
+  scores from HaddockModel.

@@ -14,7 +14,7 @@ nvidia-smi --query-gpu=name,memory.total --format=csv
 el "1. Triton kernel vs PyTorch on GPU"
 python $S/cnstad/t_triton_nb.py $D/full_PeNi4 cuda
 el "2. Gate-1 GPU scoring"
-for P in PeNi4_vs_ompC_ATCC_25922:parity_PeNi4 LoGi1_vs_sltY_BAA_2469:parity_LoGi1; do
+for P in PeNi4_vs_ompC_ATCC_25922:parity_PeNi4; do   # LoGi1 refs not finished yet
   python -m haddock.modules.refinement.flexref.gpu.parity gpu --pair ${P%%:*} \
       --work $D/${P##*:} --out $OUT/parity_${P##*:}.csv
 done

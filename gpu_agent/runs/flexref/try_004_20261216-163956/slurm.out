@@ -1,0 +1,137 @@
+name, memory.total [MiB]
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+[t+0s] 1. Triton kernel vs PyTorch on GPU
+torch.float64  em         P   398122  E [-16835.503687508946, -16686.38336599991, -17428.807062569358]  rel dE 4.17e-16  rel dF 2.62e-15  F(noE) 4.6e-14  ok
+torch.float64  tad-static P   407540  E [-1314.8663835836824, -1355.3489595817273, -1611.6368881613835]  rel dE 0.00e+00  rel dF 1.32e-15  F(noE) 2.5e-14  ok
+torch.float64  air cool3  K 15  E [247.62222394228982, 213.25619473162192, 6.921748316427273]  rel dE 2.53e-15  rel dF 6.67e-15  ok
+torch.float64  air EM0    K 15  E [195.83529639317803, 122.20741443418984, 1.3843496632854546]  rel dE 7.84e-15  rel dF 4.71e-14  ok
+torch.float32  em         P   398122  E [-16835.503026362665, -16686.382647563998, -17428.80634883335]  rel dE 8.55e-09  rel dF 1.12e-06  F(noE) 3.1e-05  ok
+torch.float32  tad-static P   407540  E [-1314.8663743580814, -1355.34897936967, -1611.6368494563599]  rel dE 3.57e-08  rel dF 5.49e-07  F(noE) 2.3e-05  ok
+torch.float32  air cool3  K 15  E [247.62222483429798, 213.25619117581564, 6.921747238476733]  rel dE 5.27e-09  rel dF 7.41e-07  ok
+torch.float32  air EM0    K 15  E [195.8352982674108, 122.20741232376977, 1.3843494476953466]  rel dE 9.92e-09  rel dF 1.45e-06  ok
+TRITON NB+AIR PASS
+[t+231s] 2. Gate-1 GPU scoring
+gpu PeNi4_vs_ompC_ATCC_25922: 120 models in 44.4s -> /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/try_004_20261216-163956/parity_parity_PeNi4.csv
+[t+283s] 3. micro-benchmark
+PeNi4_vs_ompC_ATCC_25922: B=400 on NVIDIA GeForce RTX 3090
+init 19.8 s
+EM triton=1: 681 ms/call (incl. free-mask setup)
+EM triton=0: 465 ms/call (incl. free-mask setup)
+cool1 (fle) triton=0 graphs=0: 144.7 ms/step (setup 20.1 s, capture 0.0 s, pair builds 5, graphs on after: 0)
+cool1 (fle) triton=1 graphs=0: 91.4 ms/step (setup 9.4 s, capture 0.0 s, pair builds 7, graphs on after: 0)
+cool1 (fle) triton=1 graphs=1: 89.6 ms/step (setup 9.2 s, capture 0.4 s, pair builds 7, graphs on after: 1)
+PROFILE cool1 (fle) B=400, 6 steps, eager, Triton:
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                   Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                        _pair_nb_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     244.621ms        39.07%     244.621ms      13.590ms            18  
+                                              aten::bmm         2.77%      17.220ms         3.68%      22.895ms      28.762us     101.223ms        16.17%     101.223ms     127.164us           796  
+                                           aten::matmul         0.99%       6.152ms         5.40%      33.553ms      48.001us       0.000us         0.00%      65.173ms      93.237us           699  
+                                            aten::copy_         1.43%       8.865ms        13.05%      81.133ms      74.984us      64.829ms        10.35%      64.900ms      59.981us          1082  
+                                               aten::to         0.06%     360.580us        13.19%      82.012ms     361.287us       0.000us         0.00%      59.866ms     263.726us           227  
+                                         aten::_to_copy         2.77%      17.209ms        13.13%      81.652ms     575.011us       0.000us         0.00%      59.866ms     421.589us           142  
+                       Memcpy DtoH (Device -> Pageable)         0.00%       0.000us         0.00%       0.000us       0.000us      46.257ms         7.39%      46.257ms      46.257ms             1  
+                                          _air_f_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      37.875ms         6.05%      37.875ms       2.104ms            18  
+                                           aten::einsum         0.32%       2.001ms         1.32%       8.224ms      84.781us       0.000us         0.00%      36.050ms     371.645us            97  
+void gemmSN_NN_kernel<double, 128, 2, 4, 8, 3, 4, fa...         0.00%       0.000us         0.00%       0.000us       0.000us      29.393ms         4.69%      29.393ms     133.000us           221  
+                                              aten::mul         6.98%      43.389ms        14.73%      91.581ms      19.619us      25.473ms         4.07%      25.523ms       5.468us          4668  
+void cutlass::Kernel2<cutlass_80_tensorop_d884gemm_3...         0.00%       0.000us         0.00%       0.000us       0.000us      20.722ms         3.31%      20.722ms     287.800us            72  
+                                          _air_s_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      19.633ms         3.14%      19.633ms       1.091ms            18  
+void at::native::vectorized_elementwise_kernel<2, at...         0.00%       0.000us         0.00%       0.000us       0.000us      19.254ms         3.07%      19.254ms       7.631us          2523  
+                                              aten::add         3.15%      19.559ms        10.95%      68.076ms      33.453us      18.541ms         2.96%      19.078ms       9.375us          2035  
+                                       aten::index_add_         0.36%       2.216ms         4.09%      25.438ms     104.252us      16.517ms         2.64%      16.798ms      68.843us           244  
+                                            aten::index         2.51%      15.581ms         7.56%      47.000ms      51.991us      13.210ms         2.11%      16.766ms      18.546us           904  
+void at::native::elementwise_kernel<128, 2, at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us      16.608ms         2.65%      16.608ms       6.144us          2703  
+void cutlass::Kernel2<cutlass_80_tensorop_d884gemm_6...         0.00%       0.000us         0.00%       0.000us       0.000us      15.328ms         2.45%      15.328ms     613.120us            25  
+void at::native::indexFuncLargeIndex<double, long, u...         0.00%       0.000us         0.00%       0.000us       0.000us      14.728ms         2.35%      14.728ms     148.772us            99  
+std::enable_if<!(false), void>::type internal::gemvx...         0.00%       0.000us         0.00%       0.000us       0.000us      14.445ms         2.31%      14.445ms      35.933us           402  
+                          aten::linalg_solve_triangular         0.24%       1.502ms         0.76%       4.733ms      96.585us      13.191ms         2.11%      13.301ms     271.445us            49  
+void at::native::index_elementwise_kernel<128, 4, at...         0.00%       0.000us         0.00%       0.000us       0.000us      13.140ms         2.10%      13.140ms      15.138us           868  
+                                   aten::cholesky_solve         0.02%      93.285us         0.95%       5.921ms     246.713us       0.000us         0.00%      13.042ms     543.407us            24  
+                           aten::_cholesky_solve_helper         0.04%     253.606us         0.94%       5.828ms     242.827us       0.000us         0.00%      13.042ms     543.407us            24  
+                               aten::linalg_cholesky_ex         0.16%     966.605us         0.61%       3.817ms     152.678us      11.250ms         1.80%      13.038ms     521.536us            25  
+void gemmSN_TN_kernel<double, 128, 16, 2, 4, 4, 4, f...         0.00%       0.000us         0.00%       0.000us       0.000us      11.497ms         1.84%      11.497ms     459.876us            25  
+                                              aten::sum         1.27%       7.926ms         1.85%      11.500ms      21.296us      11.340ms         1.81%      11.357ms      21.032us           540  
+void at::native::reduce_kernel<512, 1, at::native::R...         0.00%       0.000us         0.00%       0.000us       0.000us      11.272ms         1.80%      11.272ms      21.068us           535  
+                       Memcpy HtoD (Pageable -> Device)         0.00%       0.000us         0.00%       0.000us       0.000us      11.192ms         1.79%      11.192ms     243.311us            46  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 621.655ms
+Self CUDA time total: 626.147ms
+
+cool3 (back) triton=0 graphs=0: 591.0 ms/step (setup 12.1 s, capture 0.0 s, pair builds 1, graphs on after: 0)
+cool3 (back) triton=1 graphs=0: 579.3 ms/step (setup 12.0 s, capture 0.0 s, pair builds 1, graphs on after: 0)
+cool3 (back) triton=1 graphs=1: 577.3 ms/step (setup 12.1 s, capture 1.5 s, pair builds 1, graphs on after: 1)
+PROFILE cool3 (back) B=400, 6 steps, eager, Triton:
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                   Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                        _pair_nb_kernel         0.00%       0.000us         0.00%       0.000us       0.000us        2.484s        63.37%        2.484s     137.980ms            18  
+                                              aten::bmm         0.60%      23.183ms         3.85%     147.848ms     168.970us     494.549ms        12.62%     612.433ms     699.923us           875  
+                                           aten::matmul         0.18%       6.859ms         4.17%     160.302ms     206.043us       0.000us         0.00%     363.797ms     467.605us           778  
+                                           aten::einsum         0.05%       1.931ms         0.21%       8.108ms      83.587us       0.000us         0.00%     248.636ms       2.563ms            97  
+                                       cudaLaunchKernel         2.89%     110.953ms        71.25%        2.736s     147.821us       0.000us         0.00%     195.930ms      10.584us         18512  
+                                    Command Buffer Full        68.36%        2.626s        68.36%        2.626s       1.392ms     195.930ms         5.00%     195.930ms     103.887us          1886  
+                               aten::linalg_cholesky_ex         0.04%       1.538ms         0.19%       7.378ms     295.131us     108.280ms         2.76%     185.682ms       7.427ms            25  
+void cutlass::Kernel2<cutlass_80_tensorop_d884gemm_3...         0.00%       0.000us         0.00%       0.000us       0.000us     144.573ms         3.69%     144.573ms       2.008ms            72  
+                                            aten::copy_         0.26%       9.889ms         3.77%     144.666ms     123.752us     122.286ms         3.12%     123.096ms     105.300us          1169  
+                                               aten::to         0.01%     550.535us         2.93%     112.566ms     344.239us       0.000us         0.00%     105.563ms     322.821us           327  
+                                         aten::_to_copy         0.02%     898.048us         2.92%     112.016ms     647.489us       0.000us         0.00%     105.563ms     610.188us           173  
+void gemmSN_NN_kernel<double, 128, 2, 4, 8, 3, 4, fa...         0.00%       0.000us         0.00%       0.000us       0.000us     105.055ms         2.68%     105.055ms     210.953us           498  
+void cutlass::Kernel2<cutlass_80_tensorop_d884gemm_6...         0.00%       0.000us         0.00%       0.000us       0.000us     104.062ms         2.66%     104.062ms       4.162ms            25  
+                                            aten::cdist         0.01%     291.608us         0.20%       7.707ms     308.276us       0.000us         0.00%      86.820ms       3.473ms            25  
+                                  aten::_euclidean_dist         0.02%     690.852us         0.19%       7.129ms     285.152us       0.000us         0.00%      86.820ms       3.473ms            25  
+                                              aten::mul         1.18%      45.469ms        60.89%        2.339s     498.513us      83.351ms         2.13%      85.908ms      18.313us          4691  
+                       Memcpy HtoD (Pageable -> Device)         0.00%       0.000us         0.00%       0.000us       0.000us      82.028ms         2.09%      82.028ms       1.065ms            77  
+void potrf_syrk_nc_kernel<double, 5, 6, 3, 3, 4>(int...         0.00%       0.000us         0.00%       0.000us       0.000us      73.051ms         1.86%      73.051ms     974.014us            75  
+                                              aten::add         0.53%      20.302ms         2.04%      78.402ms      37.585us      53.076ms         1.35%      57.025ms      27.337us          2086  
+void at::native::vectorized_elementwise_kernel<2, at...         0.00%       0.000us         0.00%       0.000us       0.000us      52.222ms         1.33%      52.222ms      20.471us          2551  
+std::enable_if<!(false), void>::type internal::gemvx...         0.00%       0.000us         0.00%       0.000us       0.000us      47.737ms         1.22%      47.737ms      59.081us           808  
+                                       aten::index_add_         0.06%       2.229ms         0.13%       5.057ms      20.726us      44.897ms         1.15%      46.531ms     190.702us           244  
+                          aten::linalg_solve_triangular         0.06%       2.399ms         0.19%       7.353ms     150.071us      41.388ms         1.06%      41.497ms     846.879us            49  
+void at::native::vectorized_elementwise_kernel<2, at...         0.00%       0.000us         0.00%       0.000us       0.000us      41.311ms         1.05%      41.311ms      47.266us           874  
+                                   aten::cholesky_solve         0.00%     100.632us         0.22%       8.533ms     355.556us       0.000us         0.00%      40.599ms       1.692ms            24  
+                           aten::_cholesky_solve_helper         0.01%     285.926us         0.22%       8.433ms     351.363us       0.000us         0.00%      40.599ms       1.692ms            24  
+                                               aten::lt         0.02%     670.580us         0.03%       1.016ms      19.923us      38.927ms         0.99%      38.927ms     763.282us            51  
+                                         aten::__iand__         0.00%     113.980us         0.03%       1.142ms      15.233us       0.000us         0.00%      38.902ms     518.698us            75  
+                                     aten::bitwise_and_         0.02%     600.245us         0.03%       1.029ms      13.714us      38.902ms         0.99%      38.902ms     518.698us            75  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us      38.902ms         0.99%      38.902ms     518.698us            75  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 3.841s
+Self CUDA time total: 3.919s
+
+bench done
+[t+651s] 4. timed full run
+[t+651s] budget for run: 16 min
+PeNi4_vs_ompC_ATCC_25922: 400 models, device cuda (NVIDIA GeForce RTX 3090), pair dtype torch.float32
+pair fp32 vs fp64 on 4 starts: max|dE| 1.632e-04 kcal (E ~ 7618.3), max rel dF 3.490e-08
+initial EM done: mean E -433.5 -> -2028.3
+hightemp: last cycle bath 2000 K, T mean 1988 [1969, 2000]
+cool1: last cycle bath 500 K, T mean 505 [496, 515]
+cool2: last cycle bath 50 K, T mean 77 [58, 168]
+cool3: last cycle bath 50 K, T mean 60 [57, 65]
+final EM done: mean E -2010.3 -> -2778.7
+timing pass B=400: init 19.3 s; hightemp 89 ms/step(+10s); cool1 91 ms/step(+12s); cool2 196 ms/step(+16s); cool3 609 ms/step(+40s); em_initial 583 ms/step(+0s); em_final 556 ms/step(+0s); projected FULL 65.1 min; stats {'pair_builds': 24, 'force_evals': 381, 'list_violations': 0, 'max_disp_at_check': 0.9665166981457316, 'graph_captures': 41, 'graph_capture_s': 36.79026746749878}
+initial EM done: mean E -402.8 -> -1966.4
+hightemp: last cycle bath 2000 K, T mean 1988 [1969, 1998]
+cool1: last cycle bath 500 K, T mean 505 [497, 515]
+cool2: last cycle bath 50 K, T mean 78 [63, 125]
+cool3: last cycle bath 50 K, T mean 61 [58, 64]
+final EM done: mean E -1938.9 -> -2759.9
+timing pass B=100: init 4.8 s; hightemp 27 ms/step(+3s); cool1 28 ms/step(+4s); cool2 50 ms/step(+5s); cool3 145 ms/step(+11s); em_initial 133 ms/step(+0s); em_final 132 ms/step(+0s); projected FULL 16.2 min; stats {'pair_builds': 23, 'force_evals': 381, 'list_violations': 0, 'max_disp_at_check': 0.7882131667224045, 'graph_captures': 41, 'graph_capture_s': 12.440014600753784}
+budget: 11.1 min left; chosen full-run B=32 (projected 8.4 min)
+initial EM done: mean E -442.7 -> -9421.9
+hightemp: last cycle bath 2000 K, T mean 1998 [1979, 2012]
+cool1: last cycle bath 500 K, T mean 500 [493, 508]
+cool2: last cycle bath 50 K, T mean 50 [50, 51]
+cool3: last cycle bath 50 K, T mean 50 [50, 51]
+final EM done: mean E -9290.3 -> -9730.1
+FULL run: B=32 in 6.3 min (11.89 s/model); stats {'pair_builds': 706, 'force_evals': 769, 'list_violations': 0, 'max_disp_at_check': 0.9745372743518462, 'graph_captures': 41, 'graph_capture_s': 8.249622583389282}; peak mem 1.4711241722106934
+done
+[t+1328s] done

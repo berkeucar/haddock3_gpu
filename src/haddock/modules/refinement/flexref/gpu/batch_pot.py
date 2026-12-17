@@ -333,12 +333,15 @@ class BatchPotential:
         key = lo * N + hi
         pos = torch.searchsorted(self.excl, key).clamp(max=len(self.excl) - 1)
         keep = self.excl[pos] != key
-        b, lo, hi, key = b[keep], lo[keep], hi[keep], key[keep]
+        b, i, j, key = b[keep], i[keep], j[keep], key[keep]
         pos = torch.searchsorted(self.k14, key).clamp(max=len(self.k14) - 1)
         is14 = self.k14[pos] == key
-        intra = self.segi[lo] == self.segi[hi]
+        intra = self.segi[i] == self.segi[j]
         bounds = torch.searchsorted(b.contiguous(), torch.arange(B + 1, device=dev))
-        return dict(b=b, i=lo, j=hi, is14=is14, intra=intra, X0=X.detach().clone(),
+        # i = the source atom (pairs sorted by model, then source atom, so the
+        # i of consecutive pairs repeats in runs -- the Triton kernel relies
+        # on it); every term is symmetric in (i, j)
+        return dict(b=b, i=i, j=j, is14=is14, intra=intra, X0=X.detach().clone(),
                     bounds=bounds, n=len(b))
 
     def to_static(self, pairs, static=None, headroom=1.3):

@@ -164,7 +164,7 @@ def cmd_ref(a):
 class GPUTerms:
     """The Gate-1 terms for one system, from energy.py + the rigidbody surface."""
 
-    def __init__(self, psfs, tbl, params, device="cuda", fp64=True):
+    def __init__(self, psfs, tbl, params, device="cuda", fp64=True, toppar=None):
         import torch
 
         from haddock.modules.sampling.rigidbody.gpu import cnsio
@@ -177,9 +177,10 @@ class GPUTerms:
         self.torch = torch
         self.dt = torch.float64 if fp64 else torch.float32
         self.dev = torch.device(device)
-        ff = F.build(psfs, TOPPAR)
+        tp = Path(toppar) if toppar else TOPPAR
+        ff = F.build(psfs, tp)
         self.ff = ff
-        nb, fix = cnsio.read_oplsx(TOPPAR / "protein-allhdg5-4.param")
+        nb, fix = cnsio.read_oplsx(tp / "protein-allhdg5-4.param")
         ut, A, B, A14, B14 = F.lj_tables14(ff.top.atoms.type, nb, fix)
         ti = np.array([ut.index(t.upper()) for t in ff.top.atoms.type])
         eps = float(params.get("epsilon", 1.0))

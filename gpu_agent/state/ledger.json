@@ -170,6 +170,17 @@
    "stage": "flexref",
    "submitted": "2026-12-16 12:51:46"
   },
+  "9980114": {
+   "desc": "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/try4.sh",
+   "kind": "try",
+   "n": 4,
+   "note": "graphs OK; Triton; B=400 proj 65.1 min (5.9x); PeNi4 parity 120/120; cool3 pair kernel atomic-bound",
+   "partition": "gpu3090short",
+   "recorded": "2026-12-16 17:03:46",
+   "result": "success",
+   "stage": "flexref",
+   "submitted": "2026-12-16 16:39:59"
+  },
   "hpce705:2931576": {
    "acct_state": "COMPLETED",
    "desc": "bash gpu_agent/runs/stage0_baseline/eval/scripts/try_platform.sh PeNi4_vs_ompC_ATCC_25922",

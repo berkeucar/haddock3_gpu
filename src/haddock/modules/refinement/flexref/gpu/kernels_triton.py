@@ -24,6 +24,16 @@ import triton.language as tl
 
 
 @triton.jit
+def _seg_add(k1, x1, y1, z1, k2, x2, y2, z2):
+    # segmented-sum combine: values of the right operand absorb the left
+    # operand's only when both belong to the same run (same key); associative
+    # because equal keys are contiguous within a block
+    same = k1 == k2
+    return (k2, tl.where(same, x1 + x2, x2), tl.where(same, y1 + y2, y2),
+            tl.where(same, z1 + z2, z2))
+
+
+@triton.jit
 def _pair_nb_kernel(X, PB, PI, PJ, F14, FIN, VAL, TI, QC, TAB, F, E, PRM, P, N, T,
                     BLOCK: tl.constexpr, ENERGY: tl.constexpr, FORCES: tl.constexpr,
                     HAS_VALID: tl.constexpr, PAIR64: tl.constexpr):
@@ -88,9 +98,26 @@ def _pair_nb_kernel(X, PB, PI, PJ, F14, FIN, VAL, TI, QC, TAB, F, E, PRM, P, N, 
         fx = c * dx
         fy = c * dy
         fz = c * dz
-        tl.atomic_add(F + ii, fx, mask=m)
-        tl.atomic_add(F + ii + 1, fy, mask=m)
-        tl.atomic_add(F + ii + 2, fz, mask=m)
+        # i-side: pairs come in runs of one source atom (build_pairs keeps
+        # i = source atom, sorted); sum each run within the block with a
+        # segmented scan and add it once (at the run's last lane) instead of
+        # one contended atomic per pair. Invalid/masked lanes get unique
+        # negative keys so they never join a run.
+        key = tl.where(m, b * N + i, -1 - offs)
+        nxt = offs + 1
+        mn = nxt < P
+        bn = tl.load(PB + nxt, mask=mn, other=0).to(tl.int64)
+        inn = tl.load(PI + nxt, mask=mn, other=0).to(tl.int64)
+        keyn = tl.where(mn, bn * N + inn, -2 - offs)
+        if HAS_VALID:
+            key = tl.where(tl.load(VAL + offs, mask=m, other=0.0) != 0, key, -1 - offs)
+            keyn = tl.where(tl.load(VAL + nxt, mask=mn, other=0.0) != 0, keyn, -2 - offs)
+        _, sx, sy, sz = tl.associative_scan((key, fx, fy, fz), 0, _seg_add)
+        last = (key != keyn) | (tl.arange(0, BLOCK) == BLOCK - 1)
+        lm = m & last
+        tl.atomic_add(F + ii, sx, mask=lm)
+        tl.atomic_add(F + ii + 1, sy, mask=lm)
+        tl.atomic_add(F + ii + 2, sz, mask=lm)
         tl.atomic_add(F + jj, -fx, mask=m)
         tl.atomic_add(F + jj + 1, -fy, mask=m)
         tl.atomic_add(F + jj + 2, -fz, mask=m)

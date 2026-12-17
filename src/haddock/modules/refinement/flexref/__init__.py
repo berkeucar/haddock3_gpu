@@ -95,6 +95,22 @@ class HaddockModule(BaseCNSModule):
 
         ambig_fnames = self.get_ambig_fnames(prev_ambig_fnames)
 
+        if self.params.get("gpu", False):
+            # Experimental GPU path (AI-written, not yet reviewed by a human):
+            # same models, seeds, names and REMARK lines as the CNS jobs below.
+            from haddock.modules.refinement.flexref.gpu.engine import run_flexref_gpu
+
+            self.log("gpu=true: running the flexref protocol on the GPU")
+            try:
+                self.output_models = run_flexref_gpu(
+                    self, models_to_refine, sampling_factor, ambig_fnames
+                )
+            except NotImplementedError as e:
+                self.finish_with_error(e)
+            self.log("GPU flexref has finished")
+            self._score_and_export()
+            return
+
         idx = 1
         for model_idx, model in enumerate(models_to_refine):
             # assign ambig_fname
@@ -142,7 +158,10 @@ class HaddockModule(BaseCNSModule):
         engine = Engine(jobs)
         engine.run()
         self.log("CNS jobs have finished")
+        self._score_and_export()
 
+    def _score_and_export(self) -> None:
+        """Score the output models from their REMARKs and write io.json."""
         # Get the weights from the defaults
         _weight_keys = ("w_vdw", "w_elec", "w_desolv", "w_air", "w_bsa")
         weights = {e: self.params[e] for e in _weight_keys}
