@@ -239,8 +239,10 @@
    "desc": "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/try9.sh",
    "kind": "try",
    "n": 9,
+   "note": "lane A: defaults.yaml gpu_mem_gib lacked precision (my error); lane B: profile ok, LoGi1 cool2 maxwell Cholesky not PD",
    "partition": "gpu3090short",
-   "result": null,
+   "recorded": "2026-12-16 21:23:36",
+   "result": "fail",
    "stage": "flexref",
    "submitted": "2026-12-16 21:12:25"
   },

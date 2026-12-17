@@ -23,7 +23,7 @@ s = load_workflow_params(**p) + write_eval_line('ambig_fname', names['tbl'])
 s += prepare_multiple_input([f'in_{m}.pdb'], names['psf']) + write_eval_line('seed', seeds[m])
 s += "\n! Output structure\n" + write_eval_line('output_pdb_filename', f'topo_{m}.pdb') + write_eval_line('count', m)
 s += write_eval_line('prot_segid_1', 'A') + write_eval_line('prot_segid_2', 'B')
-rec = (P.REF_MODULE / 'flexref.cns').read_text()
+rec = (Path(os.environ.get('H3GPU_CNS_MODULE', str(P.REF_MODULE))) / 'flexref.cns').read_text()
 if nomd:
     import re
     probe = ""
@@ -34,7 +34,7 @@ if nomd:
     rec = rec.replace('PROBE_HERE', probe)
 s += rec
 Path(f'topo_{m}.inp').write_text(s)
-env = dict(MODULE=str(P.REF_MODULE), MODDIR='.', TOPPAR=str(P.TOPPAR))
+env = dict(MODULE=os.environ.get('H3GPU_CNS_MODULE', str(P.REF_MODULE)), MODDIR='.', TOPPAR=str(P.TOPPAR))
 with open(f'topo_{m}.inp') as fi, open(f'topo_{m}.out', 'w') as fo:
     subprocess.call([str(P.CNS_EXE)], stdin=fi, stdout=fo, stderr=subprocess.STDOUT, env=env)
 print(start, seeds[m])

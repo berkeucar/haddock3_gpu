@@ -9,3 +9,130 @@ index, name, memory.total [MiB]
 7, NVIDIA GeForce RTX 3090, 24576 MiB
 haddock from /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/try_009_20261216-211222/src_snapshot/haddock/__init__.py
 GPUs: 0 7
+[t+4s] A. module run, 200 dev PeNi4 models, GPU 0
+[t+46s] A. module rc=1
+[2026-12-16 21:16:11,226 libutil ERROR] Parameter gpu_mem_gib is missing specific subparam 'precision' for type 'type' (in /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/try_009_20261216-211222/src_snapshot/haddock/modules/refinement/flexref/defaults.yaml)
+AssertionError: Parameter gpu_mem_gib is missing specific subparam 'precision' for type 'type'
+    raise AssertionError(f"{error} (in {yaml_fpath})")
+AssertionError: Parameter gpu_mem_gib is missing specific subparam 'precision' for type 'type' (in /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/try_009_20261216-211222/src_snapshot/haddock/modules/refinement/flexref/defaults.yaml)
+    raise ConfigurationError(assert_error)
+haddock.core.exceptions.ConfigurationError: Parameter gpu_mem_gib is missing specific subparam 'precision' for type 'type' (in /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/try_009_20261216-211222/src_snapshot/haddock/modules/refinement/flexref/defaults.yaml)
+[2026-12-16 21:16:11,235 libutil ERROR] Parameter gpu_mem_gib is missing specific subparam 'precision' for type 'type' (in /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/try_009_20261216-211222/src_snapshot/haddock/modules/refinement/flexref/defaults.yaml)
+[2026-12-16 21:16:11,236 libutil ERROR] An error has occurred, see log file. And contact the developers if needed.
+================ lane B
+[t+4s] B1. eager profile cool2/cool3, B=200 PeNi4, GPU 7
+PeNi4_vs_ompC_ATCC_25922: B=200 on NVIDIA GeForce RTX 3090
+init 9.3 s
+EM triton=1: 129 ms/call (incl. free-mask setup)
+EM triton=0: 168 ms/call (incl. free-mask setup)
+cool2 (side) triton=1 graphs=1: 87.1 ms/step (setup 17.3 s, capture 0.7 s, pair builds 1, graphs on after: 1)
+/projects/btl_scratch/bucar/.conda/envs_dir/docking/lib/python3.11/site-packages/torch/profiler/profiler.py:272: UserWarning: Warning: Profiler clears events at the end of each cycle.Only events from the current cycle will be reported.To keep events across cycles, set acc_events=True.
+  _warn_once(
+USDT:2026-12-16 21:19:28 3303909:3303909 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-12-16 21:19:32 3303909:3303909 ActivityProfilerController.cpp:455] profiler_stop
+PROFILE cool2 (side) B=200, 6 steps, eager, Triton:
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                   Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                        _pair_nb_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     283.239ms        49.65%     283.239ms      15.735ms            18  
+                                       _air_tile_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      55.044ms         9.65%      55.044ms       1.529ms            36  
+                                              aten::bmm         0.55%       3.333ms         0.75%       4.545ms      28.407us      52.196ms         9.15%      52.196ms     326.223us           160  
+                                           aten::einsum         0.21%       1.300ms         0.95%       5.767ms      63.370us       0.000us         0.00%      45.944ms     504.884us            91  
+                                              aten::mul         5.42%      32.895ms        19.40%     117.849ms      23.943us      30.890ms         5.41%      31.636ms       6.428us          4922  
+void cutlass::Kernel2<cutlass_80_tensorop_d884gemm_3...         0.00%       0.000us         0.00%       0.000us       0.000us      30.262ms         5.30%      30.262ms     420.306us            72  
+                                            aten::copy_         0.94%       5.696ms         4.55%      27.648ms      30.217us      19.428ms         3.41%      19.490ms      21.301us           915  
+void at::native::elementwise_kernel<128, 2, at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us      19.121ms         3.35%      19.121ms       6.292us          3039  
+void at::native::vectorized_elementwise_kernel<2, at...         0.00%       0.000us         0.00%       0.000us       0.000us      16.014ms         2.81%      16.014ms       6.783us          2361  
+void cutlass::Kernel2<cutlass_80_tensorop_d884gemm_6...         0.00%       0.000us         0.00%       0.000us       0.000us      15.682ms         2.75%      15.682ms     825.388us            19  
+                                               aten::to         0.04%     266.205us         7.71%      46.811ms     206.217us       0.000us         0.00%      14.930ms      65.773us           227  
+                                         aten::_to_copy         4.72%      28.665ms         7.66%      46.545ms     327.782us       0.000us         0.00%      14.930ms     105.144us           142  
+                                              aten::add         1.96%      11.901ms         6.02%      36.572ms      19.198us      14.532ms         2.55%      14.872ms       7.807us          1905  
+                                              aten::sum         1.77%      10.740ms         2.79%      16.956ms      16.888us      14.528ms         2.55%      14.594ms      14.536us          1004  
+                          aten::linalg_solve_triangular         0.18%       1.115ms         0.60%       3.645ms      74.380us      14.479ms         2.54%      14.591ms     297.779us            49  
+void at::native::reduce_kernel<512, 1, at::native::R...         0.00%       0.000us         0.00%       0.000us       0.000us      14.485ms         2.54%      14.485ms      14.499us           999  
+                                   aten::cholesky_solve         0.01%      77.629us         0.76%       4.594ms     191.426us       0.000us         0.00%      14.300ms     595.816us            24  
+                           aten::_cholesky_solve_helper         0.03%     191.088us         0.74%       4.517ms     188.191us       0.000us         0.00%      14.300ms     595.816us            24  
+                                       aten::index_add_         0.25%       1.514ms         0.47%       2.852ms      11.688us      13.555ms         2.38%      13.555ms      55.555us           244  
+                               aten::linalg_cholesky_ex         0.11%     664.069us         0.50%       3.055ms     160.774us      10.995ms         1.93%      13.082ms     688.511us            19  
+                                            aten::index         1.67%      10.133ms         5.02%      30.496ms      38.072us      10.467ms         1.83%      12.279ms      15.330us           801  
+void at::native::index_elementwise_kernel<128, 4, at...         0.00%       0.000us         0.00%       0.000us       0.000us      10.115ms         1.77%      10.115ms      13.257us           763  
+void at::native::vectorized_elementwise_kernel<2, at...         0.00%       0.000us         0.00%       0.000us       0.000us       9.516ms         1.67%       9.516ms      11.117us           856  
+                       Memcpy DtoH (Device -> Pageable)         0.00%       0.000us         0.00%       0.000us       0.000us       9.212ms         1.61%       9.212ms       9.212ms             1  
+void at::native::indexFuncLargeIndex<double, long, u...         0.00%       0.000us         0.00%       0.000us       0.000us       8.741ms         1.53%       8.741ms      88.291us            99  
+void batch_trsm_left_kernel<double, 64, 4, 3, false,...         0.00%       0.000us         0.00%       0.000us       0.000us       6.907ms         1.21%       6.907ms     138.148us            50  
+void batch_trsm_left_kernel<double, 64, 4, 3, false,...         0.00%       0.000us         0.00%       0.000us       0.000us       6.765ms         1.19%       6.765ms     140.930us            48  
+                                           aten::matmul         0.15%     908.536us         0.53%       3.211ms      46.540us       0.000us         0.00%       6.251ms      90.599us            69  
+                                              aten::cat         0.70%       4.231ms         1.19%       7.225ms      13.581us       6.162ms         1.08%       6.183ms      11.623us           532  
+                                              aten::sub         1.25%       7.563ms         9.87%      59.950ms      50.167us       5.435ms         0.95%       5.512ms       4.613us          1195  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 607.363ms
+Self CUDA time total: 570.517ms
+
+cool3 (back) triton=1 graphs=1: 262.4 ms/step (setup 4.6 s, capture 0.7 s, pair builds 1, graphs on after: 1)
+USDT:2026-12-16 21:19:57 3303909:3303909 ActivityProfilerController.cpp:415] profiler_start
+USDT:2026-12-16 21:20:04 3303909:3303909 ActivityProfilerController.cpp:455] profiler_stop
+PROFILE cool3 (back) B=200, 6 steps, eager, Triton:
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                   Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                        _pair_nb_kernel         0.00%       0.000us         0.00%       0.000us       0.000us        1.202s        68.46%        1.202s      66.752ms            18  
+                                              aten::bmm         0.23%       3.934ms         0.51%       8.826ms      52.222us     116.727ms         6.65%     117.568ms     695.669us           169  
+                                           aten::einsum         0.07%       1.284ms         0.36%       6.178ms      67.885us       0.000us         0.00%      98.301ms       1.080ms            91  
+void cutlass::Kernel2<cutlass_80_tensorop_d884gemm_3...         0.00%       0.000us         0.00%       0.000us       0.000us      67.008ms         3.82%      67.008ms     930.670us            72  
+                          aten::linalg_solve_triangular         0.09%       1.582ms         2.06%      35.263ms     719.658us      21.158ms         1.21%      58.715ms       1.198ms            49  
+                                   aten::cholesky_solve         0.01%     103.166us         2.12%      36.318ms       1.513ms       0.000us         0.00%      58.262ms       2.428ms            24  
+                           aten::_cholesky_solve_helper         0.01%     254.855us         2.11%      36.215ms       1.509ms       0.000us         0.00%      58.262ms       2.428ms            24  
+                                       _air_tile_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      53.098ms         3.03%      53.098ms       1.475ms            36  
+                                              aten::mul         1.99%      34.063ms         4.73%      81.137ms      16.309us      43.742ms         2.49%      44.993ms       9.044us          4975  
+                                    Command Buffer Full        63.93%        1.096s        63.93%        1.096s       1.030ms      43.810ms         2.50%      43.810ms      41.175us          1064  
+                                       cudaLaunchKernel         5.07%      86.926ms        69.01%        1.183s      72.557us       0.000us         0.00%      43.809ms       2.687us         16303  
+                                            aten::cdist         0.01%      92.700us         0.15%       2.511ms     228.282us       0.000us         0.00%      37.409ms       3.401ms            11  
+                                  aten::_euclidean_dist         0.01%     215.417us         0.14%       2.326ms     211.423us       0.000us         0.00%      37.409ms       3.401ms            11  
+                               aten::linalg_cholesky_ex         0.06%     964.078us         0.26%       4.418ms     232.545us      29.448ms         1.68%      33.723ms       1.775ms            19  
+void cutlass::Kernel2<cutlass_80_tensorop_d884gemm_6...         0.00%       0.000us         0.00%       0.000us       0.000us      31.292ms         1.78%      31.292ms       1.647ms            19  
+void at::native::elementwise_kernel<128, 2, at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us      24.815ms         1.41%      24.815ms       8.049us          3083  
+                                            aten::copy_         0.36%       6.196ms        16.36%     280.391ms     283.223us      24.500ms         1.40%      24.659ms      24.908us           990  
+                                              aten::add         0.73%      12.512ms         1.64%      28.035ms      14.481us      22.468ms         1.28%      23.171ms      11.969us          1936  
+                                            aten::index         0.64%      10.972ms        40.41%     692.671ms     811.091us      19.596ms         1.12%      22.923ms      26.842us           854  
+void at::native::vectorized_elementwise_kernel<2, at...         0.00%       0.000us         0.00%       0.000us       0.000us      21.938ms         1.25%      21.938ms       9.206us          2383  
+                                           aten::matmul         0.03%     493.405us         0.39%       6.724ms      86.199us       0.000us         0.00%      19.267ms     247.019us            78  
+                                              aten::sum         0.66%      11.290ms         1.59%      27.250ms      25.563us      18.271ms         1.04%      19.031ms      17.853us          1066  
+void at::native::index_elementwise_kernel<128, 4, at...         0.00%       0.000us         0.00%       0.000us       0.000us      18.450ms         1.05%      18.450ms      22.611us           816  
+void at::native::reduce_kernel<512, 1, at::native::R...         0.00%       0.000us         0.00%       0.000us       0.000us      18.168ms         1.04%      18.168ms      17.419us          1043  
+                                               aten::lt         0.01%     243.296us         0.02%     390.702us      16.987us      16.848ms         0.96%      16.848ms     732.539us            23  
+                                         aten::__iand__         0.00%      33.869us         0.02%     388.412us      11.770us       0.000us         0.00%      16.754ms     507.691us            33  
+                                     aten::bitwise_and_         0.01%     188.877us         0.02%     354.543us      10.744us      16.754ms         0.95%      16.754ms     507.691us            33  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us      16.754ms         0.95%      16.754ms     507.691us            33  
+                                       aten::index_add_         0.09%       1.572ms         0.19%       3.280ms      13.441us      15.258ms         0.87%      16.196ms      66.375us           244  
+void at::native::vectorized_elementwise_kernel<2, at...         0.00%       0.000us         0.00%       0.000us       0.000us      15.712ms         0.90%      15.712ms      18.355us           856  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 1.714s
+Self CUDA time total: 1.755s
+
+bench done
+[t+340s] B2. LoGi1 (largest dev system): timing passes B=200/100, then a full run
+LoGi1_vs_sltY_BAA_2469: 400 models, device cuda (NVIDIA GeForce RTX 3090), pair dtype torch.float32
+pair fp32 vs fp64 on 4 starts: max|dE| 5.835e-04 kcal (E ~ -1477.1), max rel dF 4.540e-08
+initial EM done: mean E -11963.2 -> -13269.7
+hightemp: last cycle bath 2000 K, T mean 1986 [1976, 1996]; hightemp 8 steps 140 ms/step (setup 7s, captures 1/1s, rebuilds 1/0s, mem 1.5/12.2 GiB)
+cool1: last cycle bath 500 K, T mean 504 [498, 510]; cool1 80 steps 145 ms/step (setup 7s, captures 10/4s, rebuilds 10/1s, mem 2.1/3.6 GiB)
+Traceback (most recent call last):
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/try_dev.py", line 295, in <module>
+    main()
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/try_dev.py", line 291, in main
+    {"prep": cmd_prep, "run": cmd_run, "write": cmd_write}[a.mode](a)
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/try_dev.py", line 154, in cmd_run
+    _, sh = bf.run(nstep_override=nshort, nem=nemshort)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/try_009_20261216-211222/src_snapshot/haddock/modules/refinement/flexref/gpu/batch_md.py", line 277, in run
+    rec = self.stage(st, nstep_override)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/try_009_20261216-211222/src_snapshot/haddock/modules/refinement/flexref/gpu/batch_md.py", line 163, in stage
+    uu = BT.maxwell_u_batch(sysb, Ig, S, st.t_init, generator=self.gen)
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/try_009_20261216-211222/src_snapshot/haddock/modules/refinement/flexref/gpu/batch_tad.py", line 284, in maxwell_u_batch
+    L = torch.linalg.cholesky(M)
+        ^^^^^^^^^^^^^^^^^^^^^^^^
+torch._C._LinAlgError: linalg.cholesky: (Batch element 12): The factorization could not be completed because the input is not positive-definite (the leading minor of order 24 is not positive-definite).
+[t+443s] B. done rc=1
+[t+443s] done

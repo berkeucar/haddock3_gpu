@@ -520,11 +520,19 @@ class BatchPotential:
         return (cs[bnd[1:]] - cs[bnd[:-1]]).to(self.dt)
 
     def set_tad_subset(self, group):
-        """Restrict the TAD bonded terms to dihedrals/impropers that are not
-        inside one rigid group in at least one model of the batch (the others
-        are constant and exert no generalized force)."""
+        """Restrict the TAD bonded terms to those whose atoms are not all in
+        one rigid group in at least one model of the batch (the others are
+        constant and exert no generalized force). Bonds and angles spanning a
+        joint are constant too (their generalized force is zero up to
+        round-off) but are kept: a bond CUT to open a closed loop (a disulfide,
+        see tad_topology.build_tree) changes length, and its bond/angle terms
+        hold the loop together, as in CNS (all terms are evaluated in CNS)."""
         sub = {}
-        for name, q in (("dihe", self.diheds), ("impr", self.imprs)):
+        for name, q in (("bond", self.bonds), ("angle", self.angles),
+                        ("dihe", self.diheds), ("impr", self.imprs)):
+            if not len(q):
+                sub[name] = torch.zeros(0, dtype=torch.long, device=self.dev)
+                continue
             g = group[:, q]                                           # (B, T, 4)
             nonconst = (g != g[..., :1]).any(-1).any(0)
             sub[name] = torch.nonzero(nonconst).ravel()
@@ -532,18 +540,20 @@ class BatchPotential:
 
     def bonded(self, X, terms=("bond", "angle", "dihe", "impr"), subset=False):
         e = torch.zeros(X.shape[0], device=self.dev, dtype=self.dt)
+        sub = self._sub if subset else None
         if "bond" in terms:
-            b = self.bonds
+            ix = sub["bond"] if sub is not None else slice(None)
+            b = self.bonds[ix]
             r = (X[:, b[:, 0]] - X[:, b[:, 1]]).norm(dim=-1)
-            e = e + (self.bk * (r - self.bb) ** 2).sum(-1)
+            e = e + (self.bk[ix] * (r - self.bb[ix]) ** 2).sum(-1)
         if "angle" in terms:
-            a = self.angles
+            ix = sub["angle"] if sub is not None else slice(None)
+            a = self.angles[ix]
             u = X[:, a[:, 0]] - X[:, a[:, 1]]
             v = X[:, a[:, 2]] - X[:, a[:, 1]]
             cos = (u * v).sum(-1) / (u.norm(dim=-1) * v.norm(dim=-1))
             th = torch.acos(torch.clamp(cos, -1.0, 1.0))
-            e = e + (self.ak * (th - self.at) ** 2).sum(-1)
-        sub = self._sub if subset else None
+            e = e + (self.ak[ix] * (th - self.at[ix]) ** 2).sum(-1)
         if "dihe" in terms:
             if sub is None:
                 e = e + _torsion(X, self.diheds, self.dk, self.dn, self.dd)
@@ -563,30 +573,36 @@ class BatchPotential:
         B = X.shape[0]
         E = torch.zeros(B, device=self.dev, dtype=self.dt)
         F = torch.zeros_like(X)
-        if "bond" in terms and len(self.bonds):
-            q = self.bonds
+        sub = self._sub if subset else None
+        q, bk, bb = self.bonds, self.bk, self.bb
+        if sub is not None and "bond" in terms:
+            ix = sub["bond"]
+            q, bk, bb = q[ix], bk[ix], bb[ix]
+        if "bond" in terms and len(q):
             d = X[:, q[:, 0]] - X[:, q[:, 1]]
             r = d.norm(dim=-1)
-            dr = r - self.bb
-            E = E + (self.bk * dr * dr).sum(-1)
-            f = -(2.0 * self.bk * dr / r)[..., None] * d
+            dr = r - bb
+            E = E + (bk * dr * dr).sum(-1)
+            f = -(2.0 * bk * dr / r)[..., None] * d
             _scatter(F, q, (f, -f))
-        if "angle" in terms and len(self.angles):
-            q = self.angles
+        q, ak, at = self.angles, self.ak, self.at
+        if sub is not None and "angle" in terms:
+            ix = sub["angle"]
+            q, ak, at = q[ix], ak[ix], at[ix]
+        if "angle" in terms and len(q):
             u = X[:, q[:, 0]] - X[:, q[:, 1]]
             v = X[:, q[:, 2]] - X[:, q[:, 1]]
             lu, lv = u.norm(dim=-1), v.norm(dim=-1)
             c = torch.clamp(_dot(u, v) / (lu * lv), -1.0, 1.0)
             th = torch.acos(c)
-            dth = th - self.at
-            E = E + (self.ak * dth * dth).sum(-1)
+            dth = th - at
+            E = E + (ak * dth * dth).sum(-1)
             sn = torch.sqrt(torch.clamp(1.0 - c * c, min=1e-24))
-            dEdth = 2.0 * self.ak * dth
+            dEdth = 2.0 * ak * dth
             g1 = -((v / (lu * lv)[..., None]) - (c / (lu * lu))[..., None] * u) / sn[..., None]
             g3 = -((u / (lu * lv)[..., None]) - (c / (lv * lv))[..., None] * v) / sn[..., None]
             f1, f3 = -dEdth[..., None] * g1, -dEdth[..., None] * g3
             _scatter(F, q, (f1, -(f1 + f3), f3))
-        sub = self._sub if subset else None
         for name in ("dihe", "impr"):
             if name not in terms:
                 continue

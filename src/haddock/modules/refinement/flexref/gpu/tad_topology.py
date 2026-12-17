@@ -217,6 +217,26 @@ def build_tree(ff, fixlab, kdihmax=23.0, base_pref=None):
     for a, b in top.bonds:
         if fixlab[a] >= 0 and fixlab[a] == fixlab[b]:
             union(int(a), int(b))
+    # prolines (AI-written, not yet reviewed by a human): measured against
+    # CNS tree dumps (LoGi1/sltY dev model 13, no-MD probes with modified
+    # torsiontop.cns): the ring N, CA, CB, CG, CD always stays one rigid piece
+    # (an interface Pro whose backbone is in the core keeps its whole ring in
+    # the core) and the Pro CA-C bond is never a joint (the next peptide plane
+    # rides with the ring), whether the Pro fix group is one statement for all
+    # prolines, one per residue, or excludes N; without any Pro fix group CNS
+    # does make CA-C a joint. Mechanism inside CNS not identified; this
+    # reproduces its trees.
+    res_atoms = defaultdict(dict)
+    A = top.atoms
+    for i in range(n):
+        if str(A.resname[i]).strip() == "PRO":
+            res_atoms[(str(A.segid[i]).strip(), str(A.resid[i]).strip())][str(A.name[i]).strip()] = i
+    for at in res_atoms.values():
+        ring = [at[k] for k in ("N", "CA", "CB", "CG", "CD") if k in at]
+        for x in ring[1:]:
+            union(ring[0], x)
+        if "CA" in at and "C" in at:
+            union(at["CA"], at["C"])
     joints = []
     for a, b in top.bonds:
         a, b = int(a), int(b)
@@ -229,8 +249,46 @@ def build_tree(ff, fixlab, kdihmax=23.0, base_pref=None):
             union(a, b)
             continue
         joints.append(key)
+    # closed loops (disulfide bridges; AI-written, not yet reviewed by a
+    # human): CNS's torsion topology reports 'Loop detected: bond "A-106-CYS-SG"
+    # and "A-139-CYS-SG" unfixed' and leaves that bond out of the tree, the
+    # bond's energy terms holding the loop closed (measured on the LoGi1/sltY
+    # dev model 13: its side/back trees have the CA-CB joint of Cys139 and no
+    # CB-SG joint, i.e. SG became terminal and joined CB's group). Joints are
+    # added to a forest over the rigid pieces, SG-SG bonds last; a joint that
+    # would close a cycle is cut, so the disulfide bond is the one cut whenever
+    # it lies on the loop.
+    lpar = {}
+
+    def lfind(x):
+        x = find(x)
+        lpar.setdefault(x, x)
+        while lpar[x] != x:
+            lpar[x] = lpar[lpar[x]]
+            x = lpar[x]
+        return x
+
+    names = [str(top.atoms.name[i]).strip() for i in range(n)]
+
+    def is_ss(e):
+        return names[e[0]] == "SG" and names[e[1]] == "SG"
+
+    loop_cut = []
+    keep = set()
+    for e in sorted(joints, key=is_ss):            # stable: SG-SG bonds last
+        ra, rb = lfind(e[0]), lfind(e[1])
+        if ra == rb:
+            loop_cut.append(e)
+        else:
+            lpar[rb] = ra
+            keep.add(e)
+    joints = [e for e in joints if e in keep]
+    cutset = set(loop_cut)
+    # bonds that remain in the tree topology (a cut bond is not a tree bond)
+    deg = [sum(1 for y in nbr[x] if (min(x, y), max(x, y)) not in cutset) for x in range(n)]
     # terminal atoms: a joint whose one side is a single atom with no other
-    # bond moves nothing -> merge (iterate, merging can create new terminals)
+    # (tree) bond moves nothing -> merge (iterate, merging can create new
+    # terminals)
     changed = True
     while changed:
         changed = False
@@ -244,7 +302,7 @@ def build_tree(ff, fixlab, kdihmax=23.0, base_pref=None):
                 continue
             term = False
             for x, y in ((a, b), (b, a)):
-                if comp_size[find(y)] == 1 and len(nbr[y]) == 1:
+                if comp_size[find(y)] == 1 and deg[y] == 1:
                     term = True
             if term:
                 union(a, b)
@@ -268,7 +326,7 @@ def build_tree(ff, fixlab, kdihmax=23.0, base_pref=None):
     parent = np.full(G, -2)
     j_in = np.full(G, -1)
     j_out = np.full(G, -1)
-    order, bases, cut = [], [], []
+    order, bases, cut = [], [], list(loop_cut)
     seen_edge = set()
     # bases: largest group of each connected component (or base_pref)
     comps = []

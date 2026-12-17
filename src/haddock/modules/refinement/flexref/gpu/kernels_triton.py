@@ -105,6 +105,14 @@ def _pair_nb_kernel(X, PB, PI, PJ, F14, FIN, VAL, TI, QC, TAB, F, E, PRM, P, N, 
         fx = c * dx
         fy = c * dy
         fz = c * dz
+        # lanes that add to F: in-range pairs, and (with a validity mask) only
+        # VALID pairs -- the fixed-capacity padding of to_static is (b=0, i=0,
+        # j=1) with zero force; letting those lanes add their zeros made every
+        # padding lane hit the same address F[0] (single-address atomic
+        # contention, 15-67 ms per call in try 9 vs ~1-4 ms unpadded)
+        fm = m
+        if HAS_VALID:
+            fm = m & (tl.load(VAL + offs, mask=m, other=0.0) != 0)
         # i-side: pairs come in runs of one source atom (build_pairs keeps
         # i = source atom, sorted); sum each run within the block with a
         # segmented scan and add it once (at the run's last lane) instead of
@@ -122,18 +130,18 @@ def _pair_nb_kernel(X, PB, PI, PJ, F14, FIN, VAL, TI, QC, TAB, F, E, PRM, P, N, 
                 keyn = tl.where(tl.load(VAL + nxt, mask=mn, other=0.0) != 0, keyn, -2 - offs)
             _, sx, sy, sz = tl.associative_scan((key, fx, fy, fz), 0, _seg_add)
             last = (key != keyn) | (tl.arange(0, BLOCK) == BLOCK - 1)
-            lm = m & last
+            lm = fm & last
             tl.atomic_add(F + ii, sx, mask=lm, sem=SEM)
             tl.atomic_add(F + ii + 1, sy, mask=lm, sem=SEM)
             tl.atomic_add(F + ii + 2, sz, mask=lm, sem=SEM)
         else:
-            tl.atomic_add(F + ii, fx, mask=m, sem=SEM)
-            tl.atomic_add(F + ii + 1, fy, mask=m, sem=SEM)
-            tl.atomic_add(F + ii + 2, fz, mask=m, sem=SEM)
+            tl.atomic_add(F + ii, fx, mask=fm, sem=SEM)
+            tl.atomic_add(F + ii + 1, fy, mask=fm, sem=SEM)
+            tl.atomic_add(F + ii + 2, fz, mask=fm, sem=SEM)
         if JSIDE:
-            tl.atomic_add(F + jj, -fx, mask=m, sem=SEM)
-            tl.atomic_add(F + jj + 1, -fy, mask=m, sem=SEM)
-            tl.atomic_add(F + jj + 2, -fz, mask=m, sem=SEM)
+            tl.atomic_add(F + jj, -fx, mask=fm, sem=SEM)
+            tl.atomic_add(F + jj + 1, -fy, mask=fm, sem=SEM)
+            tl.atomic_add(F + jj + 2, -fz, mask=fm, sem=SEM)
 
 
 def nb_params(ron2, roff2, den, e14, kinter, pair_dtype, device):

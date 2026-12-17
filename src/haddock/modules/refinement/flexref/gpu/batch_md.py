@@ -28,7 +28,7 @@ from . import tad_topology as TT
 from .tad import TADState, rkn4_step
 
 
-TAD_DEFAULT = "fast"
+TAD_DEFAULT = "tree"
 
 
 def initial_em_scales(params):
@@ -193,11 +193,11 @@ class BatchFlexref:
 
         def force_fn(x):
             pot.stats["force_evals"] += 1
-            # TAD needs forces only; bonded terms restricted to the dihedrals/
-            # impropers that are not internal to a rigid group in some model
+            # TAD needs forces only; bonded terms restricted to those not
+            # internal to a rigid group in some model (set_tad_subset)
             E, F = pot.pot.energy_forces(x, hold["static"], hold["sc"],
-                                         bonded_terms=("dihe", "impr"), energy=False,
-                                         bonded_subset=True)
+                                         bonded_terms=("bond", "angle", "dihe", "impr"),
+                                         energy=False, bonded_subset=True)
             return F, E
 
         if self.dev.type == "cuda":
