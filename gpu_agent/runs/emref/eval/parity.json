@@ -1,0 +1,88 @@
+{
+ "mode": "parity",
+ "verdict": "PASS",
+ "stage": "emref",
+ "n_pairs": 2,
+ "rows": [
+  {
+   "term": "bonds",
+   "n": 220,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.9999999999985605,
+   "median_abs_err": 0.0002664929614297762,
+   "pass_": true
+  },
+  {
+   "term": "angles",
+   "n": 220,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.9999999999916579,
+   "median_abs_err": 0.002403646992661379,
+   "pass_": true
+  },
+  {
+   "term": "improper",
+   "n": 220,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.99999999979921,
+   "median_abs_err": 0.002535951525942437,
+   "pass_": true
+  },
+  {
+   "term": "dihe",
+   "n": 220,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.9999999999940936,
+   "median_abs_err": 0.001956020796228586,
+   "pass_": true
+  },
+  {
+   "term": "vdw",
+   "n": 220,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.9999999999979367,
+   "median_abs_err": 1.980321097683202e-05,
+   "pass_": true
+  },
+  {
+   "term": "elec",
+   "n": 220,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.9999999999950527,
+   "median_abs_err": 0.00021643344362587413,
+   "pass_": true
+  },
+  {
+   "term": "air",
+   "n": 220,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.9999999999964586,
+   "median_abs_err": 2.5205603767730622e-05,
+   "pass_": true
+  },
+  {
+   "term": "desolv",
+   "n": 220,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.999999998619694,
+   "median_abs_err": 0.00012787116517909425,
+   "pass_": true
+  },
+  {
+   "term": "bsa",
+   "n": 220,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.9999999998626065,
+   "median_abs_err": 0.005516213645989865,
+   "pass_": true
+  },
+  {
+   "term": "score",
+   "n": 220,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.9999999998641448,
+   "median_abs_err": 0.0001265034859549985,
+   "pass_": true
+  }
+ ]
+}

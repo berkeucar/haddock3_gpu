@@ -1114,3 +1114,12 @@ air 2.19041/2.190410, desolv 12.2549/12.2549, bsa 1372.76/1372.776, score
 Removed stale fully-minimised parity_* dirs; parity_try.sh now uses fresh
 eparity_* work dirs. Next: one try = energy-only ref (both pairs, n=110) + gpu
 (cuda) + evaluate.
+
+## emref try 3/12 — 2026-12-17 08:43 — Gate 1 parity PASS
+job 9981335 gpu3090short, COMPLETED 8m53s. Energy-only ref: PeNi4 110 CNS in 76s,
+LoGi1 110 CNS in ~6min (bigger system); gpu (cuda) ~30s/pair. evaluate.py parity:
+**PASS**, 220 models, 2 dev pairs, ALL 10 terms frac_within_tol=1.0, pearson r=1.0,
+median_abs_err 2e-5 (air) .. 5.5e-3 (bsa). GPU emref energy == CNS on identical
+coords. runs/emref/eval/parity.{json,md} committed.
+Next: Gate 2 perf (GPU emref end-to-end on a dev pair: speedup vs 10-core CPU,
+GPU util >=70%, peak mem <=23 GiB), then validation (16 held-out pairs).
