@@ -1,0 +1,192 @@
+{
+ "mode": "perf",
+ "verdict": "PASS",
+ "stage": "flexref",
+ "checks": {
+  "complete": true,
+  "util": 1.0,
+  "speedup": 1.0,
+  "memory": 1.0
+ },
+ "median_util": 100.0,
+ "median_speedup": 16.10935995032054,
+ "max_mem_mib": 21328.0,
+ "rows": [
+  {
+   "pair": "ApCe1_vs_surA",
+   "module": "flexref",
+   "gpu_seconds": 2916.191,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA GeForce RTX 3090",
+   "util_median": 100.0,
+   "mem_peak_mib": 17558.0,
+   "cpu_seconds": 52890.867,
+   "speedup": 18.13696942347055
+  },
+  {
+   "pair": "LoGi1_m13_vs_lamB",
+   "module": "flexref",
+   "gpu_seconds": 2261.778,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA GeForce RTX 3090",
+   "util_median": 100.0,
+   "mem_peak_mib": 21304.0,
+   "cpu_seconds": 36316.283,
+   "speedup": 16.05651969379842
+  },
+  {
+   "pair": "LoGi1_m13_vs_sltY_BAA_2469",
+   "module": "flexref",
+   "gpu_seconds": 4005.731,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA GeForce RTX 3090",
+   "util_median": 100.0,
+   "mem_peak_mib": 20670.0,
+   "cpu_seconds": 84014.087,
+   "speedup": 20.973472007980565
+  },
+  {
+   "pair": "OdMa2_vs_ompC_BAA_2469",
+   "module": "flexref",
+   "gpu_seconds": 1831.87,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA GeForce RTX 3090",
+   "util_median": 100.0,
+   "mem_peak_mib": 14666.0,
+   "cpu_seconds": 28709.395,
+   "speedup": 15.672179248527462
+  },
+  {
+   "pair": "PeNi2_m89_vs_surA",
+   "module": "flexref",
+   "gpu_seconds": 2535.084,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA GeForce RTX 3090",
+   "util_median": 100.0,
+   "mem_peak_mib": 14650.0,
+   "cpu_seconds": 40366.478,
+   "speedup": 15.923132330131864
+  },
+  {
+   "pair": "PeNi4_m41_vs_lamB",
+   "module": "flexref",
+   "gpu_seconds": 1562.305,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA GeForce RTX 3090",
+   "util_median": 100.0,
+   "mem_peak_mib": 17644.0,
+   "cpu_seconds": 25693.164,
+   "speedup": 16.44567738053709
+  },
+  {
+   "pair": "RaCa15_vs_malE_BAA_2469",
+   "module": "flexref",
+   "gpu_seconds": 2136.89,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA GeForce RTX 3090",
+   "util_median": 100.0,
+   "mem_peak_mib": 16618.0,
+   "cpu_seconds": 34536.844,
+   "speedup": 16.162200206842655
+  },
+  {
+   "pair": "RaCa2A19K_vs_sltY_ATCC_25922",
+   "module": "flexref",
+   "gpu_seconds": 3471.556,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA GeForce RTX 3090",
+   "util_median": 100.0,
+   "mem_peak_mib": 21328.0,
+   "cpu_seconds": 67765.583,
+   "speedup": 19.52023329020186
+  },
+  {
+   "pair": "RaCa2_vs_ompC_ATCC_25922",
+   "module": "flexref",
+   "gpu_seconds": 1674.085,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA GeForce RTX 3090",
+   "util_median": 100.0,
+   "mem_peak_mib": 16234.0,
+   "cpu_seconds": 26236.745,
+   "speedup": 15.672289638817622
+  },
+  {
+   "pair": "RaCa2_vs_sltY_ATCC_25922",
+   "module": "flexref",
+   "gpu_seconds": 3442.034,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA GeForce RTX 3090",
+   "util_median": 100.0,
+   "mem_peak_mib": 20970.0,
+   "cpu_seconds": 68850.906,
+   "speedup": 20.002970917777105
+  },
+  {
+   "pair": "RaCa2_vs_sltY_BAA_2469",
+   "module": "flexref",
+   "gpu_seconds": 3320.976,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA GeForce RTX 3090",
+   "util_median": 100.0,
+   "mem_peak_mib": 20666.0,
+   "cpu_seconds": 65552.682,
+   "speedup": 19.7389809501785
+  },
+  {
+   "pair": "TeBi1_m2_vs_ompC_ATCC_25922",
+   "module": "flexref",
+   "gpu_seconds": 1760.599,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA GeForce RTX 3090",
+   "util_median": 100.0,
+   "mem_peak_mib": 16332.0,
+   "cpu_seconds": 27540.881,
+   "speedup": 15.642903920767877
+  },
+  {
+   "pair": "TeRu4_p59_vs_malE_BAA_2469",
+   "module": "flexref",
+   "gpu_seconds": 2941.903,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA GeForce RTX 3090",
+   "util_median": 100.0,
+   "mem_peak_mib": 21028.0,
+   "cpu_seconds": 44592.359,
+   "speedup": 15.157657815366449
+  },
+  {
+   "pair": "TeRu4_p83_vs_malE_ATCC_25922",
+   "module": "flexref",
+   "gpu_seconds": 2931.529,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA GeForce RTX 3090",
+   "util_median": 100.0,
+   "mem_peak_mib": 21234.0,
+   "cpu_seconds": 44973.191,
+   "speedup": 15.341206244250014
+  },
+  {
+   "pair": "TeRu4_vs_ompC_BAA_2469",
+   "module": "flexref",
+   "gpu_seconds": 2642.344,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA GeForce RTX 3090",
+   "util_median": 100.0,
+   "mem_peak_mib": 18722.0,
+   "cpu_seconds": 39193.809,
+   "speedup": 14.83296989339768
+  },
+  {
+   "pair": "WiCa1_vs_malE_ATCC_25922",
+   "module": "flexref",
+   "gpu_seconds": 1757.127,
+   "n_gpus": 1,
+   "gpu_name": "NVIDIA GeForce RTX 3090",
+   "util_median": 100.0,
+   "mem_peak_mib": 14206.0,
+   "cpu_seconds": 32725.092,
+   "speedup": 18.624204169647385
+  }
+ ]
+}

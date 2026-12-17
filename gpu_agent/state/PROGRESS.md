@@ -970,3 +970,33 @@ job        : 9980650 gpu3090 (3x RTX 3090, dlhost10 GPUs 0,1,4), 6 h limit,
              (haddock3 --extend-run from the original 02_seletop, all 400
              models, ORIGINAL seeds), 3 lanes, longest CNS time first. Queued
              ~30 min behind another user's stream of short 1-GPU jobs.
+
+## flexref VALIDATION 1/3 — VERDICT: FAIL (Gate 3), blocked for user review — 2026-12-17 03:30
+job 9980650 COMPLETED 4h27m, 16/16 pairs x 400 models rc 0. src snapshot af718df.
+- Gate 1 PASS (earlier, unchanged). Gate 2 PASS: median 16.1x (14.8-21.0), util
+  100% every pair, peak 21.3 GiB (<23). Gate 3 FAIL (evaluate.py exit 1).
+- Two primary SCORE metrics fail: fr_score_median mean -10.06 (margin 7.09) and
+  fr_paired_dscore_median mean -10.66 (margin 6.01), both p_bias_adj 1.8e-4,
+  TOST ~1.0. The GPU scores ~10 kcal BETTER than CNS, ~2.2sigma beyond the
+  reseed-noise margin. Broad: 15/16 pairs, per-model paired median -10.3 over
+  6392 models. fr_lrmsd_median PASSES (-0.65); fr_paired_lrmsd_median PASSES
+  (gpu 13.25 vs cpu 15.43 A; noise-alarmed as expected from stage0).
+- Decomposition (gpu-cpu_orig median per term): vdw -2.95, elec -3.79, air
+  -10.2, desolv -2.86 (all scored, all better), bsa +77.5 A^2, angles +16.1,
+  impropers +23.8 (bonded strain, not scored). The GPU peptide packs TIGHTER
+  into the interface (more BSA, better nonbonded) at the cost of bonded strain.
+- Likely cause: the GPU draws Maxwell velocities at the bath temperature; CNS
+  reassigns Cartesian Maxwell at very high T at each stage start (measured hot
+  5e5 K etc., erased by tcoupling in ~5-10 steps). A calmer start -> tighter
+  settle. Consistent with the size dependence (dev PeNi4 -4.3 within margin;
+  larger validation peptides -10.7). HYPOTHESIS, not proven. This was the one
+  flagged "known deviation, judged negligible" -- it is not negligible.
+- Candidate fix: CNS-style velocity reassignment at stage starts (cns_reassign,
+  reconstructed earlier, UNVERIFIED on the full system). NOT applied: dev bias
+  is within margin so a fix can't be confirmed there, and confirming on the
+  held-out panel = tuning on validation (forbidden). 2 tries + 2 validations
+  left; will not spend them without the user's steer.
+- ACTION: REPORT.md + REVIEW_LIST.md written; emailed action-needed; ledger
+  finish flexref blocked "awaiting review". emref PAUSED (shares the kernel and
+  the same velocity-init question; the user's decision drives it). Not starting
+  emref/integration until DECISIONS.md answers.
