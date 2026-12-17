@@ -1123,3 +1123,48 @@ median_abs_err 2e-5 (air) .. 5.5e-3 (bsa). GPU emref energy == CNS on identical
 coords. runs/emref/eval/parity.{json,md} committed.
 Next: Gate 2 perf (GPU emref end-to-end on a dev pair: speedup vs 10-core CPU,
 GPU util >=70%, peak mem <=23 GiB), then validation (16 held-out pairs).
+
+## emref try 4/12 — 2026-12-17 08:58 — WASTED (cfg truncation)
+em_perf_try.sh rewrote arm.cfg to append gpu=true with a one-liner
+`open(p,"w").write(open(p).read()...)`: Python evaluates open(p,"w") (truncating
+the file) BEFORE the open(p).read() argument, so arm.cfg became just "gpu = true"
+and prepare_run rejected it ("gpu not a valid general parameter"). Fixed: read
+into a var first (as fr_validation.sh does). job 9981356 fail.
+
+Also found + fixed (before the try) two engine.check_supported over-rejections
+that would have blocked the end-to-end GPU path on the REAL configs:
+ - ssdihed="alphabeta" is rejected outright, but emref only APPLIES SS dihedral
+   restraints when dihedrals_on=true (flags.cdih=dihedrals_on). Campaign has
+   ssdihed="alphabeta", dihedrals_on=false -> CDIH energy identically 0 (verified:
+   energy-only parity REMARK cdih field = 0). Now reject only dihedrals_on=true.
+ - fle_sta_1/fle_end_1/fle_seg_1/nfle rejected as unsupported, but they ARE
+   implemented (flexible_segments + protocol.store5; nseg1=nseg2=-1 automatic
+   interface flexibility via store5's flexauto path). Now honoured; nseg>0
+   (manual segments) still rejected. [Both FLAG FOR HUMAN REVIEW.]
+
+## emref try 5/12 — 2026-12-17 09:01 — perf probe PeNi4 — Gate 2 FAIL (dev)
+job 9981359 COMPLETED. GPU emref ran end-to-end on PeNi4 (dev), 400 models, and
+wrote 400 emref_N.pdb.gz + io.json (integration OK). perf.csv (collect_metrics):
+gpu_seconds **519s**, util_median **28.5%**, mem_peak **21274 MiB**.
+ - Gate 2 speedup: cpu_emref 565s / 519s = **1.09x**  (< 5x) FAIL
+ - Gate 2 util: **28.5%**  (< 70%) FAIL      [mem 21274 < 23000 PASS]
+WHY: emref CPU is already cheap (400 short Powell EMs, 10-core); and the batched
+ZXCGR conjugate-gradient minimiser does a CPU round-trip EVERY step
+(energy/gradient -> cpu numpy for the line search -> back), so the GPU idles
+between steps (frac_samples_ge70=0.21). Window = 50s setup + 359s EM (2x200-model
+batches, 170+189s) + ~110s scoring/export; EM is 100% util only while computing.
+Memory (21.3 GiB @ batch 200) blocks bigger batches. Scaling: even LoGi1 (2x
+atoms, cpu 1850s) projects to ~2-2.5x speedup, util still < 70%. emref is a weak
+GPU target (PRIORITY ranked it low).
+GATE 3 (dev, encouraging): GPU vs CPU emref HADDOCK score on all 400 PeNi4
+models: dscore median **-0.402**, mean -0.758, sd 1.80, 83% within +-1.8, max
+|d| 13.8. Far better than flexref's +10 bias -> GPU emref PHYSICS looks faithful;
+the failure is speed/util, not correctness.
+
+## emref validation 1/3 — 2026-12-17 09:17 — RUNNING
+job 9981386 gpuA6000 --gpus 4, em_validation.sh (16 held-out pairs, arm
+emref_only offset 0 = original seeds, gpu=true, 4 lanes longest-first by
+cpu_emref_s). Running the official Gate 2 (expected FAIL on util+speedup) and
+Gate 3 (expected PASS) -- consistent with how rigidbody/flexref got their
+verdicts; does not touch flexref's budget. After it finishes: em_val_post.sh
+then evaluate.py perf + stats -> verdict + email + ledger finish.
