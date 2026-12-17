@@ -1,64 +1,69 @@
 # Handoff
 
-Written 2026-12-16 ~22:45 (session 11). Stage: flexref (active; tries 10/12
-used; validations 1/3 — validation_001 submitted, PENDING). stage0_baseline
-PASSED. rigidbody FAILED (closed; reopen only if the user writes DECISIONS.md
-— still empty). PROGRESS.md "## flexref try 8..10" entries are the record.
+Written 2026-12-17 ~03:35 (session 11). stage0_baseline PASSED. rigidbody
+FAILED. flexref **BLOCKED — awaiting user review** (tries 10/12, validations
+1/3; 2 tries + 2 validations left). emref/integration pending.
+PROGRESS.md "## flexref ... VERDICT: FAIL" is the detailed record.
 
-## Where things stand
-- Gate 1 PASS (eval/parity.{json,md}, 4b0e097b; scoring path unchanged since).
-- Try 10 (job 9980586) = the code being validated (commit after 40e29933,
-  see git log "CNS-identical loop/proline trees, pad-lane fix, tree TAD on"):
-  all GPU equality tests pass; module 200 dev PeNi4 models in 10.9 min (~18x
-  vs CNS), peak 13.3 GB, util ~100 % in the module window; LoGi1 (sltY)
-  projected ~23x, disulfide held (SG-SG 2.02 A).
-- validation_001: Slurm **9980650**, gpu3090 (dlhost10 GPUs 0,1,4), 6 h,
-  runs/flexref/validation_001_20261216-222622, src snapshot = commit af718df
-  (clean). **STARTED 22:56, RUNNING.** fr_validation.sh: 3 lanes, LPT by CNS
-  time (lanes.txt). At ~56 min each lane had finished its 1st 200-model batch
-  and was in cool3 of the 2nd; ~30 min/batch on the 6,350-atom sltY pairs;
-  peak 16.0 GiB reserved (< 23 GB, allocator cap 20.5). Should finish well
-  inside 6 h. A background wait (task b566wt2w9) will fire when it ends.
-  Do NOT submit a second copy elsewhere (rigidbody lost a validation that way).
+## THE OPEN DECISION (do this first)
+flexref validation 1/3 (job 9980650, runs/flexref/validation_001_20261216-222622)
+finished clean: **Gate 1 PASS, Gate 2 PASS (16.1x, util 100%, 21.3 GiB), Gate 3
+FAIL.** The GPU scores ~10 kcal/mol BETTER than CNS (fr_score_median -10.1,
+fr_paired_dscore_median -10.7; both ~2.2sigma beyond margin; p_bias 1.8e-4).
+L-RMSD metrics pass. The GPU packs the peptide tighter into the interface
+(+78 A^2 BSA, better vdw/elec/desolv/air; higher bonded strain). Full analysis:
+runs/flexref/eval/REPORT.md.
 
-## Exact next action
-1. `bin/wait_job.sh 9980650` until it ends (or check squeue). The src
-   snapshot is taken when the job STARTS: do not edit src/ while it is pending.
-2. When done: `runs/flexref/eval/scripts/fr_val_post.sh <VALDIR> 8` (perf per
-   pair with that pair's GPU, metrics gpu arm vs original 03_flexref, copies
-   stage0 cpu_orig/cpu_reseed, pairs). Check every pair has rc 0 and 400
-   models (lane_*.log, <pair>/times.txt).
-3. `env/bin/python analysis/evaluate.py perf --stage flexref --perf <VALDIR>/perf_input.csv --out runs/flexref/eval`
-   and `... stats --stage flexref --pairs <VALDIR>/metrics/pairs_flexref.csv --out runs/flexref/eval`.
-   Exit 0 PASS / 1 FAIL / 2 REVIEW (then action-needed mail, ledger blocked).
-4. Write runs/flexref/eval/REPORT.md (format of runs/rigidbody/eval/REPORT.md)
-   with "For human review" (list below), commit eval/*.{json,md}, email
-   (bin/notify.sh), `ledger.py finish flexref passed|failed "<line>"`.
+I emailed the user **action-needed** and marked the stage **blocked**. They
+answer in `state/DECISIONS.md` (currently empty). Two options I gave them:
+ (a) ACCEPT better-scoring behaviour -> `ledger.py finish flexref passed
+     "accepted by user <date>"`, then do emref.
+ (b) FIX: implement CNS-style high-T velocity reassignment at stage starts and
+     re-validate (2 tries + 2 vals left).
 
-## For human review (collect into the report)
-- tad_topology.build_tree: loop cut (SG-SG offered last; matched CNS on the
-  receptor disulfide and a backbone loop), terminal merge with cut bonds
-  absent, Pro ring + Pro CA-C rigid (empirical, from CNS probes with modified
-  torsiontop.cns; mechanism in CNS unknown). Trees identical to CNS on 9 dev
-  models (t_tree_pair.py). UNVERIFIED: loops entirely inside the flexible
-  peptide (6 validation peptides are cyclic, SG-SG cut assumed).
-- batch_pot.set_tad_subset: TAD forces include bond/angle terms spanning groups
-  (cut bonds hold loops closed).
-- batch_tad.TADBatchTree: prefix-sum tree sums (== dense to round-off).
-- kernels_triton._pair_nb_kernel: padding lanes masked from atomics.
-- everything listed in earlier sessions (schedule.py, em.py, energy terms,
-  REMARK writer, Maxwell/thermostat, TAD masses) — see PROGRESS.
+**At the start of the next session: read DECISIONS.md and act on their answer.**
+If still empty, do NOT guess and do NOT start emref (it reuses this kernel and
+inherits the same velocity-init question). Wait / work only on things their
+answer cannot invalidate.
 
-## Learned / ruled out
-- The "30x faster" symmetric pair kernel (try 6) was never fast in production:
-  padding lanes of the static buffers all added to F[0]. Benchmarks must use
-  the production (padded) buffers.
-- fp32 Cholesky + refinement is not safe for back trees (cond 1e7 after
-  scaling).
-- Interface (store5) differences between CNS and GPU trees seen with MD-run
-  dumps vanish with no-MD dumps; compare trees with mk_topo_run.py ... nomd.
-- Always run `_read_defaults('flexref')` + a CPU module smoke before a try
-  that touches defaults.yaml (try 9 lane A lost to a missing `precision`).
+## If the user chose (b) FIX — the candidate and how to test it
+Hypothesis for the +10 kcal: the GPU draws Maxwell velocities at the stage BATH
+temperature (`batch_tad.maxwell_u_batch`, called in `batch_md.stage`), while CNS
+`reassign true` injects Cartesian Maxwell at a very high effective T (hot 5e5 K,
+cool1 5.7e5 K, cool2 1.9e5 K, cool3 0.8 K — measured from CNS logs), erased by
+tcoupling in ~5-10 steps. A calmer start -> tighter settle. The fix = reproduce
+CNS's reassignment:
+- `tad.cns_reassign` + `reassign_plan` exist (reconstructed by probing the CNS
+  binary; TAD_NOTES.md item 3) but are **UNVERIFIED on the full system** (base-
+  group rule for small trees unpinned). Verify them first against CNS on a dev
+  model (a deterministic known-velocity probe) before trusting them.
+- The dev-pair bias is only -4.3 (within margin), so you CANNOT confirm a fix
+  on dev pairs by the gate; you can only check (i) cns_reassign reproduces CNS's
+  velocity map, and (ii) the dev-pair paired dscore moves toward 0. Confirming
+  on the held-out panel is a validation submission (2 left) and must not be
+  iterated (p-hacking; STATS_PLAN §7.2) — one principled change, one validation.
+- Simpler alternative worth weighing: CNS's high-T kick is erased in ~10 steps;
+  maybe the bias is from the ABSENCE of that transient disruption. A cheaper
+  test: draw Maxwell at a high T (e.g. match CNS's per-stage reassign T) WITHOUT
+  the full Cartesian-reassign machinery, and see if the dev-pair score shifts.
+
+## State of the code (all committed on gpu-dev, pushed)
+- flexref GPU path validated at commit af718df; HEAD is 83218a2 (= af718df +
+  the eval report/review-list/email, no src change). The validated code:
+  TADBatchTree (prefix-sum tree sums, default), CNS-identical torsion trees for
+  disulfide loops + prolines, pair kernel padding-lane fix, gpu_batch=200 +
+  gpu_mem_gib=20.5 allocator cap. All GPU equality tests pass (try 10).
+- runs/flexref/eval/: parity, perf, stats (.json/.md), REPORT.md, REVIEW_LIST.md,
+  email_flexref.txt — all committed.
+
+## Ruled out / learned
+- The +10 kcal is NOT a scoring bug: Gate 1 parity passes on given coordinates.
+  It is a trajectory/sampling difference.
+- It is NOT a few outliers: 15/16 pairs, per-model paired median -10.3 (n=6392).
+- It is NOT the peptide drifting off: L-RMSD metrics pass (gpu as near-native as
+  a CPU reseed).
+- Dev pairs underestimate it (-4.3 vs -10.7): small/rigid peptide. Any future
+  dev-only check will look better than validation.
 
 ## In-flight jobs
-- 9980650 (flexref validation_001, gpu3090, PENDING at 22:30).
+- None. Validation 1/3 (9980650) COMPLETED and recorded.
