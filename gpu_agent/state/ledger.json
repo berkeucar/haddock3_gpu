@@ -171,7 +171,9 @@
    "submitted": "2026-12-16 12:51:46"
   },
   "9980114": {
+   "acct_state": "COMPLETED",
    "desc": "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/try4.sh",
+   "elapsed": "00:22:10",
    "kind": "try",
    "n": 4,
    "note": "graphs OK; Triton; B=400 proj 65.1 min (5.9x); PeNi4 parity 120/120; cool3 pair kernel atomic-bound",
@@ -182,7 +184,9 @@
    "submitted": "2026-12-16 16:39:59"
   },
   "9980180": {
+   "acct_state": "COMPLETED",
    "desc": "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/try5.sh",
+   "elapsed": "00:26:44",
    "kind": "try",
    "n": 5,
    "note": "scan kernel OK; LoGi1 parity; bench B400 cool3 527ms; module 100 models 898s ok",
@@ -193,7 +197,9 @@
    "submitted": "2026-12-16 17:13:12"
   },
   "9980237": {
+   "acct_state": "COMPLETED",
    "desc": "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/try6.sh",
+   "elapsed": "00:11:16",
    "kind": "try",
    "n": 6,
    "note": "symmetric list 30x faster pair kernel; timing pass ran old code (edit race)",
@@ -204,7 +210,9 @@
    "submitted": "2026-12-16 17:29:30"
   },
   "9980256": {
+   "acct_state": "COMPLETED",
    "desc": "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/try7.sh",
+   "elapsed": "00:01:26",
    "kind": "try",
    "n": 7,
    "note": "wasted: src snapshot without H3GPU_GA, parity.py could not find gpu_agent/",
@@ -213,6 +221,19 @@
    "result": "fail",
    "stage": "flexref",
    "submitted": "2026-12-16 17:46:39"
+  },
+  "9980258": {
+   "acct_state": "COMPLETED",
+   "desc": "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/try8.sh",
+   "elapsed": "00:28:08",
+   "kind": "try",
+   "n": 8,
+   "note": "BATCH POT PASS on GPU; module 400 dev PeNi4 models timed out in cool3 (EM 1, hot 2.7, cool1 3, cool2 13.5 min)",
+   "partition": "gpu3090short",
+   "recorded": "2026-12-16 21:03:30",
+   "result": "success",
+   "stage": "flexref",
+   "submitted": "2026-12-16 17:50:37"
   },
   "hpce705:2931576": {
    "acct_state": "COMPLETED",

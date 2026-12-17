@@ -1,0 +1,35 @@
+name, memory.total [MiB]
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+haddock from /projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/try_008_20261216-175034/src_snapshot/haddock/__init__.py
+[t+1s] 1. BatchPotential (production GPU path) vs MDPotential reference
+(A) model 1: E 7527.2524 ref 7527.2524 |dE| 0.00e+00  max|dF| 1.96e-12
+(A) model 2: E -1533.5453 ref -1533.5453 |dE| 1.52e-11  max|dF| 2.05e-12
+(B) model 0: free 892  pairs 203202  max|dF free| 2.02e-12  |E+const - ref| 4.55e-12
+(B) model 1: free 908  pairs 207774  max|dF free| 1.61e-12  |E+const - ref| 3.64e-12
+(B) model 2: free 908  pairs 205442  max|dF free| 1.86e-12  |E+const - ref| 1.52e-11
+    fle: TAD bonded subset dihe 297/8503 impr 45/1902
+(D) fle: rel acc diff without bonds/angles 1.31e-12
+(C) fle model 0: groups 60 pairs 14358  max rel wrench diff 1.63e-15
+(C) fle model 1: groups 60 pairs 15984  max rel wrench diff 3.67e-15
+(C) fle model 2: groups 60 pairs 14704  max rel wrench diff 1.01e-13
+    back: TAD bonded subset dihe 1130/8503 impr 183/1902
+(D) back: rel acc diff without bonds/angles 6.02e-13
+(C) back model 0: groups 115 pairs 146154  max rel wrench diff 2.16e-15
+(C) back model 1: groups 127 pairs 148976  max rel wrench diff 3.65e-15
+(C) back model 2: groups 125 pairs 149976  max rel wrench diff 8.16e-14
+BATCH POT PASS
+[t+59s] 2. module run: all 400 dev PeNi4 models, full protocol (real per-pair GPU time)
+[t+1680s] module rc=124
+[2026-12-16 17:52:03,532 __init__ INFO] [flexref] [gpu] flexref: 400 models, 3542 atoms, 15 restraints, flexible segments [(1, 15, 'B')]; setup 2.0s
+[2026-12-16 17:53:02,031 __init__ INFO] [flexref] initial EM done: mean E -433.5 -> -9428.2
+[2026-12-16 17:55:46,601 __init__ INFO] [flexref] hightemp: last cycle bath 2000 K, T mean 1999 [1950, 2027]
+[2026-12-16 17:58:48,706 __init__ INFO] [flexref] cool1: last cycle bath 500 K, T mean 500 [488, 508]
+[2026-12-16 18:12:17,368 __init__ INFO] [flexref] cool2: last cycle bath 50 K, T mean 50 [49, 52]
+[t+1681s] done

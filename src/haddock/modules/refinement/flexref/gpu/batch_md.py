@@ -173,9 +173,13 @@ class BatchFlexref:
         def rebuild(x):
             """New pair list copied into the fixed-capacity buffers; True if
             the buffers had to grow (a captured graph is then stale)."""
+            tr = time.time()
             pr = pot.pot.build_pairs(x, "tad", group=group)
             pot.stats["pair_builds"] += 1
             hold["static"], realloc = pot.pot.to_static(pr, hold["static"])
+            _sync(pot.dev)
+            pot.stats["rebuild_s"] = pot.stats.get("rebuild_s", 0.0) + time.time() - tr
+            pot.stats["npairs_max"] = max(pot.stats.get("npairs_max", 0), int(pr["n"]))
             return realloc
 
         def force_fn(x):
@@ -187,6 +191,9 @@ class BatchFlexref:
                                          bonded_subset=True)
             return F, E
 
+        if self.dev.type == "cuda":
+            torch.cuda.reset_peak_memory_stats(self.dev)
+        st0 = {k: self.stats.get(k, 0) for k in ("pair_builds", "graph_captures", "rebuild_s")}
         rebuild(current_x())
         cap0 = self.stats.get("graph_capture_s", 0.0)
         rec = []
@@ -238,6 +245,11 @@ class BatchFlexref:
         self.timing[st.name] = dict(setup_s=t_steps - t_setup, steps=nsteps,
                                     steps_s=time.time() - t_steps,
                                     capture_s=self.stats.get("graph_capture_s", 0.0) - cap0)
+        for k, v in st0.items():
+            self.timing[st.name][k] = self.stats.get(k, 0) - v
+        if self.dev.type == "cuda":
+            self.timing[st.name]["peak_alloc_gib"] = torch.cuda.max_memory_allocated(self.dev) / 2 ** 30
+            self.timing[st.name]["peak_resv_gib"] = torch.cuda.max_memory_reserved(self.dev) / 2 ** 30
         self.records[st.name] = rec
         bad = ~torch.isfinite(self.X).all(-1).all(-1)
         if bad.any():
@@ -252,26 +264,51 @@ class BatchFlexref:
         out = {}
         if nemsteps > 0:
             t0 = time.time()
+            if self.dev.type == "cuda":
+                torch.cuda.reset_peak_memory_stats(self.dev)
             out["em_initial"] = self.em(initial_em_scales(p), nemsteps)
             _sync(self.dev)
             self.timing["em_initial"] = dict(s=time.time() - t0, calls=nemsteps)
+            if self.dev.type == "cuda":
+                self.timing["em_initial"]["peak_resv_gib"] = torch.cuda.max_memory_reserved(self.dev) / 2 ** 30
             self.log(f"initial EM done: mean E {np.mean(out['em_initial']['E0']):.1f} -> "
                      f"{np.mean(out['em_initial']['Efinal']):.1f}")
         for st in self.sched:
             rec = self.stage(st, nstep_override)
             self.log(f"{st.name}: last cycle bath {rec[-1][0]:.0f} K, T mean "
-                     f"{rec[-1][1]:.0f} [{rec[-1][2]:.0f}, {rec[-1][3]:.0f}]")
+                     f"{rec[-1][1]:.0f} [{rec[-1][2]:.0f}, {rec[-1][3]:.0f}]; "
+                     + timing_summary({st.name: self.timing[st.name]}))
         if nemsteps > 0:
             t0 = time.time()
+            if self.dev.type == "cuda":
+                torch.cuda.reset_peak_memory_stats(self.dev)
             out["em_final"] = self.em(final_em_scales(self.sched), nemsteps)
             _sync(self.dev)
             self.timing["em_final"] = dict(s=time.time() - t0, calls=nemsteps)
+            if self.dev.type == "cuda":
+                self.timing["em_final"]["peak_resv_gib"] = torch.cuda.max_memory_reserved(self.dev) / 2 ** 30
             self.log(f"final EM done: mean E {np.mean(out['em_final']['E0']):.1f} -> "
                      f"{np.mean(out['em_final']['Efinal']):.1f}")
         out["records"] = self.records
         out["stats"] = self.stats
         out["timing"] = self.timing
         return self.X, out
+
+
+def timing_summary(timing):
+    """One line per stage: ms/step (excluding graph capture), setup, capture,
+    pair rebuilds and their time, peak memory (allocated/reserved GiB)."""
+    out = []
+    for k, t in timing.items():
+        if "steps" not in t:
+            out.append(f"{k} {t.get('s', 0):.0f}s (mem {t.get('peak_resv_gib', 0):.1f} GiB)")
+            continue
+        ms = (t["steps_s"] - t.get("capture_s", 0.0)) / max(1, t["steps"]) * 1e3
+        out.append(f"{k} {t['steps']} steps {ms:.0f} ms/step (setup {t['setup_s']:.0f}s, "
+                   f"captures {t.get('graph_captures', 0)}/{t.get('capture_s', 0):.0f}s, "
+                   f"rebuilds {t.get('pair_builds', 0)}/{t.get('rebuild_s', 0):.0f}s, "
+                   f"mem {t.get('peak_alloc_gib', 0):.1f}/{t.get('peak_resv_gib', 0):.1f} GiB)")
+    return "; ".join(out)
 
 
 def _sync(dev):

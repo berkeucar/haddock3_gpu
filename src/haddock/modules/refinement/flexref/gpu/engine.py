@@ -335,7 +335,15 @@ def run_flexref_gpu(module, models, sampling_factor, ambig_fnames):
         raise NotImplementedError("flexref gpu=true needs a single ambig_fname")
     tbl = ambig_fnames[0] if ambig_fnames else params["ambig_fname"]
     dev = params.get("gpu_device", "cuda")
-    bmax = int(params.get("gpu_batch", 400))
+    bmax = int(params.get("gpu_batch", 200))
+    if torch.device(dev).type == "cuda" and torch.cuda.is_available():
+        # cap the caching allocator (Gate 2: peak <= 23,000 MiB as seen by
+        # nvidia-smi, which also counts the CUDA context/library workspaces)
+        di = torch.device(dev).index
+        di = torch.cuda.current_device() if di is None else di
+        total = torch.cuda.get_device_properties(di).total_memory
+        cap = float(params.get("gpu_mem_gib", 20.5)) * 2 ** 30
+        torch.cuda.set_per_process_memory_fraction(min(1.0, cap / total), di)
     pdt = torch.float32 if params.get("gpu_pair_precision", "float32") == "float32" \
         else torch.float64
     tmp = Path("gpu_inputs")      # cwd = the step folder
@@ -374,6 +382,7 @@ def run_flexref_gpu(module, models, sampling_factor, ambig_fnames):
         Xf, info = bf.run()
         t2 = time.time()
         log(f"[gpu] models {idxs[0]}-{idxs[-1]}: protocol {t2 - t1:.0f}s; stats {info['stats']}")
+        log(f"[gpu] models {idxs[0]}-{idxs[-1]}: timing {BM.timing_summary(info['timing'])}")
         rep = finish_batch(bf, gt, Xf, seeds, params, log=log)
         Xn = Xf.detach().cpu().numpy()
         for k, (m, idx, r) in enumerate(zip(chunk, idxs, rep)):

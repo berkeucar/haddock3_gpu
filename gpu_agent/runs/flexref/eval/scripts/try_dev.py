@@ -107,6 +107,10 @@ def cmd_run(a):
 
     t_start = time.time()
     torch.set_num_threads(a.threads)
+    if a.device == "cuda" and a.mem_gib:
+        # the module's allocator cap (engine.run_flexref_gpu, gpu_mem_gib)
+        tot = torch.cuda.get_device_properties(0).total_memory
+        torch.cuda.set_per_process_memory_fraction(min(1.0, a.mem_gib * 2 ** 30 / tot), 0)
     gt, models, X0, fle, st = load(a, PAR, work, params, names)
     if a.models:
         models, X0 = models[:a.models], X0[:a.models]
@@ -138,7 +142,8 @@ def cmd_run(a):
     # t(B) = a + b B per stage to choose the largest B whose FULL run fits.
     nshort, nemshort = a.short_nstep, 6
     nem_full = int(params.get("nemsteps", 200))
-    sizes = sorted({len(models), min(len(models), a.small_b)}, reverse=True)
+    big = min(len(models), a.big_b) if a.big_b else len(models)
+    sizes = sorted({big, min(len(models), a.small_b)}, reverse=True)
     fits = {}
     timing = dict(passes={})
     for Bt in sizes:
@@ -161,6 +166,7 @@ def cmd_run(a):
         log(f"timing pass B={Bt}: init {t1 - t0:.1f} s; " + "; ".join(
             f"{k} {ps * 1e3:.0f} ms/step(+{su:.0f}s)" for k, (su, ps, n) in per.items())
             + f"; projected FULL {proj / 60:.1f} min; stats {sh['stats']}")
+        log(f"  pass B={Bt} detail: " + BM.timing_summary(tm))
         fits[Bt] = (t1 - t0, per)
         timing["passes"][Bt] = dict(init_s=t1 - t0, timing=tm, stats=sh["stats"],
                                     projected_full_s=proj)
@@ -192,7 +198,7 @@ def cmd_run(a):
 
     remain = a.budget_min * 60 - (time.time() - t_start)
     B = 0
-    for cand in [len(models)] + [b for b in (300, 200, 150, 100, 64, 32, 16) if b < len(models)]:
+    for cand in [big] + [b for b in (300, 200, 150, 100, 64, 32, 16) if b < big]:
         if proj_at(cand) < 0.9 * remain:
             B = cand
             break
@@ -218,6 +224,7 @@ def cmd_run(a):
                   records=info["records"],
                   em_initial={k: np.asarray(v).tolist() for k, v in info["em_initial"].items()},
                   em_final={k: np.asarray(v).tolist() for k, v in info["em_final"].items()})
+    log("FULL run timing: " + BM.timing_summary(info["timing"]))
     log(f"FULL run: B={B} in {(t4 - t3) / 60:.1f} min ({(t4 - t3) / B:.2f} s/model); "
         f"stats {info['stats']}; peak mem {timing['peak_mem_gib']}")
     np.savez(out / "X.npz", X=X.cpu().numpy(), models=np.array(models[:B]),
@@ -274,6 +281,8 @@ def main():
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--short-nstep", type=int, default=10)
     ap.add_argument("--small-b", type=int, default=64)
+    ap.add_argument("--big-b", type=int, default=0, help="largest batch tried (0 = all models)")
+    ap.add_argument("--mem-gib", type=float, default=20.5, help="allocator cap as in the module")
     ap.add_argument("--profile", action="store_true")
     ap.add_argument("--test-nstep", type=int, default=0, help="testing only: cap steps/cycle")
     ap.add_argument("--test-nem", type=int, default=0, help="testing only: cap EM calls")

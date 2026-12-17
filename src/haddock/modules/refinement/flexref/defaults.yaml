@@ -5230,13 +5230,23 @@ gpu:
   group: 'gpu'
   explevel: guru
 gpu_batch:
-  default: 400
+  default: 200
   type: integer
   min: 1
   max: 10000
   title: Models refined together on the GPU
   short: Number of models refined concurrently on the GPU (gpu = true only).
   long: Number of models refined concurrently on the GPU (gpu = true only). Lower it if the GPU runs out of memory.
+  group: 'gpu'
+  explevel: guru
+gpu_mem_gib:
+  default: 20.5
+  type: float
+  min: 1.0
+  max: 1000.0
+  title: GPU memory cap of the PyTorch allocator (GiB)
+  short: Upper bound on the memory the PyTorch caching allocator may hold (gpu = true only).
+  long: Upper bound (GiB) on the memory the PyTorch caching allocator may hold on the device (gpu = true only); cached blocks are released before this is exceeded. The CUDA context and libraries add about 0.5-1 GiB on top.
   group: 'gpu'
   explevel: guru
 gpu_pair_precision:
