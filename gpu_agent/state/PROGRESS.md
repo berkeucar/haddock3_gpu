@@ -776,3 +776,48 @@ conclusion : >= 5x on this pair, but a 16-pair validation in a 6-h job needs
   Module smoke run (haddock3 --extend-run, 3 dev models, gpu_device=cpu,
   reduced steps): rc 0, flexref_1..3.pdb.gz, io.json with original seeds,
   scores from HaddockModel.
+
+## flexref try 5/12 — 2026-12-16 17:13 — scan kernel, Gate-1 LoGi1, real module on GPU
+hypothesis : (a) segmented-scan i-side reduction removes the atomic
+             contention; (b) the module path (haddock3 --extend-run, flexref
+             gpu=true) works on GPU at full step counts.
+job        : 9980180 gpu3090short runs/flexref/try_005_20261216-171309 (27 min)
+result     : scan kernel == PyTorch on GPU (fp64 8e-16, fp32 dF 4e-7; my test
+             printed FAIL for fp32 only because I used a 1e-9 energy threshold
+             for both dtypes -- fp32 energies differ by <= 1.5e-8 relative,
+             FMA; threshold fixed). LoGi1 Gate-1 GPU scoring done ->
+             **Gate 1 PASS** (evaluate.py parity: 240 models, 2 dev pairs,
+             every term 240/240 within tolerance, r = 1.000, median |err|
+             score 2e-4, bsa 0.005; eval/parity.{json,md}).
+             Bench B=400 (Triton+graphs): cool1 79, cool2 163, cool3 527 ms/step
+             -> the scan barely helped; pair kernel still 137 ms/call.
+             Module run, 100 dev models, full protocol: protocol 898 s,
+             reports+writing 32 s, 100 PDBs + io.json, 0 list violations, T on
+             the bath in every stage. Frozen collect_metrics vs the original
+             CNS flexref on the same 100 starts (dev, not a gate): score median
+             -87.1 vs -82.9 (paired -4.8; CPU reseed-vs-orig over the 16
+             validation pairs: paired -3.9, SD 4.0, margin 6.0), AIR 25.0 vs
+             32.6, BSA +72, angles +21, impropers +24, paired L-RMSD 14.9 A
+             (CPU reseed 15.4).
+conclusion : the module path works on GPU. Kernel bottleneck not understood
+             -> try 6 measures variants.
+
+## flexref try 6/12 — 2026-12-16 17:29 — pair-kernel variants
+job        : 9980237 gpu3090short runs/flexref/try_006_20261216-172927
+result     : the bottleneck is the scattered j-side atomics (F_j -= f), not
+             contention on i and not acquire-release semantics: B=400,
+             forces only, ms/call (one-sided list -> SYMMETRIC list, each pair
+             listed as (i,j) and (j,i), i-side runs reduced in-block, no
+             j-side atomics): cool1 15.1 -> 0.49, cool2 29.6 -> 1.01, cool3
+             136.7 -> 4.35 (forces agree to <= 9e-7). Energy-only launch (no
+             atomics) 3.4 ms. relaxed vs acq_rel: 2%; block size: none.
+             AIR kernel 3.5 ms/call (also scattered atomics; next).
+             (The automatic choice excluded symmetric variants on purpose:
+             production lists were one-sided.)
+caveat     : I edited batch_pot.py / kernels_triton.py at 17:38:23 -- the
+             same second try 6's timing run started from the live tree, so it
+             may run either version (both physically correct). Future tries run
+             from a snapshot of src/.
+- Since (no try): symmetric pair lists in production (batch_pot.build_pairs
+  when the Triton kernel is used; PyTorch path halves w for them), kernel
+  default 1024/8/relaxed.

@@ -243,6 +243,8 @@ class BatchPotential:
                                 -1).reshape(-1).contiguous()
         self.ti32 = self.ti.to(torch.int32).contiguous()
         self._prm = {}
+        # symmetric pair lists for the Triton kernel (see build_pairs)
+        self.sym_lists = True
         # fused Triton pair kernel on CUDA (H3GPU_NO_TRITON=1 -> PyTorch path;
         # H3GPU_TRITON=1 forces it, e.g. on a CPU under TRITON_INTERPRET=1)
         self._use_triton = (os.environ.get("H3GPU_TRITON") == "1" or (
@@ -337,12 +339,24 @@ class BatchPotential:
         pos = torch.searchsorted(self.k14, key).clamp(max=len(self.k14) - 1)
         is14 = self.k14[pos] == key
         intra = self.segi[i] == self.segi[j]
+        sym = bool(self.sym_lists and self._use_triton)
+        if sym:
+            # symmetric list: every unordered pair as (i, j) AND (j, i), sorted
+            # by (model, i); the Triton kernel then adds each pair's force to
+            # its i atom only (in-block segmented sums, one atomic per run of
+            # one atom) and half its energy -- no scattered j-side atomics,
+            # which made the one-sided list ~30x slower (try 6)
+            key = torch.cat([b * N + i, b * N + j])
+            order = torch.argsort(key, stable=True)
+            b, i, j = torch.cat([b, b])[order], torch.cat([i, j])[order], torch.cat([j, i])[order]
+            is14 = torch.cat([is14, is14])[order]
+            intra = torch.cat([intra, intra])[order]
         bounds = torch.searchsorted(b.contiguous(), torch.arange(B + 1, device=dev))
-        # i = the source atom (pairs sorted by model, then source atom, so the
-        # i of consecutive pairs repeats in runs -- the Triton kernel relies
-        # on it); every term is symmetric in (i, j)
+        # i = the source atom (pairs sorted by model, then i, so the i of
+        # consecutive pairs repeats in runs -- the Triton kernel relies on
+        # it); every term is symmetric in (i, j)
         return dict(b=b, i=i, j=j, is14=is14, intra=intra, X0=X.detach().clone(),
-                    bounds=bounds, n=len(b))
+                    bounds=bounds, n=len(b), sym=sym)
 
     def to_static(self, pairs, static=None, headroom=1.3):
         """Copy a pair list into fixed-capacity buffers (for CUDA graphs).
@@ -373,6 +387,7 @@ class BatchPotential:
             static["intra"][P:] = True
             static["valid"][P:] = 0.0
         static["X0"] = pairs["X0"]
+        static["sym"] = pairs.get("sym", False)
         static["n"] = P
         static["bounds"] = pairs["bounds"]
         return static, realloc
@@ -396,7 +411,7 @@ class BatchPotential:
             e_all, F = pair_nonbonded(
                 X, pairs["b"], pairs["i"], pairs["j"], pairs["is14"], pairs["intra"],
                 pairs.get("valid"), self.ti32, self.qc, self.tab6, self.T, prm, B, N,
-                self.pdt, energy=energy, forces=forces)
+                self.pdt, energy=energy, forces=forces, jside=not pairs.get("sym", False))
             return self._segment_energy(e_all, pairs, B, n) if energy else None, (
                 F.reshape(B, N, 3).to(self.dt) if forces else None)
         T = self.T
@@ -421,6 +436,8 @@ class BatchPotential:
             w = torch.where(intra, torch.ones_like(r2), torch.full_like(r2, float(kinter)))
             if valid is not None:
                 w = w * valid
+            if pairs.get("sym", False):        # each pair listed twice
+                w = 0.5 * w
             inr = r2 < self.roff2
             s = torch.maximum(r2, rm2)
             inv = 1.0 / s

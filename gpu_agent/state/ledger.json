@@ -185,10 +185,21 @@
    "desc": "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/try5.sh",
    "kind": "try",
    "n": 5,
+   "note": "scan kernel OK; LoGi1 parity; bench B400 cool3 527ms; module 100 models 898s ok",
+   "partition": "gpu3090short",
+   "recorded": "2026-12-16 17:41:11",
+   "result": "success",
+   "stage": "flexref",
+   "submitted": "2026-12-16 17:13:12"
+  },
+  "9980237": {
+   "desc": "/projects/btl_scratch/bucar/haddock3_gpu/gpu_agent/runs/flexref/eval/scripts/try6.sh",
+   "kind": "try",
+   "n": 6,
    "partition": "gpu3090short",
    "result": null,
    "stage": "flexref",
-   "submitted": "2026-12-16 17:13:12"
+   "submitted": "2026-12-16 17:29:30"
   },
   "hpce705:2931576": {
    "acct_state": "COMPLETED",

@@ -1,0 +1,63 @@
+name, memory.total [MiB]
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+NVIDIA GeForce RTX 3090, 24576 MiB
+[t+0s] 1. kernel variants
+== cool1 (fle): 4272648 pairs (5555466 with padding), 10682 per model
+  {'block': 512, 'num_warps': 4, 'sem': 'acq_rel', 'scan': True}:    15.06 ms  (3.53 ns/pair)  rel dF 9.5e-07
+  {'block': 512, 'num_warps': 4, 'sem': 'relaxed', 'scan': True}:    12.97 ms  (3.04 ns/pair)  rel dF 6.6e-07
+  {'block': 512, 'num_warps': 4, 'sem': 'relaxed', 'scan': False}:    13.47 ms  (3.15 ns/pair)  rel dF 1.0e-06
+  {'block': 512, 'num_warps': 4, 'sem': 'acq_rel', 'scan': False}:    15.53 ms  (3.63 ns/pair)  rel dF 9.5e-07
+  {'block': 256, 'num_warps': 4, 'sem': 'relaxed', 'scan': True}:    13.07 ms  (3.06 ns/pair)  rel dF 9.5e-07
+  {'block': 128, 'num_warps': 4, 'sem': 'relaxed', 'scan': True}:    13.08 ms  (3.06 ns/pair)  rel dF 8.0e-07
+  {'block': 1024, 'num_warps': 8, 'sem': 'relaxed', 'scan': True}:    13.09 ms  (3.06 ns/pair)  rel dF 5.1e-07
+  {'block': 256, 'num_warps': 2, 'sem': 'relaxed', 'scan': False}:    13.58 ms  (3.18 ns/pair)  rel dF 1.5e-06
+  SYMMETRIC {'block': 512, 'num_warps': 4, 'sem': 'relaxed', 'scan': True, 'jside': False}:     0.53 ms  rel dF 9.1e-07
+  SYMMETRIC {'block': 1024, 'num_warps': 8, 'sem': 'relaxed', 'scan': True, 'jside': False}:     0.49 ms  rel dF 9.1e-07
+  SYMMETRIC {'block': 512, 'num_warps': 4, 'sem': 'acq_rel', 'scan': True, 'jside': False}:     0.80 ms  rel dF 9.1e-07
+  energy only (no atomics):     0.38 ms
+  PyTorch path:    12.60 ms
+  AIR (Triton) energy+forces:     3.75 ms
+== cool2 (side): 9588208 pairs (12465694 with padding), 23971 per model
+  {'block': 512, 'num_warps': 4, 'sem': 'acq_rel', 'scan': True}:    29.61 ms  (3.09 ns/pair)  rel dF 3.3e-07
+  {'block': 512, 'num_warps': 4, 'sem': 'relaxed', 'scan': True}:    29.06 ms  (3.03 ns/pair)  rel dF 2.7e-07
+  {'block': 512, 'num_warps': 4, 'sem': 'relaxed', 'scan': False}:    30.27 ms  (3.16 ns/pair)  rel dF 6.0e-07
+  {'block': 512, 'num_warps': 4, 'sem': 'acq_rel', 'scan': False}:    30.75 ms  (3.21 ns/pair)  rel dF 4.7e-07
+  {'block': 256, 'num_warps': 4, 'sem': 'relaxed', 'scan': True}:    29.30 ms  (3.06 ns/pair)  rel dF 6.7e-07
+  {'block': 128, 'num_warps': 4, 'sem': 'relaxed', 'scan': True}:    29.33 ms  (3.06 ns/pair)  rel dF 5.0e-07
+  {'block': 1024, 'num_warps': 8, 'sem': 'relaxed', 'scan': True}:    29.31 ms  (3.06 ns/pair)  rel dF 3.3e-07
+  {'block': 256, 'num_warps': 2, 'sem': 'relaxed', 'scan': False}:    30.27 ms  (3.16 ns/pair)  rel dF 5.0e-07
+  SYMMETRIC {'block': 512, 'num_warps': 4, 'sem': 'relaxed', 'scan': True, 'jside': False}:     1.08 ms  rel dF 6.0e-07
+  SYMMETRIC {'block': 1024, 'num_warps': 8, 'sem': 'relaxed', 'scan': True, 'jside': False}:     1.01 ms  rel dF 6.0e-07
+  SYMMETRIC {'block': 512, 'num_warps': 4, 'sem': 'acq_rel', 'scan': True, 'jside': False}:     1.67 ms  rel dF 6.0e-07
+  energy only (no atomics):     0.76 ms
+  PyTorch path:    26.41 ms
+  AIR (Triton) energy+forces:     3.45 ms
+== cool3 (back): 43924908 pairs (57103404 with padding), 109812 per model
+  {'block': 512, 'num_warps': 4, 'sem': 'acq_rel', 'scan': True}:   136.68 ms  (3.11 ns/pair)  rel dF 2.7e-07
+  {'block': 512, 'num_warps': 4, 'sem': 'relaxed', 'scan': True}:   134.29 ms  (3.06 ns/pair)  rel dF 3.3e-07
+  {'block': 512, 'num_warps': 4, 'sem': 'relaxed', 'scan': False}:   138.37 ms  (3.15 ns/pair)  rel dF 6.0e-07
+  {'block': 512, 'num_warps': 4, 'sem': 'acq_rel', 'scan': False}:   140.65 ms  (3.20 ns/pair)  rel dF 6.0e-07
+  {'block': 256, 'num_warps': 4, 'sem': 'relaxed', 'scan': True}:   134.33 ms  (3.06 ns/pair)  rel dF 5.3e-07
+  {'block': 128, 'num_warps': 4, 'sem': 'relaxed', 'scan': True}:   134.55 ms  (3.06 ns/pair)  rel dF 4.7e-07
+  {'block': 1024, 'num_warps': 8, 'sem': 'relaxed', 'scan': True}:   134.26 ms  (3.06 ns/pair)  rel dF 2.7e-07
+  {'block': 256, 'num_warps': 2, 'sem': 'relaxed', 'scan': False}:   138.41 ms  (3.15 ns/pair)  rel dF 5.7e-07
+  SYMMETRIC {'block': 512, 'num_warps': 4, 'sem': 'relaxed', 'scan': True, 'jside': False}:     5.41 ms  rel dF 5.0e-07
+  SYMMETRIC {'block': 1024, 'num_warps': 8, 'sem': 'relaxed', 'scan': True, 'jside': False}:     4.35 ms  rel dF 5.0e-07
+  SYMMETRIC {'block': 512, 'num_warps': 4, 'sem': 'acq_rel', 'scan': True, 'jside': False}:    10.12 ms  rel dF 5.0e-07
+  energy only (no atomics):     3.38 ms
+  PyTorch path:   121.50 ms
+  AIR (Triton) energy+forces:     3.47 ms
+fastest (sum over trees): {"block": 512, "num_warps": 4, "sem": "relaxed", "scan": true, "jside": true} 176.3 ms vs default 181.4 ms
+[t+319s] chosen: {"block": 512, "num_warps": 4, "sem": "relaxed", "scan": true, "jside": true}
+[t+319s] 2. timing pass B=400 + full run with the chosen variant
+PeNi4_vs_ompC_ATCC_25922: 400 models, device cuda (NVIDIA GeForce RTX 3090), pair dtype torch.float32
+pair fp32 vs fp64 on 4 starts: max|dE| 1.632e-04 kcal (E ~ 7618.3), max rel dF 5.009e-08
+initial EM done: mean E -433.5 -> -2028.3
+hightemp: last cycle bath 2000 K, T mean 1988 [1969, 2000]
+cool1: last cycle bath 500 K, T mean 505 [496, 515]
+cool2: last cycle bath 50 K, T mean 77 [58, 168]

@@ -143,8 +143,10 @@ def nb_params(ron2, roff2, den, e14, kinter, pair_dtype, device):
 
 # launch configuration (block size, warps, memory semantics of the force
 # atomics: only the final sums matter, no thread reads them, so "relaxed" is
-# sufficient; Triton's default is "acq_rel"). Chosen by t_kernel_bench.py.
-PAIR_NB_CFG = dict(block=512, num_warps=4, sem="acq_rel", scan=True, jside=True)
+# sufficient; Triton's default is "acq_rel"). Chosen by t_kernel_bench.py
+# (try 6): with symmetric lists (jside=False, batch_pot.build_pairs) 1024/8/
+# relaxed is fastest; jside is passed per call from the pair list.
+PAIR_NB_CFG = dict(block=1024, num_warps=8, sem="relaxed", scan=True, jside=True)
 if os.environ.get("H3GPU_NB_CFG"):          # e.g. the choice of t_kernel_bench.py
     PAIR_NB_CFG.update(json.loads(os.environ["H3GPU_NB_CFG"]))
 

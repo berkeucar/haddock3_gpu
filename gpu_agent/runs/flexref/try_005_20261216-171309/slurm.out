@@ -76,3 +76,11 @@ Self CUDA time total: 2.537s
 
 bench done
 [t+605s] 4. module run: 100 models, full protocol
+[t+1598s] module rc=0
+[2026-12-16 17:23:39,843 __init__ INFO] [flexref] [gpu] flexref: 100 models, 3542 atoms, 15 restraints, flexible segments [(1, 15, 'B')]; setup 1.6s
+[2026-12-16 17:38:38,250 __init__ INFO] [flexref] [gpu] models 1-100: protocol 898s; stats {'pair_builds': 747, 'force_evals': 769, 'list_violations': 0, 'max_disp_at_check': 0.9924502931377566, 'graph_captures': 41, 'graph_capture_s': 10.589800357818604}
+[2026-12-16 17:39:10,230 __init__ INFO] [flexref] [gpu] models 1-100: reports + writing 32s
+flexref_100.pdb.gz
+flexref_10.pdb.gz
+flexref_11.pdb.gz
+[t+1598s] done
