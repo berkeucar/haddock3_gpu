@@ -1,7 +1,7 @@
 # HADDOCK GPU campaign
 
-Codex is the sole active controller on `gpu-dev`. The operator authorized
-the handover and controller migration only. The campaign is paused. Keep
+Codex is the sole controller on `gpu-dev`. Current work is limited to
+operator-authorized offline maintenance. The campaign is paused. Keep
 `gpu_agent/STOP` in place until the operator explicitly resumes. Never start
 another Claude driver, schedule automatic retries, or send material to a
 second provider.
@@ -20,10 +20,19 @@ second provider.
   `gpu_agent/README.md` supersedes Claude-specific launch, context, Git and
   handoff instructions in the brief.
 - Keep the reference data, other projects, environments and unrelated
-  processes untouched. Keep the CPU path the default. The reference commit
-  is `3105ef38`. Never tune on validation data, change thresholds, overwrite
-  verdicts, or promote a failed or blocked stage. Scientific acceptance and
-  review of AI-written scientific code belong to the operator.
+  processes untouched. Never tune on validation data, change thresholds,
+  overwrite verdicts, or promote a failed or blocked stage. Scientific
+  acceptance and review of AI-written scientific code belong to the operator.
+
+## CPU fidelity for every agent
+
+Keep the CPU path the default. Reproduce the CPU/CNS procedure at `3105ef38`
+as faithfully as possible, including its numerical behavior and scientific
+meaning. Hardware and floating-point differences can prevent bit-for-bit
+agreement. Identify, document and justify each unavoidable difference.
+Stop and obtain human scientific review and explicit operator approval
+before adopting any scientific deviation. Speed or apparently better scores
+alone never justify a change to the reference procedure.
 
 ## Execution boundaries
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Wait for a job, at most <minutes> (default 9, to stay under the tool timeout).
-# Exit 0 = finished (prints its final state), 3 = still queued/running.
+# Exit 0 = completed with zero exit, 1 = failed, 2 = unknown, 3 = still active.
 #   wait_job.sh <jobid> [minutes]
 # <jobid> is a Slurm id or a "<host>:<pgid>" id from submit_job.sh.
 GA=$(CDPATH= cd -L -- "$(dirname -- "$0")/.." && pwd -L) || exit 2
@@ -21,16 +21,20 @@ if [[ $id == *:* ]]; then
     [ "$(date +%s)" -ge "$end" ] && { echo "$id RUNNING $dir"; exit 3; }
     sleep 30
   done
-  python3 "$GA/bin/ledger.py" local-state "$id"
-  exit 0
+  exec python3 -IB "$GA/bin/ledger.py" local-state "$id"
 fi
 
+[[ $id =~ ^[0-9]+(_[0-9]+)?$ ]] || { echo "invalid job id" >&2; exit 2; }
 while :; do
-  st=$(timeout 60 ssh -o BatchMode=yes "$SLURM_HOST" "squeue -h -j $id -o %T" 2>/dev/null)
+  st=$(timeout 60 ssh -o BatchMode=yes "$SLURM_HOST" "squeue -h -j $id -o %T") \
+    || { echo "UNKNOWN: queue query failed" >&2; exit 2; }
   if [ -z "$st" ]; then
-    timeout 60 ssh -o BatchMode=yes "$SLURM_HOST" "sacct -X -n -P -j $id -o JobID,State,ExitCode,Elapsed,NodeList"
-    exit 0
+    exec python3 -IB "$GA/bin/ledger.py" accounting "$id"
   fi
+  case "$st" in
+    PENDING|CONFIGURING|RUNNING|COMPLETING|SUSPENDED) ;;
+    *) echo "UNKNOWN: unexpected queue state for $id: $st" >&2; exit 2 ;;
+  esac
   [ "$(date +%s)" -ge "$end" ] && { echo "$id $st"; exit 3; }
   sleep 30
 done

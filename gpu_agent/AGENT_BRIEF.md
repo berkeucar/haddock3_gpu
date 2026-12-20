@@ -1,9 +1,19 @@
 # Agent brief — GPU acceleration of HADDOCK3 (unattended)
 
-You are working unattended on a long campaign. The user is asleep or busy and
-will read your email, not your transcript. Everything here is binding. Read
-`PRIORITY.md` (what to accelerate and why) and `STATS_PLAN.md` (how success is
-measured) before touching code; both are frozen and approved.
+Read `PRIORITY.md` and `STATS_PLAN.md` before touching code. The operator guide
+in `README.md` and the root `AGENTS.md` govern execution. The historical
+unattended commands below grant no authority to run jobs, edit records,
+send email, commit, push or resume the campaign.
+
+## CPU fidelity for every agent
+
+Keep CPU/CNS at `3105ef38` as the reference and CPU as the default.
+Reproduce the reference procedure, numerical behavior and scientific meaning
+as faithfully as possible. Bit-for-bit agreement may be impossible across
+hardware. Document and justify each unavoidable difference, its expected
+impact and the evidence for it. Stop for human scientific review and explicit
+operator approval before adopting any scientific deviation. Speed and
+apparently better scores alone never justify changing the procedure.
 
 ## 0. The five rules that are never worth breaking
 
@@ -42,9 +52,10 @@ parameter handling as work AI output may not be trusted for without careful
 human inspection — which is most of what you will write. So:
 - start every GPU energy/restraint source file with a comment saying it was
   written by an AI agent and has not yet been reviewed by a human;
-- every stage report (`runs/<stage>/eval/REPORT.md`, and the stage email) ends
-  with a section **"For human review"** listing the exact functions and
-  formulas a scientist must check, and how parity tested each;
+- every stage report ends with **For human review**. Identify the reference
+  procedure, functions and formulas reviewed, evidence of agreement, any
+  deviations and their justification, and decisions still needed. Distinguish
+  unverified hypotheses from observed differences.
 - never open a pull request or push anywhere but `origin gpu-dev`. Passing the
   gates is evidence for that review, not a replacement for it.
 
@@ -156,11 +167,10 @@ python3 bin/ledger.py start <stage>
 
    `evaluate.py` exits **2 = REVIEW** when the GPU would pass, but only because
    a primary margin came from CPU noise above `NOISE_ALARM` — a sign the
-   baseline may be broken. Do not decide this yourself: email `action-needed`
-   with `stats.md` and your best explanation (check the baseline first),
-   `ledger.py finish <stage> blocked "awaiting review: <metric>"`, and move to
-   the next stage. The user answers in `state/DECISIONS.md`; if they accept,
-   `ledger.py finish <stage> passed "accepted by user <date>"`.
+   baseline may be broken. Refer the evidence to the operator. The operator
+   alone records decisions in `state/DECISIONS.md`. Preserve a blocked or
+   failed verdict even after review. Never issue another `finish` to replace
+   it. A job completing successfully establishes no scientific verdict.
 
 ## 3. Using the cluster
 
@@ -174,8 +184,9 @@ bin/submit_job.sh <stage> validation gpuA6000      --gpus 1 --hours 6       -- <
 bin/submit_job.sh stage0_baseline baseline hpce705 --cpus 10 --hours 72    -- <cmd>
 bin/wait_job.sh <jobid> [minutes]    # exit 3 = still running; poll again
 bin/cancel_job.sh <jobid> ...        # your own jobs only (Slurm or hpce705)
+python3 bin/ledger.py reconcile      # verify accounting before recording any result
+# For emref validation, the operator must also verify current-attempt outputs.
 python3 bin/ledger.py job-result <jobid> success|fail "<note>"
-python3 bin/ledger.py reconcile      # refunds jobs that never started
 ```
 
 A try's 30 minutes is wall time on the node. Long compiles belong in the job,

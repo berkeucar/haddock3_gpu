@@ -10,11 +10,25 @@ The Claude driver exited normally on December 17, 2026. Its last source
 revision is `4e3bf5d5` and its handoff commit is `5ff72e57`. All 35 jobs had
 recorded results. The previous usage file has a small post-commit update.
 Leave it intact. The CPU baseline, reference version `3105ef38`, compute
-budgets, evaluation code, statistical design and existing verdicts are unchanged.
+budgets, statistical thresholds and existing verdicts are unchanged.
 
 The operator's STOP is still present. It was already tracked by Git at the
 handoff. A fresh checkout of that commit is paused too. Reapproving a
 manifest never clears STOP. Only the operator can authorize resumption.
+
+## CPU fidelity and human review
+
+Every agent must reproduce the CPU/CNS procedure at `3105ef38` as faithfully
+as possible. Keep the CPU path the default. Preserve the reference procedure,
+numerical behavior and scientific meaning even where hardware prevents
+bit-for-bit agreement. Speed or apparently better scores alone never
+justify a protocol change.
+
+For each scientific review, identify the reference behavior and evidence of
+agreement. Document and justify unavoidable differences and their expected
+impact. Escalate any scientific deviation for human review and obtain explicit
+operator approval before adoption. Distinguish a job's execution result, the
+evaluator's verdict and the operator's scientific acceptance.
 
 ## Offline checks
 
@@ -52,8 +66,25 @@ with a dummy program. They do not exercise live login, billing or GPU work.
   create `gpu_agent/STOP`. A running task is asked to stop at its next check.
   The controller checks it at session boundaries and the submission wrapper
   checks it before starting jobs. It does not cancel jobs or kill processes.
-- `state/DECISIONS.md` is reserved for the operator. A blocked or failed
-  stage stays that way unless handled under the approved scientific plan.
+- `state/DECISIONS.md` is reserved for the operator. Preserve the original
+  stage verdict even after a human decision. Any future authorized revision
+  needs a separate record that retains the earlier verdict and budget usage.
+
+## Ledger safeguards
+
+Only the next pending stage in the configured order can start. Stages run
+one at a time. A stage can finish once, from active, after all submitted jobs
+have a result or a documented refund. Passed, failed, blocked and skipped
+are final. Never restart or replace an earlier stage to record a new decision.
+In particular, rigidbody stays failed and flexref stays blocked.
+
+While STOP is present or approval is pending, the ledger refuses `start`,
+`finish` and `can-submit`. The operator can still reconcile submitted work.
+A job ID and its execution result can each be recorded only once. Both success
+and failure require terminal accounting. Conflicting start and elapsed times
+leave the job unresolved and cannot restore a budget slot.
+Job success never promotes a stage. If a ledger or stage record is missing,
+recover the original history before proceeding.
 
 ## Supervised operation after authorization
 

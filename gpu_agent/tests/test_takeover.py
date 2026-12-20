@@ -109,6 +109,212 @@ print(json.dumps({"type":"turn.completed","usage":{
         return self.call(sys.executable, "-IB", "gpu_agent/hooks/guard.py",
                          "--inventory", code=code)
 
+    def ledger(self, *args, code=0):
+        return self.call("gpu_agent/bin/ledger.py", *args, code=code)
+
+    def seed_ledger(self, stages, jobs):
+        config = self.ga / "config.env"
+        config.write_text(config.read_text().replace(
+            "STAGES=sample", 'STAGES="' + " ".join(stages) + '"'))
+        self.fixture_manifest()
+        (self.state / "ledger.json").write_text(json.dumps({"stages": stages, "jobs": jobs}))
+
+    def test_cpu_fidelity_rule_reaches_supervised_session(self):
+        for name in ("../AGENTS.md", "README.md", "AGENT_BRIEF.md", "codex/stage_prompt.md"):
+            contents = (GA / name).read_text()
+            self.assertIn("3105ef38", contents)
+            self.assertIn("bit-for-bit", contents.lower())
+            self.assertIn("operator approval", " ".join(contents.lower().split()))
+            (self.ga / name).write_text(contents)
+        self.fixture_manifest()
+        self.fake("codex", """import json, sys
+from pathlib import Path
+prompt = sys.stdin.read()
+for name in ("AGENTS.md", "gpu_agent/README.md", "gpu_agent/codex/stage_prompt.md"):
+    assert Path(name).read_text() in prompt
+Path(sys.argv[sys.argv.index("--output-last-message")+1]).write_text("checked")
+print(json.dumps({"type":"turn.completed","usage":{
+    "input_tokens":1,"cached_input_tokens":0,"output_tokens":1}}))
+""")
+        self.assertIn("checked", self.driver("--task", "fixture task"))
+
+    def test_terminal_stages_cannot_be_rewritten(self):
+        terminal = {"stage0_baseline": "passed", "rigidbody": "failed",
+                    "flexref": "blocked", "other": "skipped"}
+        stages = {s: dict(status=status, finished="earlier", note="original evidence")
+                  for s, status in terminal.items()}
+        stages["emref"] = {"status": "active"}
+        jobs = {"42": dict(stage="flexref", kind="validation", result="success", n=1)}
+        self.seed_ledger(stages, jobs)
+        path = self.state / "ledger.json"
+        before = path.read_bytes()
+        for stage, status in terminal.items():
+            with self.subTest(stage=stage):
+                for target in terminal.values():
+                    out = self.ledger("finish", stage, target, "accepted by user", code=1)
+                    self.assertIn(f"{stage} is {status}", out)
+                self.ledger("start", stage, code=1)
+                self.ledger("can-submit", stage, "try", code=1)
+                self.ledger("record-job", stage, "try", "99", "mock", code=1)
+        self.ledger("reconcile")  # No scheduler contact for historical jobs.
+        self.assertEqual(self.ledger("current").strip(), "emref")
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_ordered_stage_transitions_and_job_results(self):
+        stages = {"sample": {"status": "pending"}, "later": {"status": "pending"}}
+        self.seed_ledger(stages, {})
+        path = self.state / "ledger.json"
+        self.ledger("start", "later", code=1)
+        self.ledger("finish", "sample", "passed", code=1)
+        self.ledger("can-submit", "sample", "try", code=1)
+        self.ledger("record-job", "sample", "try", "17", "mock", code=1)
+        self.ledger("start", "sample")
+        self.ledger("start", "sample", code=1)
+        self.ledger("start", "later", code=1)
+        self.ledger("record-job", "sample", "validation", "17", "mock")
+        before = path.read_bytes()
+        self.ledger("finish", "sample", "passed", code=1)
+        self.ledger("job-result", "17", "passed", code=1)
+        self.ledger("record-job", "sample", "try", "17", "mock", code=1)
+        self.assertEqual(path.read_bytes(), before)
+        self.ledger("job-result", "17", "success", "unconfirmed", code=1)
+        self.fake("ssh", 'print("17|COMPLETED|0:0|2026-01-01T08:00:00|00:01:00|node")')
+        self.ledger("reconcile")
+        self.ledger("job-result", "17", "success", "execution completed")
+        before = path.read_bytes()
+        self.assertEqual(json.loads(before)["stages"]["sample"]["status"], "active")
+        self.ledger("job-result", "17", "fail", "replacement", code=1)
+        self.assertEqual(path.read_bytes(), before)
+        self.ledger("finish", "sample", "blocked", "awaiting review")
+        self.ledger("start", "later")
+        after = json.loads(path.read_bytes())
+        self.assertEqual(after["jobs"], json.loads(before)["jobs"])
+        self.assertEqual(after["stages"]["sample"]["status"], "blocked")
+        self.assertEqual(after["stages"]["later"]["status"], "active")
+
+    def test_preserve_spent_budgets_and_job_ids(self):
+        jobs = {str(i): dict(stage="sample", kind="try" if i < 12 else "validation",
+                             result="fail", acct_state="COMPLETED") for i in range(15)}
+        self.seed_ledger({"sample": {"status": "active"}}, jobs)
+        path = self.state / "ledger.json"
+        before = path.read_bytes()
+        for kind in ("try", "validation"):
+            self.assertIn("budget exhausted", self.ledger("can-submit", "sample", kind, code=1))
+            self.assertIn("budget exhausted", self.ledger(
+                "record-job", "sample", kind, "new", "mock", code=1))
+        self.ledger("job-result", "12", "success", code=1)
+        self.ledger("record-job", "sample", "baseline", "new", "mock", code=1)
+        self.assertIn("tries 12/12  validations 3/3", self.ledger("status"))
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_reconcile_cannot_refund_recorded_work_or_rewrite_history(self):
+        stages = {"previous": {"status": "failed"}, "sample": {"status": "active"}}
+        jobs = {
+            "10": dict(stage="previous", kind="try", result="fail"),
+            "11": dict(stage="sample", kind="try", result="fail"),
+            "12": dict(stage="sample", kind="try", result=None),
+            "13": dict(stage="sample", kind="try", result=None),
+        }
+        self.seed_ledger(stages, jobs)
+        self.fake("ssh", """import sys
+assert " -j 11,12,13 " in sys.argv[-1]
+print("10|CANCELLED|0:0|Unknown|00:00:00|node")
+print("11|CANCELLED|0:0|Unknown|00:00:00|node")
+print("12|NODE_FAIL|1:0|2026-01-01T08:00:00|00:01:00|node")
+print("13|CANCELLED|0:0|Unknown|00:00:00|node")
+""")
+        self.ledger("reconcile")
+        after = json.loads((self.state / "ledger.json").read_text())
+        self.assertEqual(after["stages"], stages)
+        self.assertEqual(after["jobs"]["10"], jobs["10"])
+        self.assertEqual(after["jobs"]["11"]["result"], "fail")
+        self.assertEqual([k for k, j in after["jobs"].items() if j.get("refunded")], ["13"])
+        self.assertIn("try 3/12", self.ledger("can-submit", "sample", "try"))
+        self.ledger("job-result", "13", "success", code=1)
+
+    def test_stop_and_pending_approval_prevent_stage_changes(self):
+        path = self.state / "ledger.json"
+        before = path.read_bytes()
+        (self.ga / "STOP").touch()
+        for args in (("start", "sample"), ("finish", "sample", "passed"),
+                     ("can-submit", "sample", "try")):
+            self.assertIn("STOP", self.ledger(*args, code=2))
+        (self.ga / "STOP").unlink()  # Disposable fixture only.
+        (self.ga / "README.md").write_text("unapproved")
+        self.assertIn("approval", self.ledger("finish", "sample", "passed", code=2))
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_unknown_accounting_is_never_success(self):
+        self.ledger("record-job", "sample", "try", "17", "mock")
+        path = self.state / "ledger.json"
+        before = path.read_bytes()
+        good = "17|COMPLETED|0:0|2026-01-01T08:00:00|00:01:00|node"
+        for output, rc in (("", 0), (good, 9), (good.replace("17|", "18|"), 0),
+                           (good.replace("COMPLETED", "UNKNOWN"), 0),
+                           (good.replace("2026-01-01T08:00:00", "Unknown"), 0),
+                           (good.replace("0:0|", "|"), 0), (good + "\n" + good, 0)):
+            with self.subTest(output=output, rc=rc):
+                self.fake("ssh", f"""import sys
+if sys.argv[-1].startswith("sacct "):
+    print({output!r})
+    sys.exit({rc})
+""")
+                self.assertIn("UNKNOWN", self.call("gpu_agent/bin/wait_job.sh", "17", "0", code=2))
+                self.assertIn("UNKNOWN", self.ledger("reconcile", code=2))
+                self.ledger("job-result", "17", "success", code=1)
+                self.assertEqual(path.read_bytes(), before)
+        self.fake("ssh", "raise SystemExit(5)")
+        self.assertIn("UNKNOWN", self.call("gpu_agent/bin/wait_job.sh", "17", "0", code=2))
+        self.assertIn("UNKNOWN", self.call("gpu_agent/bin/submit_job.sh", "sample", "try",
+                                          "mock", "--", "true", code=2))
+        self.assertFalse((self.ga / "runs").exists())
+        self.assertEqual(path.read_bytes(), before)
+        self.fake("ssh", 'print("NEW_STATE")')
+        self.assertIn("UNKNOWN", self.call("gpu_agent/bin/wait_job.sh", "17", "0", code=2))
+
+    def test_accounting_exit_and_state_must_agree(self):
+        self.ledger("record-job", "sample", "try", "17", "mock")
+        for state, rc, expected in (("FAILED", "1:0", 1), ("COMPLETED", "0:9", 1),
+                                    ("RUNNING", "0:0", 3), ("COMPLETED", "0:0", 0)):
+            self.fake("ssh", f"""import sys
+if sys.argv[-1].startswith("sacct "):
+    print("17|{state}|{rc}|2026-01-01T08:00:00|00:01:00|node")
+""")
+            self.call("gpu_agent/bin/wait_job.sh", "17", "0", code=expected)
+        self.fake("ssh", 'print("17|COMPLETED|1:0|2026-01-01T08:00:00|00:01:00|node")')
+        self.ledger("reconcile")
+        self.ledger("job-result", "17", "success", code=1)
+        self.ledger("job-result", "17", "fail")
+
+    def test_unresolved_job_cannot_be_finalized_or_refunded(self):
+        self.ledger("record-job", "sample", "try", "17", "mock")
+        path = self.state / "ledger.json"
+        before = path.read_bytes()
+        for state, rc in (("RUNNING", 3), ("UNKNOWN", 2), ("CANCELLED", 2),
+                          ("BOOT_FAIL", 2), ("NODE_FAIL", 2)):
+            self.fake("ssh", f'print("17|{state}|0:0|Unknown|01:00:00|node")')
+            self.ledger("reconcile", code=rc)
+            for result in ("success", "fail"):
+                self.assertIn("terminal accounting", self.ledger("job-result", "17", result, code=1))
+            self.ledger("finish", "sample", "failed", code=1)
+            self.assertIn("reconcile outstanding", self.driver("--dry-run", code=2))
+            self.assertEqual(path.read_bytes(), before)
+        self.fake("ssh", 'print("17|FAILED|1:0|2026-01-01T08:00:00|01:00:00|node")')
+        self.ledger("reconcile")
+        self.ledger("job-result", "17", "fail")
+        self.assertIn("try 2/12", self.ledger("can-submit", "sample", "try"))
+
+    def test_missing_ledger_history_cannot_reset_budgets(self):
+        path = self.state / "ledger.json"
+        for data in ('{"stages":{},"jobs":{}}', '{"stages":{"sample":{"status":"pending"}}}',
+                     '{"stages":{"sample":{"status":"unrecognized"}},"jobs":{}}', '{'):
+            path.write_text(data)
+            self.assertIn("operator review required", self.ledger("start", "sample", code=1))
+            self.assertEqual(path.read_text(), data)
+        path.unlink()
+        self.assertIn("missing campaign ledger", self.ledger("start", "sample", code=1))
+        self.assertFalse(path.exists())
+
     def test_paused(self):
         (self.ga / "STOP").touch()
         self.assertIn("STOP", self.driver("--task", "fixture task", code=2))

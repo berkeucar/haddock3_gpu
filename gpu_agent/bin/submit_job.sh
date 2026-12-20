@@ -103,7 +103,8 @@ if (( local_job )); then
   if (( ncpu + cpus > MAX_CONCURRENT_CPU_CORES )); then
     echo "refused: agent jobs on $BASELINE_HOST hold $ncpu cores (cap $MAX_CONCURRENT_CPU_CORES)" >&2; exit 3; fi
 else
-  q=$(timeout 60 ssh -o BatchMode=yes "$SLURM_HOST" 'squeue -u $USER -h -o "%j|%C|%b"' || true)
+  q=$(timeout 60 ssh -o BatchMode=yes "$SLURM_HOST" 'squeue -u $USER -h -o "%j|%C|%b"') \
+    || { echo "UNKNOWN: cannot verify GPU concurrency" >&2; exit 2; }
   ngpu=$(awk -F'|' '$1 ~ /^h3gpu-/ && $3 ~ /gpu/' <<<"$q" | wc -l)
   if (( gpus > 0 && ngpu >= MAX_CONCURRENT_GPU_JOBS )); then
     echo "refused: $ngpu agent GPU jobs already queued/running (cap $MAX_CONCURRENT_GPU_JOBS)" >&2; exit 3; fi
@@ -111,7 +112,9 @@ fi
 
 n=$(ledger can-submit "$stage" "$kind" | awk '{split($2,a,"/"); print a[1]}')
 run_dir=$GA/runs/$stage/${kind}_$(printf %03d "$n")_$(date +%Y%m%d-%H%M%S)
-mkdir -p "$run_dir/tmp"
+mkdir -p "$GA/runs/$stage"
+mkdir "$run_dir"  # An attempt must never inherit an existing directory.
+mkdir "$run_dir/tmp"
 name="h3gpu-${stage}-${kind}${n}"
 
 { echo "#!/bin/bash"
@@ -150,7 +153,7 @@ EOF
   [[ $pgid =~ ^[0-9]+$ ]] || { echo "job did not start; see $run_dir/job.err" >&2; exit 1; }
   echo "$pgid $cpus" > "$run_dir/localjob"
   jobid="$BASELINE_HOST:$pgid"
-  ledger record-job "$stage" "$kind" "$jobid" "$part" "$description"
+  H3GPU_RUN_DIR="$run_dir" ledger record-job "$stage" "$kind" "$jobid" "$part" "$description"
   echo "$jobid" > "$run_dir/jobid"
   echo "JOBID $jobid RUN_DIR $run_dir"
   exit 0
@@ -191,6 +194,6 @@ out=$(timeout 60 ssh -o BatchMode=yes "$SLURM_HOST" \
   || { echo "could not reach $SLURM_HOST / sbatch failed: $out" >&2; exit 1; }
 jobid=${out%%;*}
 [[ $jobid =~ ^[0-9]+$ ]] || { echo "sbatch failed: $out" >&2; exit 1; }
-ledger record-job "$stage" "$kind" "$jobid" "$part" "$description"
+H3GPU_RUN_DIR="$run_dir" ledger record-job "$stage" "$kind" "$jobid" "$part" "$description"
 echo "$jobid" > "$run_dir/jobid"
 echo "JOBID $jobid RUN_DIR $run_dir"

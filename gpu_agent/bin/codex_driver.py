@@ -25,7 +25,7 @@ def git(*args):
 
 
 def snapshot():
-    # ledger.py's context manager rewrites the ledger even for status/current.
+    # Take a read-only snapshot without importing the ledger's shell configuration.
     data = json.loads((STATE / "ledger.json").read_text())
     stages = {s: row["status"] for s, row in data["stages"].items()}
     pending = [k for k, row in data["jobs"].items()
