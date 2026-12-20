@@ -1,0 +1,263 @@
+"""Offline evaluator and collector tests. Only generated tables in temporary trees."""
+import contextlib
+import importlib.util
+import io
+import json
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+import pandas as pd
+
+GA = Path(__file__).resolve().parents[1]
+METRICS = {"em_score_median": "level", "em_paired_dscore_median": "level",
+           "em_lrmsd_median": "level", "em_paired_lrmsd_median": "distance"}
+PAIRS = [f"fixture_{i:02d}" for i in range(16)]
+
+
+def load(path):
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def statistics(stochastic=False):
+    rows = []
+    for i, pair in enumerate(PAIRS):
+        for metric, kind in METRICS.items():
+            if kind == "distance":
+                values = (0, 0.3 if stochastic else 0, 0.1)
+            else:
+                delta = (1 if i % 2 else -1) * (i + 1) / 20
+                values = (1, 1 + delta if stochastic else 1, 1 + delta / 5)
+            for arm, value in zip(("cpu_orig", "cpu_reseed", "gpu"), values):
+                rows.append(dict(pair=pair, metric=metric, arm=arm, value=value))
+    return pd.DataFrame(rows)
+
+
+class Validation(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "panels").mkdir()
+        (self.root / "panels/validation_pairs.txt").write_text("\n".join(PAIRS))
+        analysis = self.root / "analysis"
+        (analysis / "out").mkdir(parents=True)
+        for name in ("evaluate.py", "collect_metrics.py", "stage_timing.py"):
+            shutil.copy(GA / "analysis" / name, analysis)
+        self.e = load(analysis / "evaluate.py")
+        self.c = load(analysis / "collect_metrics.py")
+        self.cpu = analysis / "out/per_run_stage_seconds.csv"
+        pd.DataFrame(dict(run=PAIRS, module="emref", occurrence=1, set="results",
+                          seconds=50.0)).to_csv(self.cpu, index=False)
+        self.perf = pd.DataFrame(dict(pair=PAIRS, module="emref", gpu_seconds=10.0,
+                                      util_median=70.0, mem_peak_mib=23000.0))
+
+    def evaluate(self, frame, expected, mode="stats", stage="emref"):
+        path = self.root / "input.csv"
+        frame.to_csv(path, index=False)
+        out = Path(tempfile.mkdtemp(dir=self.root))
+        args = ["evaluate", mode, "--stage", stage, "--out", str(out),
+                "--pairs" if mode == "stats" else "--perf", str(path)]
+        with patch.object(sys, "argv", args), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit) as result:
+                self.e.main()
+        report = json.loads((out / f"{mode}.json").read_text())
+        self.assertEqual(report["verdict"], expected, report)
+        self.assertEqual(result.exception.code, {"PASS": 0, "FAIL": 1, "REVIEW": 2}[expected])
+        return {row["metric"]: row for row in report["rows"] if "metric" in row}
+
+    def test_deterministic_primary_set_and_tolerances(self):
+        self.assertEqual(self.e.PRIMARY["emref"], METRICS)
+        for prefix in ("em", "fr"):
+            self.assertEqual(self.e.family(prefix + "_paired_dscore_median"), "score")
+            self.assertEqual(self.e.family(prefix + "_air_median"), "air")
+            self.assertEqual(self.e.family(prefix + "_frac_lrmsd5"), "frac")
+        data = statistics()
+        rows = self.evaluate(data, "PASS")
+        for name, kind in METRICS.items():
+            row = rows[name]
+            self.assertTrue(row["primary"] and row["deterministic"])
+            self.assertEqual(row["type"], kind)
+            self.assertEqual(row.get("margin", row.get("tolerance")),
+                             0.25 if "lrmsd" in name else 1.0)
+            self.assertEqual(row["alarm_at"], 5 if "lrmsd" in name else 10)
+            self.assertNotIn("p_bias_adj", row)
+            self.assertNotIn("p_tost_adj", row)
+        data.loc[(data.metric == "em_lrmsd_median") & (data.arm == "gpu"), "value"] = 1.3
+        rows = self.evaluate(data, "FAIL")
+        self.assertEqual([k for k, row in rows.items() if not row["pass_"]], ["em_lrmsd_median"])
+
+    def test_paired_score_uses_score_tolerance_and_noise_alarm(self):
+        for stage, prefix in (("emref", "em"), ("flexref", "fr")):
+            with self.subTest(stage=stage):
+                frame = statistics()
+                frame.metric = frame.metric.str.replace("em_", prefix + "_", regex=False)
+                key = prefix + "_paired_dscore_median"
+                mask = frame.metric == key
+                frame.loc[mask, "value"] = 0.0
+                frame.loc[mask & (frame.arm == "gpu"), "value"] = 1.5
+                row = self.evaluate(frame, "FAIL", stage=stage)[key]
+                self.assertEqual(row["margin"], 1.0)
+                self.assertFalse(row["pass_"])
+                frame.loc[mask, "value"] = 0.0
+                frame.loc[mask & (frame.arm == "cpu_reseed"), "value"] = [-8.0, 8.0] * 8
+                row = self.evaluate(frame, "REVIEW", stage=stage)[key]
+                self.assertEqual(row["alarm_at"], 10.0)
+                self.assertTrue(row["noise_alarm"] and row["pass_"])
+
+    def test_integer_input_keeps_fractional_distance_tolerance(self):
+        frame = statistics()
+        frame["value"] = 0
+        key = "em_paired_lrmsd_median"
+        frame.loc[(frame.metric == key) & (frame.arm == "gpu"), "value"] = [0, 1] * 8
+        integers = self.evaluate(frame, "PASS")[key]
+        floats = self.evaluate(frame.astype({"value": float}), "PASS")[key]
+        self.assertEqual(integers["tolerance"], 0.25)
+        self.assertEqual(integers["p_disp"], floats["p_disp"])
+
+    def test_stochastic_holm_families_and_unadjusted_tost(self):
+        data = statistics(True)
+        with patch.object(self.e, "holm", wraps=self.e.holm) as adjust:
+            rows = self.evaluate(data, "PASS")
+        self.assertEqual([len(call.args[0]) for call in adjust.call_args_list], [3, 4])
+        row = rows["em_lrmsd_median"]
+        self.assertFalse(row["deterministic"])
+        self.assertAlmostEqual(row["margin"], 1.5 * row["sd_d_cpu"])
+        self.assertIn("p_disp_adj", row)
+        self.assertIn("p_bias_adj", row)
+        self.assertNotIn("p_tost_adj", row)
+        mask = (data.metric == "em_lrmsd_median") & (data.arm == "gpu")
+        self.assertAlmostEqual(row["p_tost"], self.e.tost_p(data.loc[mask, "value"] - 1, row["margin"]))
+        data.loc[mask, "value"] = 3.0
+        self.assertFalse(self.evaluate(data, "FAIL")["em_lrmsd_median"]["pass_"])
+
+    def test_noise_alarm_review_and_failure_precedence(self):
+        data = statistics(True)
+        data.loc[(data.arm == "cpu_reseed") & (data.metric == "em_lrmsd_median"), "value"] *= 12
+        rows = self.evaluate(data, "REVIEW")
+        self.assertTrue(rows["em_lrmsd_median"]["noise_alarm"])
+        self.assertTrue(all(row["pass_"] for row in rows.values()))
+        data.loc[(data.arm == "gpu") & (data.metric == "em_score_median"), "value"] = 20
+        self.evaluate(data, "FAIL")
+
+    def test_incomplete_statistics_never_aggregate(self):
+        data = statistics()
+        for frame in (data[data.metric != "em_lrmsd_median"], data.iloc[:-1],
+                      data[data.pair != PAIRS[0]], data[data.arm != "gpu"],
+                      pd.concat([data, data.iloc[:1]]),
+                      pd.concat([data, data.iloc[:1].assign(value=17)])):
+            self.evaluate(frame, "FAIL")
+        for value in (np.nan, np.inf, -np.inf):
+            frame = data.copy()
+            frame.loc[0, "value"] = value
+            self.evaluate(frame, "FAIL")
+
+    def test_performance_boundary_and_bad_records(self):
+        self.evaluate(self.perf, "PASS", "perf")
+        for frame in (self.perf.iloc[:-1], self.perf.assign(module="wrong"),
+                      pd.concat([self.perf, self.perf.iloc[:1]]),
+                      pd.concat([self.perf, self.perf.iloc[:1].assign(gpu_seconds=999)]),
+                      self.perf.assign(gpu_seconds=0), self.perf.assign(gpu_seconds=10.1),
+                      self.perf.assign(mem_peak_mib=23001), self.perf.assign(util_median=69.9)):
+            self.evaluate(frame, "FAIL", "perf")
+        for field in ("gpu_seconds", "util_median", "mem_peak_mib"):
+            for value in (np.nan, np.inf, -np.inf):
+                frame = self.perf.copy()
+                frame.loc[0, field] = value
+                self.evaluate(frame, "FAIL", "perf")
+        cpu = pd.read_csv(self.cpu)
+        for frame in (cpu.iloc[1:], pd.concat([cpu, cpu.iloc[:1]]), cpu.assign(seconds=np.inf)):
+            frame.to_csv(self.cpu, index=False)
+            self.evaluate(self.perf, "FAIL", "perf")
+
+    def test_no_overwrite_of_evidence(self):
+        old = self.root / "stats.json"
+        old.write_text("historical evidence")
+        with self.assertRaises(SystemExit):
+            self.e.write(self.root, "stats", "PASS", [], {})
+        self.assertEqual(old.read_text(), "historical evidence")
+        self.assertFalse((self.root / "stats.md").exists())
+
+    def test_collector_requires_one_window_and_complete_device_samples(self):
+        log = self.root / "log"
+        window = ("[2026-01-01 08:00:00,000 INFO] Running [emref] module\n"
+                  "[2026-01-01 08:00:04,000 INFO] Module [emref] finished\n")
+        devices = self.root / "devices"
+        devices.write_text("0")
+        samples = self.root / "gpu_util.csv"
+        rows = [f"2026/01/01 08:00:0{i}.500,0,UUID0,test,{70 + i},0,100,1000,20\n"
+                for i in range(4)]
+        out = self.root / "perf.csv"
+        args = ["collect", "perf", "--module", "emref", "--pair", PAIRS[0],
+                "--run-dir", str(self.root), "--job-dir", str(self.root), "--out", str(out)]
+        with patch.object(sys, "argv", args), patch.object(sys, "path", sys.path.copy()):
+            samples.write_text("".join(rows))
+            for bad in (window * 2, window + window.splitlines()[1], window.splitlines()[0]):
+                log.write_text(bad)
+                with self.assertRaises(SystemExit):
+                    self.c.main()
+            log.write_text(window)
+            for bad in (rows[:1], rows[:1] + rows[2:], rows + rows[:1],
+                        rows + [rows[0].replace(",70,", ",99,")],
+                        ["bad\n"] + rows, [rows[0].replace(",70,", ",nan,")] + rows[1:],
+                        [rows[0].replace(",100,", ",inf,")] + rows[1:]):
+                samples.write_text("".join(bad))
+                with self.assertRaises(SystemExit):
+                    self.c.main()
+                self.assertFalse(out.exists())
+            samples.write_text("".join(rows))
+            devices.write_text("0,1")
+            with self.assertRaises(SystemExit):
+                self.c.main()
+            devices.write_text("UUID0")
+            self.c.main()
+            self.assertEqual(pd.read_csv(out).util_median.tolist(), [71.5])
+            with self.assertRaises(SystemExit):
+                self.c.main()
+            self.assertEqual(len(pd.read_csv(out)), 1)
+
+    def test_collector_preserves_intersection_and_requires_paired_data(self):
+        pair = PAIRS[0]
+        root = self.root / "models"
+        dest = root / pair
+        dest.mkdir(parents=True)
+        table = pd.DataFrame(dict(pair=pair, model=[f"m{i}" for i in range(400)],
+                                  start=[f"s{i}" for i in range(400)],
+                                  score=1, air=3, lrmsd_ref=0.3))
+        table.assign(arm="cpu_orig").to_csv(dest / "cpu_orig.csv", index=False)
+        table.assign(arm="cpu_reseed", lrmsd_orig_same_start=0.2).to_csv(
+            dest / "cpu_reseed.csv", index=False)
+        gpu = table.assign(arm="gpu", lrmsd_orig_same_start=0.15)
+        gpu.loc[0, "start"] = "different"
+        out = self.root / "metrics.csv"
+        args = ["collect", "pairs", "--stage", "emref", "--metrics-dir", str(root), "--out", str(out)]
+        with patch.object(sys, "argv", args):
+            with self.assertRaises(SystemExit):
+                self.c.main()
+            for bad in (gpu.iloc[:1], gpu.iloc[1:], gpu.drop(columns="lrmsd_orig_same_start"),
+                        gpu.assign(lrmsd_orig_same_start=np.nan),
+                        gpu.assign(lrmsd_orig_same_start=np.inf), gpu.assign(score=np.nan),
+                        gpu.assign(start="other"), gpu.assign(model="same"),
+                        gpu.assign(start=[f"other{i}" for i in range(400)])):
+                bad.to_csv(dest / "gpu.csv", index=False)
+                with self.assertRaises(SystemExit):
+                    self.c.main()
+                self.assertFalse(out.exists())
+            gpu.to_csv(dest / "gpu.csv", index=False)
+            self.c.main()
+        rows = pd.read_csv(out)
+        self.assertEqual(set(rows.n_models), {399})
+        paired = rows[rows.metric == "em_paired_lrmsd_median"]
+        self.assertEqual(dict(zip(paired.arm, paired.value)), {"cpu_orig": 0, "cpu_reseed": 0.2, "gpu": 0.15})
+
+
+if __name__ == "__main__":
+    unittest.main()

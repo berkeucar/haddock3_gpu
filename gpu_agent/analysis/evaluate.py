@@ -7,6 +7,9 @@ constants below and must match STATS_PLAN.md.
     evaluate.py parity --stage S --parity parity.csv --out DIR
     evaluate.py perf   --stage S --perf perf.csv --out DIR
     evaluate.py stats  --stage S --pairs pairs.csv --out DIR
+    evaluate.py check-inputs --stage S --pairs pairs.csv --perf perf.csv
+
+The check-inputs mode validates tables without computing a verdict.
 
 Exit 0 = PASS, 1 = FAIL, 2 = REVIEW (would pass, but a primary margin came from a
 CPU noise level above NOISE_ALARM: the user decides). DIR receives <mode>.json
@@ -56,7 +59,7 @@ PRIMARY = {
     "flexref": {"fr_score_median": "level", "fr_paired_dscore_median": "level",
                 "fr_lrmsd_median": "level", "fr_paired_lrmsd_median": "distance"},
     "emref": {"em_score_median": "level", "em_paired_dscore_median": "level",
-              "em_paired_lrmsd_median": "distance"},
+              "em_lrmsd_median": "level", "em_paired_lrmsd_median": "distance"},
     "final": {"top_cluster_score": "level", "best_model_score": "level",
               "best_lrmsd_to_orig": "distance"}}
 PRIMARY["integration"] = PRIMARY["final"]
@@ -65,12 +68,55 @@ ORIG_MODULE = {"rigidbody": "rigidbody", "flexref": "flexref", "emref": "emref"}
 
 
 def panel(name):
-    return [l.strip() for l in open(GA / "panels" / name) if l.strip()]
+    return (GA / "panels" / name).read_text().split()
+
+
+def validation_panel():
+    pairs = panel("validation_pairs.txt")
+    if len(pairs) != 16 or len(set(pairs)) != len(pairs):
+        raise ValueError("expected 16 distinct validation pairs")
+    return set(pairs)
+
+
+def check_rows(frame, keys, values):
+    """Reject ambiguous inputs before pivoting or computing any summary."""
+    missing = set(keys + values) - set(frame.columns)
+    if missing:
+        raise ValueError(f"missing columns: {sorted(missing)}")
+    if frame.empty or frame[keys].isna().any().any() or frame.duplicated(keys).any():
+        raise ValueError(f"missing or duplicate records for {keys}")
+    for col in values:
+        frame[col] = pd.to_numeric(frame[col], errors="raise")
+        if not np.isfinite(frame[col]).all():
+            raise ValueError(f"non-finite {col}")
+
+
+def stats_input(path, stage):
+    val = validation_panel()
+    df = pd.read_csv(path)
+    check_rows(df, ["pair", "metric", "arm"], ["value"])
+    # Integer-only CSVs must retain fractional tolerances and signed differences.
+    df["value"] = df.value.astype(float)
+    need = {"cpu_orig", "cpu_reseed", "gpu"}
+    allowed = need | ({"gpu_seedsetA"} if stage == "rigidbody" else set())
+    if set(df.pair) != val or not set(df.arm) <= allowed:
+        raise ValueError("unexpected arms or incomplete validation panel")
+    missing = set(PRIMARY[stage]) - set(df.metric)
+    if missing:
+        raise ValueError(f"missing primary metrics: {sorted(missing)}")
+    w = df.pivot(index=["metric", "pair"], columns="arm", values="value")
+    required = pd.MultiIndex.from_product([PRIMARY[stage], sorted(val)])
+    if w.reindex(index=required, columns=sorted(need)).isna().any().any():
+        raise ValueError("incomplete primary metric, pair or arm")
+    return val, w
 
 
 def family(metric):
-    for key in ("frac", "lrmsd", "air", "score"):   # frac first: frac_lrmsd5 is a fraction
-        if key in metric:
+    # Match names, not substrings: "paired" contains "air", but dscore is
+    # a score difference. A fraction of L-RMSDs remains a fraction (§4).
+    fields = metric.split("_")
+    for key in ("frac", "lrmsd", "air", "score"):
+        if key in fields or (key == "score" and "dscore" in fields):
             return key
     return "count"
 
@@ -112,8 +158,9 @@ def holm(ps):
 def write(out, mode, verdict, rows, extra):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
+    if any((out / f"{mode}.{ext}").exists() for ext in ("json", "md")):
+        sys.exit(f"refusing to replace prior {mode} evidence in {out}")
     res = dict(mode=mode, verdict=verdict, **extra, rows=rows)
-    (out / f"{mode}.json").write_text(json.dumps(res, indent=1, default=float))
     df = pd.DataFrame(rows)
     md = [f"# {mode}: {verdict}", ""] + [f"- {k}: {v}" for k, v in extra.items()]
     if len(df):
@@ -123,19 +170,17 @@ def write(out, mode, verdict, rows, extra):
         md += ["| " + " | ".join(r) + " |" for r in fmt.astype(str).values]
     else:
         md += ["", "(no rows)"]
-    (out / f"{mode}.md").write_text("\n".join(md) + "\n")
+    with (out / f"{mode}.md").open("x") as report:
+        report.write("\n".join(md) + "\n")
+    with (out / f"{mode}.json").open("x") as report:
+        json.dump(res, report, indent=1, default=float)
     print("\n".join(md))
     sys.exit({"PASS": 0, "FAIL": 1, "REVIEW": 2}[verdict])
 
 
 def cmd_stats(a):
-    df = pd.read_csv(a.pairs)
-    val = set(panel("validation_pairs.txt"))
-    df = df[df.pair.isin(val)]
-    w = df.pivot_table(index=["metric", "pair"], columns="arm", values="value")
+    val, w = stats_input(a.pairs, a.stage)
     need = {"cpu_orig", "cpu_reseed", "gpu"}
-    if not need <= set(w.columns):
-        write(a.out, "stats", "FAIL", [], dict(reason=f"arms missing: {need - set(w.columns)}"))
     rows = []
     for metric, g in w.groupby(level=0):
         g = g.droplevel(0).reindex(sorted(val))
@@ -166,6 +211,7 @@ def cmd_stats(a):
                      p_bias=np.nan if det else p_bias, p_tost=tost_p(dg, delta),
                      p_disp=np.nan if det else p_disp,
                      p_bias_report_only=p_bias if det else np.nan,
+                     p_disp_report_only=p_disp if det else np.nan,
                      disp_ratio=np.median(np.abs(dg)) / max(np.median(np.abs(dc)), lo))
         else:
             # Distance from cpu_orig (0 by definition for cpu_orig itself). The
@@ -213,6 +259,7 @@ def cmd_stats(a):
 
 def cmd_parity(a):
     df = pd.read_csv(a.parity)
+    check_rows(df, ["pair", "model", "term"], ["cns", "gpu"])
     held = set(panel("validation_pairs.txt")) & set(df.pair)
     if held:
         write(a.out, "parity", "FAIL", [], dict(reason=f"uses held-out pairs {sorted(held)}"))
@@ -232,20 +279,38 @@ def cmd_parity(a):
     write(a.out, "parity", verdict, rows, dict(stage=a.stage, n_pairs=df.pair.nunique()))
 
 
-def cmd_perf(a):
-    perf = pd.read_csv(a.perf)
+def perf_input(path, stage):
+    val = validation_panel()
+    perf = pd.read_csv(path)
+    check_rows(perf, ["pair"], ["gpu_seconds", "util_median", "mem_peak_mib"])
+    if set(perf.pair) != val:
+        raise ValueError("expected exactly one performance row per validation pair")
+    if stage in ORIG_MODULE and ("module" not in perf or not perf.module.eq(stage).all()):
+        raise ValueError("missing or wrong performance module")
+    if ((perf.gpu_seconds <= 0).any() or (perf.mem_peak_mib < 0).any()
+            or not perf.util_median.between(0, 100).all()):
+        raise ValueError("invalid performance measurement")
     cpu = pd.read_csv(GA / "analysis/out/per_run_stage_seconds.csv")
-    cpu = cpu[cpu.set == "results"]
-    if a.stage in ("integration", "final"):   # whole-run wall clock
+    cpu = cpu[(cpu.set == "results") & cpu.run.isin(val)].copy()
+    if stage in ("integration", "final"):   # whole-run wall clock
+        check_rows(cpu, ["run", "module", "occurrence"], ["seconds"])
         cpu = cpu.groupby("run").seconds.sum()
     else:
-        cpu = cpu[(cpu.module == ORIG_MODULE[a.stage])
-                  & (cpu.occurrence == 1)].set_index("run").seconds
-    val = panel("validation_pairs.txt")
-    perf = perf[perf.pair.isin(val)].drop_duplicates("pair", keep="last").copy()
+        cpu = cpu[(cpu.module == ORIG_MODULE[stage]) & (cpu.occurrence == 1)].copy()
+        check_rows(cpu, ["run"], ["seconds"])
+        cpu = cpu.set_index("run").seconds
     perf["cpu_seconds"] = perf.pair.map(cpu)
+    if not np.isfinite(perf.cpu_seconds).all() or (perf.cpu_seconds <= 0).any():
+        raise ValueError("missing or invalid CPU reference time")
     perf["speedup"] = perf.cpu_seconds / perf.gpu_seconds
-    ok = dict(complete=len(perf) == len(val),
+    if not np.isfinite(perf.speedup).all():
+        raise ValueError("non-finite speedup")
+    return perf
+
+
+def cmd_perf(a):
+    perf = perf_input(a.perf, a.stage)
+    ok = dict(complete=True,
               util=perf.util_median.median() >= PERF_MIN_UTIL,
               speedup=perf.speedup.median() >= PERF_MIN_SPEEDUP,
               memory=perf.mem_peak_mib.max() <= PERF_MAX_MEM_MIB)
@@ -257,14 +322,30 @@ def cmd_perf(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["stats", "parity", "perf"])
+    ap.add_argument("mode", choices=["stats", "parity", "perf", "check-inputs"])
     ap.add_argument("--stage", required=True, choices=list(PRIMARY))
     ap.add_argument("--pairs")
     ap.add_argument("--parity")
     ap.add_argument("--perf")
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--out")
     a = ap.parse_args()
-    {"stats": cmd_stats, "parity": cmd_parity, "perf": cmd_perf}[a.mode](a)
+    if a.mode != "check-inputs" and not a.out:
+        ap.error("--out is required for a verdict")
+    for field in {"stats": ["pairs"], "perf": ["perf"], "parity": ["parity"],
+                  "check-inputs": ["pairs", "perf"]}[a.mode]:
+        if not getattr(a, field):
+            ap.error(f"--{field} is required")
+    try:
+        if a.mode == "check-inputs":
+            # No tests or verdicts during validation post-processing.
+            perf_input(a.perf, a.stage)
+            stats_input(a.pairs, a.stage)
+            return
+        {"stats": cmd_stats, "parity": cmd_parity, "perf": cmd_perf}[a.mode](a)
+    except (ValueError, KeyError, OSError) as exc:
+        if a.mode == "check-inputs":
+            sys.exit(f"invalid inputs: {exc}")
+        write(a.out, a.mode, "FAIL", [], dict(stage=a.stage, reason=str(exc), complete=False))
 
 
 if __name__ == "__main__":

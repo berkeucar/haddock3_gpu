@@ -25,12 +25,12 @@ RMSD after superposing receptor CA atoms (matched by residue number).
 """
 import argparse
 import glob
+import csv
 import gzip
 import io
 import json
 import os
 import re
-import subprocess
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
@@ -144,6 +144,8 @@ def cmd_models(a):
         for f in model_files(a.orig_stage_dir):
             st = read_model(f)[0].get("start")
             if st:
+                if st in orig:
+                    sys.exit(f"duplicate original start: {st}")
                 orig[st] = f
     with ProcessPoolExecutor(a.jobs) as ex:
         recs = list(ex.map(_one, [(f, ref, orig) for f in files], chunksize=16))
@@ -155,7 +157,7 @@ def cmd_models(a):
     df.insert(0, "arm", a.arm)
     df.insert(0, "pair", a.pair)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-    df.to_csv(a.out, index=False)
+    df.to_csv(a.out, index=False, mode="x")
     print(f"{a.out}: {len(df)} models")
 
 
@@ -163,10 +165,9 @@ def rb_metrics(d):
     """rigidbody pair metrics from a per-model table (score for every model,
     coordinates/AIR for the best RB_PARSE_N). The top set is the best 4% by
     score, so the metric means the same thing for 5,000 or 10,000 models."""
+    finite_values(d, ["score"])
     t = d.sort_values("score", kind="mergesort").head(round(RB_TOP_FRAC * len(d)))
-    if t.lrmsd_ref.isna().any():
-        sys.exit("rigidbody top models lack coordinates: parse more models "
-                 f"(RB_PARSE_N={RB_PARSE_N})")
+    finite_values(t, ["lrmsd_ref", "air"])
     return {"rb_score_q01": d.score.quantile(0.01),
             "rb_score_q05": d.score.quantile(0.05),
             "rb_score_median": d.score.median(),
@@ -188,34 +189,82 @@ def seed_set(d, which):
     return d[num <= RB_SPLIT] if which == "A" else d[num > RB_SPLIT]
 
 
+def finite_values(frame, columns):
+    for col in columns:
+        if col not in frame or not np.isfinite(pd.to_numeric(frame[col], errors="coerce")).all():
+            sys.exit(f"missing or non-finite {col}")
+
+
 def pair_metrics(stage, d, orig):
     """Pair-level metrics for one arm. d, orig: per-model tables (same starts)."""
     p = {"rigidbody": "rb", "flexref": "fr", "emref": "em"}[stage]
     m = {}
     if stage == "rigidbody":
         return rb_metrics(d)
+    finite_values(d, ["score", "air", "lrmsd_ref"])
+    finite_values(orig, ["score"])
+    if d.empty or d.start.isna().any() or d.start.duplicated().any():
+        sys.exit("empty or ambiguous common starts")
     m[f"{p}_score_median"] = d.score.median()
     m[f"{p}_score_q05"] = d.score.quantile(0.05)
     m[f"{p}_air_median"] = d.air.median()
     m[f"{p}_lrmsd_median"] = d.lrmsd_ref.median()
     m[f"{p}_lrmsd_q05"] = d.lrmsd_ref.quantile(0.05)
     m[f"{p}_frac_lrmsd5"] = (d.lrmsd_ref <= LRMSD_CUT).mean()
-    j = d.merge(orig[["start", "score"]], on="start", suffixes=("", "_orig"))
+    j = d.merge(orig[["start", "score"]], on="start", suffixes=("", "_orig"),
+                validate="one_to_one")
+    if len(j) != len(d):
+        sys.exit("unmatched paired scores")
     m[f"{p}_paired_dscore_median"] = (j.score - j.score_orig).median()
-    m[f"{p}_paired_lrmsd_median"] = (d.lrmsd_orig_same_start.median()
-                                     if "lrmsd_orig_same_start" in d else 0.0)
+    # Only the reference arm is compared with itself by definition.
+    if d is orig:
+        m[f"{p}_paired_lrmsd_median"] = 0.0
+    else:
+        finite_values(d, ["lrmsd_orig_same_start"])
+        m[f"{p}_paired_lrmsd_median"] = d.lrmsd_orig_same_start.median()
+    if not all(np.isfinite(value) for value in m.values()):
+        sys.exit("non-finite pair metric")
     return m
 
 
 def cmd_pairs(a):
     rows = []
-    for pdir in sorted(Path(a.metrics_dir).iterdir()):
+    root = Path(a.metrics_dir)
+    # Stage 0 intentionally has no GPU arm. A missing validation arm must
+    # never implicitly turn validation into a CPU-only baseline collection.
+    baseline = root.resolve() == GA / "runs/stage0_baseline/eval/metrics" / a.stage
+    expected = {"cpu_orig", "cpu_reseed"}
+    if not baseline:
+        expected.add("gpu")
+    if a.stage == "rigidbody":
+        expected.remove("cpu_reseed")
+    directories = sorted(p for p in root.iterdir() if p.is_dir())
+    if not directories:
+        sys.exit("no pair directories")
+    for pdir in directories:
         arms = {f.stem: pd.read_csv(f) for f in pdir.glob("*.csv")}
-        if "cpu_orig" not in arms:
-            print(f"skip {pdir.name}: no cpu_orig", file=sys.stderr)
-            continue
+        if set(arms) != expected:
+            sys.exit(f"{pdir}: expected arms {sorted(expected)}, found {sorted(arms)}")
+        for arm, table in arms.items():
+            required = {"pair", "arm", "model", "score"}
+            if a.stage != "rigidbody":
+                required.add("start")
+            if not required <= set(table):
+                sys.exit(f"{pdir}: missing {arm} columns {sorted(required - set(table))}")
+            if (table.empty or not table.arm.eq(arm).all()
+                    or not table.pair.eq(pdir.name).all()
+                    or table.model.isna().any() or table.model.duplicated().any()):
+                sys.exit(f"{pdir}: invalid or duplicate model records for {arm}")
         if a.stage != "rigidbody":  # restrict every arm to the common starts
+            for arm, table in arms.items():
+                if a.stage == "emref" and not baseline and len(table) != TOP_N:
+                    sys.exit(f"{pdir}: expected {TOP_N} models before intersection in {arm}")
+                if table.start.isna().any() or table.start.duplicated().any():
+                    sys.exit(f"{pdir}: invalid starts in {arm}")
+                finite_values(table, ["score", "air", "lrmsd_ref"])
             common = set.intersection(*(set(t.start) for t in arms.values()))
+            if not common:
+                sys.exit(f"{pdir}: no common starts")
             arms = {k: t[t.start.isin(common)] for k, t in arms.items()}
             for arm, t in arms.items():
                 for k, v in pair_metrics(a.stage, t, arms["cpu_orig"]).items():
@@ -224,9 +273,6 @@ def cmd_pairs(a):
         else:
             # No CPU re-run (STATS_PLAN.md section 3): cpu_orig = original seed
             # set A, cpu_reseed = original seed set B, gpu = GPU seed set B.
-            if "cpu_reseed" in arms:
-                sys.exit(f"{pdir}: a rigidbody cpu_reseed.csv exists, but the plan "
-                         "takes that arm from the original run's seed set B")
             split = {"cpu_orig": seed_set(arms["cpu_orig"], "A"),
                      "cpu_reseed": seed_set(arms["cpu_orig"], "B")}
             for arm, t in arms.items():
@@ -238,7 +284,7 @@ def cmd_pairs(a):
                 for k, v in rb_metrics(t).items():
                     rows.append(dict(pair=pdir.name, arm=arm, metric=k, value=v,
                                      n_models=len(t), source=f"seed set {src}"))
-    pd.DataFrame(rows).to_csv(a.out, index=False)
+    pd.DataFrame(rows).to_csv(a.out, index=False, mode="x")
     print(f"{a.out}: {len(rows)} rows")
 
 
@@ -263,34 +309,69 @@ def cmd_final(a):
     print(m)
 
 
+def window_samples(job_dir, start, end):
+    """Validate raw 1 Hz samples before summarising each assigned GPU (§6)."""
+    wanted = (job_dir / "devices").read_text().strip().split(",")
+    if len(set(wanted)) != len(wanted) or any(d in ("", "none") for d in wanted):
+        sys.exit("invalid GPU device filter")
+    samples = {d: [] for d in wanted}
+    identity = {}
+    with (job_dir / "gpu_util.csv").open() as stream:
+        for row in csv.reader(stream):
+            if len(row) != 9:
+                sys.exit("incomplete GPU sample")
+            stamp, idx, uuid, name, util, _, mem, total, _ = [s.strip() for s in row]
+            when = datetime.strptime(stamp, "%Y/%m/%d %H:%M:%S.%f")
+            if not start <= when <= end:
+                continue
+            device = idx if idx in samples else uuid
+            if device not in samples:
+                continue
+            util, mem, total = float(util), float(mem), float(total)
+            if (not idx or not uuid or not name or not np.isfinite([util, mem, total]).all()
+                    or not 0 <= util <= 100 or not 0 <= mem <= total or total <= 0):
+                sys.exit("invalid GPU measurement")
+            key = (idx, uuid, name, total)
+            if identity.setdefault(device, key) != key:
+                sys.exit("conflicting GPU identity")
+            samples[device].append((when, util, mem))
+    gpus = []
+    for device, rows in samples.items():
+        if not rows:
+            sys.exit(f"no GPU samples for {device} in module window")
+        times, util, mem = zip(*rows)
+        # Reject repeated or out-of-order samples and a full missed polling
+        # interval, including uncovered ends of the module window.
+        if (any(b <= a for a, b in zip(times, times[1:])) or
+                any((b - a).total_seconds() >= 2 for a, b in zip((start, *times), (*times, end)))):
+            sys.exit(f"duplicate or incomplete GPU sampling for {device}")
+        gpus.append(dict(name=identity[device][2], util_median=np.median(util), mem_peak_mib=max(mem)))
+    return gpus
+
+
 def cmd_perf(a):
     sys.path.insert(0, str(GA / "analysis"))
     from stage_timing import RE_END, RE_START, ts
     start = end = None
-    for line in open(Path(a.run_dir) / "log"):
+    for line in (Path(a.run_dir) / "log").read_text().splitlines():
         if (mm := RE_START.search(line)) and mm[2] == a.module:
+            if start is not None:
+                sys.exit(f"duplicate start for {a.module}")
             start = ts(mm[1])
-        elif (mm := RE_END.search(line)) and mm[2] == a.module and start:
+        elif (mm := RE_END.search(line)) and mm[2] == a.module:
+            if not start or end is not None:
+                sys.exit(f"unexpected end for {a.module}")
             end = ts(mm[1])
-    if not (start and end):
+    if not (start and end and end > start):
         sys.exit(f"module {a.module} start/end not found in {a.run_dir}/log")
-    summ = json.loads(subprocess.run(
-        [sys.executable, str(GA / "bin/gpu_util.py"), a.job_dir,
-         "--start", str(start.timestamp()), "--end", str(end.timestamp())],
-        capture_output=True, text=True, check=True).stdout)
-    g = list(summ["gpus"].values())
-    if not g:
-        sys.exit(f"no GPU samples for the {a.module} window in {a.job_dir}")
-    if not summ.get("devices_filter"):
-        # Unfiltered samples include other users' GPUs on the same node and
-        # would make the Gate 2 utilisation figure meaningless.
-        sys.exit(f"{a.job_dir}/gpu_summary.json has no devices filter; re-run the "
-                 "job so submit_job.sh records CUDA_VISIBLE_DEVICES")
+    g = window_samples(Path(a.job_dir), start, end)
     row = dict(pair=a.pair, module=a.module, gpu_seconds=(end - start).total_seconds(),
                n_gpus=len(g), gpu_name=g[0]["name"],
                util_median=float(np.median([x["util_median"] for x in g])),
                mem_peak_mib=max(x["mem_peak_mib"] for x in g))
     out = Path(a.out)
+    if out.exists() and a.pair in set(pd.read_csv(out).pair):
+        sys.exit(f"duplicate performance record for {a.pair}")
     pd.DataFrame([row]).to_csv(out, mode="a", header=not out.exists(), index=False)
     print(row)
 
