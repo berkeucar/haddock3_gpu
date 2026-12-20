@@ -65,7 +65,9 @@ class Validation(unittest.TestCase):
         out = Path(tempfile.mkdtemp(dir=self.root))
         args = ["evaluate", mode, "--stage", stage, "--out", str(out),
                 "--pairs" if mode == "stats" else "--perf", str(path)]
-        with patch.object(sys, "argv", args), \
+        # Exercise the statistical calculations independently of Slurm provenance.
+        # test_takeover.py exercises the real attempt verifier in a dummy checkout.
+        with patch.object(sys, "argv", args), patch.object(self.e, "verify_attempt"), \
                 contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaises(SystemExit) as result:
                 self.e.main()
@@ -185,6 +187,85 @@ class Validation(unittest.TestCase):
             self.e.write(self.root, "stats", "PASS", [], {})
         self.assertEqual(old.read_text(), "historical evidence")
         self.assertFalse((self.root / "stats.md").exists())
+
+    def test_published_attempt_to_real_evaluator(self):
+        # Run the generated shell job in an isolated checkout with fake workers,
+        # and feed known tables through the real preflight and both gate CLIs.
+        fixture = load(GA / "tests/test_takeover.py").Takeover()
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        fixture.env.update(OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
+        attempt = fixture.validation_fixture()
+        analysis = fixture.ga / "analysis"
+        shutil.copy(GA / "analysis/evaluate.py", analysis)
+        names = dict(zip(PAIRS, [f"pair{i:02d}" for i in range(16)]))
+        self.perf.replace({"pair": names}).to_csv(fixture.root / "perf.csv", index=False)
+        statistics(True).replace({"pair": names}).to_csv(fixture.root / "pairs.csv", index=False)
+        pd.read_csv(self.cpu).replace({"run": names}).to_csv(
+            analysis / "out/per_run_stage_seconds.csv", index=False)
+        (analysis / "collect_metrics.py").write_text("""import shutil, sys
+from pathlib import Path
+root = Path(__file__).parents[2]
+out = Path(sys.argv[sys.argv.index("--out")+1])
+if sys.argv[1] == "models":
+    out.write_text("synthetic")
+elif not out.exists():
+    shutil.copyfile(root / (sys.argv[1] + ".csv"), out)
+""")
+        fixture.fixture_manifest()
+        fixture.call("bash", attempt / "job.sbatch")
+        fixture.ledger("reconcile")
+        fixture.call("bash", fixture.scripts / "em_val_post.sh", attempt)
+        out = fixture.ga / "runs/emref/eval/validation_001"
+        cli = [sys.executable, "-IB", analysis / "evaluate.py", "--stage", "emref"]
+        perf = attempt / "perf_input.csv"
+        pairs = attempt / "metrics/pairs_emref.csv"
+        gate2 = [*cli, "perf", "--perf", perf, "--out"]
+        gate3 = [*cli, "stats", "--pairs", pairs, "--out"]
+        self.assertIn("missing emref parity", fixture.call(*gate2, out, code=1))
+        self.assertFalse(out.exists())
+        (out.parent / "parity.json").write_text(json.dumps(
+            dict(stage="emref", mode="parity", verdict="PASS")))
+        self.assertIn("missing emref perf", fixture.call(*gate3, out, code=1))
+        self.assertFalse(out.exists())
+        fixture.call(*gate2, out)
+        perf_report = out / "perf.json"
+        original_perf = perf_report.read_bytes()
+        for replacement in ({"verdict": "FAIL"}, {"verdict": "REVIEW"},
+                            {"validation_inputs": {"job": "wrong"}}):
+            perf_report.write_text(json.dumps({**json.loads(original_perf), **replacement}))
+            self.assertIn("matching PASS", fixture.call(*gate3, out, code=1))
+            self.assertFalse((out / "stats.json").exists())
+            self.assertFalse((out / "stats.md").exists())
+        perf_report.write_bytes(original_perf)
+        fixture.call(*gate3, out)
+        for gate in (gate2, gate3):
+            self.assertIn("refusing to repeat", fixture.call(*gate, out, code=1))
+            self.assertIn("reports must use", fixture.call(*gate, out / "again", code=1))
+            self.assertFalse((out / "again").exists())
+        for gate in ("perf", "stats"):
+            self.assertEqual(json.loads((out / f"{gate}.json").read_text())["verdict"], "PASS")
+        fixture.ledger("job-result", "321", "success")
+        # Refusal must preserve the active stage and the original job budget.
+        report = out / "stats.json"
+        original = report.read_bytes()
+        ledger = fixture.state / "ledger.json"
+        before = ledger.read_bytes()
+        for replacement in ({"verdict": "FAIL"}, {"verdict": "REVIEW"},
+                            {"validation_inputs": {"job": "old"}}):
+            report.write_text(json.dumps({**json.loads(original), **replacement}))
+            self.assertIn("matching PASS", fixture.ledger("finish", "emref", "passed", code=1))
+            self.assertEqual(ledger.read_bytes(), before)
+        report.write_bytes(original)
+        data = pairs.read_bytes()
+        pairs.write_text("changed after publication")
+        result = fixture.call(*cli, "stats", "--pairs", pairs, "--out", out / "stale", code=1)
+        self.assertIn("no verdict issued", result)
+        self.assertFalse((out / "stale").exists())
+        fixture.ledger("finish", "emref", "passed", code=1)
+        pairs.write_bytes(data)
+        fixture.ledger("finish", "emref", "passed", "synthetic gates")
+        self.assertEqual(json.loads(ledger.read_bytes())["stages"]["emref"]["status"], "passed")
 
     def test_collector_requires_one_window_and_complete_device_samples(self):
         log = self.root / "log"

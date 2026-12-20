@@ -38,25 +38,33 @@ From the repository root, inspect the paused installation with
 python3 -IB gpu_agent/hooks/guard.py --inventory
 gpu_agent/bin/run_agent.sh --dry-run
 python3 -IB gpu_agent/tests/test_takeover.py -v
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -IB gpu_agent/tests/test_validation.py -v
 ```
 
 The inventory command prints the proposed hashes without writing an approval.
 The dry run prints a ledger snapshot and reports startup blockers. Exit 2 is
 expected while STOP is present or approval is pending. Neither command contacts
 a model, SSH, mail or the scheduler. The tests use disposable repositories,
-a fake CLI and a simulated scheduler. They exercise generated argument handling
-with a dummy program. They do not exercise live login, billing or GPU work.
+a fake CLI and a simulated scheduler. The validation tests use NumPy, pandas
+and SciPy with synthetic data. They cover both a simulated batch and the real
+evaluator. They do not exercise live login, billing, the scheduler or GPU work.
 
 ## Human controls
 
 - Review the migration diff including new files. Compare the scientific
-  files with the previous hashes in `state/approvals.json`. The approved
-  plan lists `em_lrmsd_median` as primary and the evaluator currently omits
-  it. Keep this open for human review before any emref acceptance.
+  files with the previous hashes in `state/approvals.json`. The proposed
+  evaluator treats `em_lrmsd_median` as a level metric. The four emref
+  primaries comprise three level metrics and one distance metric. Review the
+  metric family mapping as well. The earlier substring lookup mistook
+  `paired_dscore` for AIR energy because `paired` contains `air`. Paired
+  score differences now use the score tolerance and noise alarm in §4.
+  All numerical thresholds are unchanged. Historical verdicts stand.
 - Only the operator may run `gpu_agent/bin/approve_plan.sh "reason for approval"`
   after reviewing the exact changes. The inventory in `hooks/guard.py` requires
   the root `AGENTS.md`, this guide, campaign rules, timing inputs, evaluation
-  scripts, panels, wrappers, hooks, and both providers' instruction files.
+  scripts, panels, wrappers, hooks, both providers' instruction files, and
+  the emref validation scripts, their attempt checks and the shared
+  `runs/stage0_baseline/eval/scripts/prep_arm.py` preparation script.
   Missing files, symlinks and unexpected files in the protected control
   directories prevent renewal. Update the explicit inventory when intentionally
   adding a protected file. A complete inventory is required before the operator
@@ -85,6 +93,39 @@ and failure require terminal accounting. Conflicting start and elapsed times
 leave the job unresolved and cannot restore a budget slot.
 Job success never promotes a stage. If a ledger or stage record is missing,
 recover the original history before proceeding.
+
+## Validation evidence after authorization
+
+1. The submission wrapper creates a new run directory and records it with
+   the job ID. The emref validation workers report individual exit codes.
+   Each of the 16 pairs must have 400 distinct prepared inputs and matching
+   fresh outputs before `complete.json` can be written. The collector checks
+   all three arms before taking their common starts. Keep partial runs for
+   diagnosis.
+2. The operator checks the job and reconciles accounting before recording
+   success. The wait helper exits 0 for confirmed zero-exit completion,
+   1 for failure, 2 for unknown status and 3 for a job still in progress.
+   Missing or conflicting records need investigation. Never infer success
+   or a refund from an unavailable scheduler.
+3. For an authorized emref validation, the operator uses `bash em_val_post.sh`
+   in `runs/emref/eval/scripts/` with the absolute run directory. It requires
+   the latest matching allocation and reconciled completion. Collection uses
+   a fresh `.collecting/` directory. For 1 Hz monitoring, reject duplicate
+   windows, invalid samples or gaps of two seconds or more in the module
+   window for an assigned device. Both tables must pass structural checks
+   before publication. A partial collection leaves diagnostic files and no
+   verified inputs. Do not reuse or overwrite an old attempt.
+4. `validated_inputs.json` binds both table hashes to the job and attempt
+   number. The ledger checks this evidence before recording execution success.
+   The evaluator checks it again before each authorized emref gate. Use
+   `perf_input.csv` and `metrics/pairs_emref.csv` from that run in gate order.
+   A parity PASS is required before performance. Statistics requires a
+   performance PASS for the same inputs. Each gate writes once to the numbered
+   directory under `runs/emref/eval/`, for example `validation_002/` for
+   attempt 2. Recording emref as passed requires the existing parity PASS
+   and matching PASS reports for both gates from the latest successful
+   execution. Never repeat a gate to obtain a different verdict. A REVIEW
+   outcome requires a human decision.
 
 ## Supervised operation after authorization
 

@@ -25,8 +25,13 @@ class Takeover(unittest.TestCase):
         for name in ("bin", "hooks", "codex", "claude"):
             shutil.copytree(GA / name, self.ga / name,
                             ignore=shutil.ignore_patterns("__pycache__"))
+        scripts = Path("runs/emref/eval/scripts")
+        (self.ga / scripts).mkdir(parents=True)
+        for name in ("em_validation.sh", "em_val_post.sh", "em_attempt.py"):
+            shutil.copy(GA / scripts / name, self.ga / scripts / name)
         (self.root / "AGENTS.md").write_text("fixture")
         for path in ("AGENT_BRIEF.md", "README.md", "STATS_PLAN.md", "PRIORITY.md",
+                     "runs/stage0_baseline/eval/scripts/prep_arm.py",
                      "analysis/collect_metrics.py", "analysis/evaluate.py",
                      "analysis/stage_timing.py", "analysis/out/per_run_stage_seconds.csv",
                      "panels/dev_pairs.txt", "panels/pair_index.csv"):
@@ -86,6 +91,8 @@ print(json.dumps({"type":"turn.completed","usage":{
     def fixture_manifest(self):
         # Independent fixture hashes. Never invoke the human approval utility.
         paths = [self.root / "AGENTS.md", self.ga / "config.env", *self.ga.glob("*.md")]
+        paths.extend((self.ga / "runs/emref/eval/scripts").glob("*"))
+        paths.append(self.ga / "runs/stage0_baseline/eval/scripts/prep_arm.py")
         for d in ("bin", "hooks", "codex", "claude", "panels", "analysis"):
             paths.extend((self.ga / d).rglob("*"))
         files = {os.path.relpath(p, self.ga): hashlib.sha256(p.read_bytes()).hexdigest()
@@ -267,7 +274,7 @@ if sys.argv[-1].startswith("sacct "):
         self.assertIn("UNKNOWN", self.call("gpu_agent/bin/wait_job.sh", "17", "0", code=2))
         self.assertIn("UNKNOWN", self.call("gpu_agent/bin/submit_job.sh", "sample", "try",
                                           "mock", "--", "true", code=2))
-        self.assertFalse((self.ga / "runs").exists())
+        self.assertFalse((self.ga / "runs/sample").exists())
         self.assertEqual(path.read_bytes(), before)
         self.fake("ssh", 'print("NEW_STATE")')
         self.assertIn("UNKNOWN", self.call("gpu_agent/bin/wait_job.sh", "17", "0", code=2))
@@ -347,6 +354,9 @@ if sys.argv[-1].startswith("sacct "):
                      "analysis/collect_metrics.py", "analysis/stage_timing.py",
                      "analysis/out/per_run_stage_seconds.csv", "panels/dev_pairs.txt",
                      "panels/validation_pairs.txt", "panels/pair_index.csv",
+                     "runs/emref/eval/scripts/em_validation.sh", "runs/emref/eval/scripts/em_val_post.sh",
+                     "runs/emref/eval/scripts/em_attempt.py",
+                     "runs/stage0_baseline/eval/scripts/prep_arm.py",
                      "bin/submit_job.sh", "bin/codex_driver.py", "codex/stage_prompt.md"):
             with self.subTest(name=name):
                 path = self.ga / name
@@ -406,8 +416,186 @@ elif not sys.argv[-1].startswith("squeue "):
         command, = (self.ga / "runs/sample").glob("*/cmd.sh")
         self.assertEqual(json.loads(self.call("bash", command)), args)
         job = json.loads((self.state / "ledger.json").read_text())["jobs"]["321"]
+        self.assertEqual(job["run_dir"], str(command.parent))
         self.assertEqual(shlex.split(job["desc"])[:4],
                          [sys.executable, script.name, "PAIR_A PAIR_B", "8"])
+
+    def validation_fixture(self):
+        # Both the scheduler and scientific programs are dummy executables.
+        self.scripts = self.ga / "runs/emref/eval/scripts"
+        pairs = [f"pair{i:02d}" for i in range(16)]
+        (self.ga / "panels/validation_pairs.txt").write_text("\n".join(pairs))
+        (self.ga / "panels/pair_index.csv").write_text(
+            "pair,cpu_emref_s,haddock_run,ref_model\n" +
+            "".join(f"{p},10,dummy,dummy\n" for p in pairs))
+        for pair in pairs:
+            base = self.ga / "runs/stage0_baseline/eval/metrics/emref" / pair
+            base.mkdir(parents=True)
+            for arm in ("cpu_orig", "cpu_reseed"):
+                (base / f"{arm}.csv").write_text("dummy")
+        (self.root / "src/haddock").mkdir()
+        with (self.ga / "config.env").open("a") as f:
+            f.write("VALIDATION_PARTITIONS=mock\nVALIDATION_HOURS=1\n")
+        self.fake("ssh", """import sys
+query = sys.argv[-1]
+if query.startswith("sbatch --parsable "):
+    print(321)
+elif query.startswith("sacct "):
+    print("321|COMPLETED|0:0|2026-01-01T08:00:00|00:01:00|node")
+elif not query.startswith("squeue "):
+    raise SystemExit(9)
+""")
+        self.fake("nvidia-smi", "print('dummy')")
+        self.fake("python", r"""import json, os, sys
+from pathlib import Path
+count = int(os.getenv("FAKE_MODELS", "400"))
+if sys.argv[1] == "-W":
+    run = Path(sys.argv[sys.argv.index("--out")+1])
+    (run / "02_seletop").mkdir(parents=True)
+    (run / "02_seletop/io.json").write_text(json.dumps(
+        {"output": [{"py/id": i} for i in range(count)]}))
+    (run.parent / "seeds_in.tsv").write_text("model\tseed\n" + "".join(
+        f"start_{i}.pdb\t{i}\n" for i in range(count)))
+    (run.parent / "arm.cfg").write_text("fixture")
+elif sys.argv[1] == "-c":
+    pair = Path.cwd().name
+    if pair in os.getenv("SIMULATE_FAILURE", "").split(","):
+        raise SystemExit(17)
+    Path("run/02_seletop").rename("run/2_seletop")
+    step = Path("run/3_emref")
+    step.mkdir()
+    models = [dict(file_name=f"dummy_{i}.pdb", ori_name=f"start_{i}.pdb") for i in range(count)]
+    (step / "io.json").write_text(json.dumps({"output": models}))
+    Path("run/log").write_text("[gpu] dummy output")
+    for i, model in enumerate(models):
+        if i or pair != os.getenv("MISSING_OUTPUT"):
+            (step / model["file_name"]).write_text("dummy")
+else:
+    raise SystemExit(9)
+""")
+        (self.ga / "analysis/collect_metrics.py").write_text("""import os, sys
+from pathlib import Path
+if os.getenv("COLLECT_FAIL") == sys.argv[1]:
+    raise SystemExit(19)
+out = Path(sys.argv[sys.argv.index("--out")+1])
+with out.open("a") as f:
+    print(sys.argv[1], file=f)
+""")
+        (self.ga / "analysis/evaluate.py").write_text("""import sys
+from pathlib import Path
+assert sys.argv[1] == "check-inputs"
+assert Path(sys.argv[sys.argv.index("--perf")+1]).read_text().splitlines() == ["perf"] * 16
+assert Path(sys.argv[sys.argv.index("--pairs")+1]).read_text().strip() == "pairs"
+""")
+        self.env.update(CUDA_VISIBLE_DEVICES="0,1,2,3", SLURM_JOB_ID="321")
+        self.seed_ledger({"emref": {"status": "active"}}, {})
+        self.call("gpu_agent/bin/submit_job.sh", "emref", "validation", "mock",
+                  "--gpus", "4", "--", "bash", self.scripts / "em_validation.sh")
+        attempt, = (self.ga / "runs/emref").glob("validation_*")
+        return attempt
+
+    def test_worker_failures_reach_batch_exit(self):
+        root = self.validation_fixture()
+        self.env["SIMULATE_FAILURE"] = "pair12,pair13,pair14,pair15"
+        self.call("bash", root / "job.sbatch", code=1)
+        self.assertEqual(len(list(root.glob("pair*/times.txt"))), 16)
+        self.assertEqual(sum("rc 17" in f.read_text() for f in root.glob("pair*/times.txt")), 4)
+        self.assertIn("rc 1", (root / "meta.txt").read_text())
+        self.assertFalse((root / "complete.json").exists())
+        self.ledger("reconcile")  # Even erroneous scheduler success cannot override this.
+        self.ledger("job-result", "321", "success", code=1)
+        self.call("bash", self.scripts / "em_val_post.sh", root, code=1)
+        self.assertFalse((root / "perf_input.csv").exists())
+        self.ledger("job-result", "321", "fail", "worker failure")
+        self.assertIn("did not succeed", self.ledger("finish", "emref", "passed", code=1))
+
+    def test_single_early_failure_is_not_masked(self):
+        root = self.validation_fixture()
+        self.env["SIMULATE_FAILURE"] = "pair00"
+        self.call("bash", root / "job.sbatch", code=1)
+        self.assertFalse((root / "complete.json").exists())
+
+    def test_missing_model_even_with_zero_worker_exit(self):
+        root = self.validation_fixture()
+        self.env["MISSING_OUTPUT"] = "pair00"
+        output = self.call("bash", root / "job.sbatch", code=1)
+        self.assertIn("incomplete or ambiguous", output)
+        self.assertFalse((root / "complete.json").exists())
+
+    def test_complete_validation_and_input_provenance(self):
+        root = self.validation_fixture()
+        self.call("bash", root / "job.sbatch")
+        self.assertTrue((root / "complete.json").exists())
+        post = self.scripts / "em_val_post.sh"
+        self.assertIn("unconfirmed", self.call("bash", post, root, code=1))
+        self.ledger("reconcile")
+        self.call("bash", post, root)
+        self.assertTrue((root / "validated_inputs.json").exists())
+        self.ledger("job-result", "321", "success", "complete")
+        self.assertIn("missing emref parity", self.ledger("finish", "emref", "passed", code=1))
+        self.assertIn("refusing existing", self.call("bash", post, root, code=1))
+        perf = root / "perf_input.csv"
+        perf.write_text("other attempt")
+        result = self.call(sys.executable, "-IB", self.scripts / "em_attempt.py",
+                           "verify", root, code=1)
+        self.assertIn("changed validation input", result)
+
+    def test_matching_truncated_preparation_and_output_cannot_complete(self):
+        root = self.validation_fixture()
+        self.env["FAKE_MODELS"] = "1"
+        self.assertIn("prepared inputs", self.call("bash", root / "job.sbatch", code=1))
+        self.assertFalse((root / "complete.json").exists())
+
+    def test_renumbering_and_unique_prepared_and_output_identities(self):
+        root = self.validation_fixture()
+        # Either zero padding is valid, but two selections are ambiguous.
+        self.call("bash", root / "job.sbatch")
+        run = root / "pair00/run"
+        (run / "2_seletop").rename(run / "02_seletop")
+        verify = [sys.executable, "-IB", self.scripts / "em_attempt.py", "verify", root]
+        self.assertIn("unconfirmed", self.call(*verify, code=1))
+        (run / "2_seletop").mkdir()
+        self.assertIn("ambiguous seletop", self.call(*verify, code=1))
+        (run / "2_seletop").rmdir()
+        seeds = run.parent / "seeds_in.tsv"
+        original = seeds.read_text()
+        seeds.write_text(original.replace("start_0.pdb", "start_1.pdb"))
+        self.assertIn("duplicate prepared", self.call(*verify, code=1))
+        seeds.write_text(original)
+        models = run / "3_emref/io.json"
+        models.write_text(models.read_text().replace("start_0.pdb", "start_1.pdb"))
+        self.assertIn("ambiguous model output", self.call(*verify, code=1))
+
+    def test_collector_failure_cannot_publish_or_reuse_tables(self):
+        root = self.validation_fixture()
+        self.call("bash", root / "job.sbatch")
+        self.ledger("reconcile")
+        self.env["COLLECT_FAIL"] = "models"
+        self.call("bash", self.scripts / "em_val_post.sh", root, code=1)
+        self.assertFalse((root / "validated_inputs.json").exists())
+        self.assertFalse((root / "perf_input.csv").exists())
+        self.assertFalse((root / "metrics").exists())
+        self.ledger("job-result", "321", "success", code=1)
+
+    def test_attempt_rejects_stale_files(self):
+        root = self.validation_fixture()
+        stale = root / "perf_input.csv"
+        stale.write_text("prior evidence")
+        self.assertIn("stale attempt", self.call("bash", root / "cmd.sh", code=1))
+        self.assertEqual(stale.read_text(), "prior evidence")
+        self.assertFalse((root / "attempt.json").exists())
+
+    def test_attempt_rejects_superseded_or_mismatched_job(self):
+        root = self.validation_fixture()
+        self.call("bash", root / "job.sbatch")
+        self.ledger("reconcile")
+        post = self.scripts / "em_val_post.sh"
+        (root / "jobid").write_text("322")
+        self.assertIn("job ID mismatch", self.call("bash", post, root, code=1))
+        (root / "jobid").write_text("321")
+        self.ledger("record-job", "emref", "validation", "322", "mock")
+        self.assertIn("superseded", self.call("bash", post, root, code=1))
+        self.assertFalse((root / ".collecting").exists())
 
     def test_held_out_arguments_and_filenames_with_spaces(self):
         script = self.root / "script with spaces"
@@ -416,7 +604,7 @@ elif not sys.argv[-1].startswith("squeue "):
             result = self.call("gpu_agent/bin/submit_job.sh", "sample", "try", "mock",
                                "--", "bash", argument, code=2)
             self.assertIn("held-out", result)
-        self.assertFalse((self.ga / "runs").exists())
+        self.assertFalse((self.ga / "runs/sample").exists())
 
     def fingerprint(self):
         # Cover both repositories, including Git metadata, links and empty directories.

@@ -156,6 +156,31 @@ def cmd_start(a):
         stage.update(status="active", started=now())
 
 
+def validation_inputs(jid, job, *target):
+    helper = GA / "runs/emref/eval/scripts/em_attempt.py"
+    if not job.get("run_dir"):
+        die("missing validation directory")
+    result = subprocess.run([sys.executable, "-IB", helper, "verify", job["run_dir"], *target],
+                            stdout=subprocess.PIPE, text=True)
+    if result.returncode:
+        die("unverified emref validation outputs")
+    evidence = json.loads(result.stdout)
+    if evidence["job"] != jid or evidence["number"] != job["n"]:
+        die("emref validation job or attempt mismatch")
+
+
+def require_emref_pass(d):
+    # Computational success cannot substitute for the evaluator's reports.
+    attempts = [(j["n"], jid, j) for jid, j in d["jobs"].items()
+                if j["stage"] == "emref" and j["kind"] == "validation" and not j.get("refunded")]
+    if not attempts:
+        die("no emref validation attempt")
+    _, jid, job = max(attempts)
+    if job.get("result") != "success":
+        die("latest emref validation did not succeed")
+    validation_inputs(jid, job, "passed")
+
+
 def cmd_finish(a):
     s, status, note = a[0], a[1], " ".join(a[2:])
     if status not in TERMINAL:
@@ -166,6 +191,8 @@ def cmd_finish(a):
                (not j.get("result") or j.get("acct_state") not in TERMINAL_JOBS)
                for j in d["jobs"].values()):
             die(f"{s} has jobs without confirmed terminal results")
+        if s == "emref" and status == "passed":
+            require_emref_pass(d)
         stage.update(status=status, finished=now(), note=note[:300])
 
 
@@ -216,6 +243,8 @@ def cmd_job_result(a):
         if res == "success" and (job.get("acct_state") != "COMPLETED"
                                  or job.get("acct_exit") != "0:0"):
             die("success requires confirmed zero-exit accounting, reconcile first")
+        if res == "success" and job["stage"] == "emref" and job["kind"] == "validation":
+            validation_inputs(jobid, job)
         job.update(result=res, note=note[:300], recorded=now())
 
 

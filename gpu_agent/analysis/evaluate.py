@@ -9,6 +9,7 @@ constants below and must match STATS_PLAN.md.
     evaluate.py stats  --stage S --pairs pairs.csv --out DIR
     evaluate.py check-inputs --stage S --pairs pairs.csv --perf perf.csv
 
+For emref, perf and stats require a verified current validation attempt.
 The check-inputs mode validates tables without computing a verdict.
 
 Exit 0 = PASS, 1 = FAIL, 2 = REVIEW (would pass, but a primary margin came from a
@@ -20,7 +21,10 @@ parity.csv: pair, model, term, cns, gpu
 perf.csv  : pair, module, gpu_seconds, util_median, mem_peak_mib (one row per pair)
 """
 import argparse
+import hashlib
+import io
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -254,7 +258,8 @@ def cmd_stats(a):
         verdict = "PASS"
     write(a.out, "stats", verdict, rows,
           dict(stage=a.stage, n_validation_pairs=len(val), missing_primary=sorted(missing),
-               noise_alarms=alarms, alpha=ALPHA, margin_k=MARGIN_K, holm=HOLM))
+               noise_alarms=alarms, alpha=ALPHA, margin_k=MARGIN_K, holm=HOLM,
+               **getattr(a, "evidence", {})))
 
 
 def cmd_parity(a):
@@ -317,7 +322,36 @@ def cmd_perf(a):
     verdict = "PASS" if all(ok.values()) else "FAIL"
     write(a.out, "perf", verdict, perf.to_dict("records"),
           dict(stage=a.stage, checks=ok, median_util=perf.util_median.median(),
-               median_speedup=perf.speedup.median(), max_mem_mib=perf.mem_peak_mib.max()))
+               median_speedup=perf.speedup.median(), max_mem_mib=perf.mem_peak_mib.max(),
+               **getattr(a, "evidence", {})))
+
+
+def verify_attempt(a):
+    """Only published, current-attempt tables can enter the emref campaign gates."""
+    if a.stage != "emref" or a.mode not in ("perf", "stats"):
+        return
+    path = Path(a.perf if a.mode == "perf" else a.pairs).absolute()
+    root = path.parent if a.mode == "perf" else path.parent.parent
+    expected = "perf_input.csv" if a.mode == "perf" else "metrics/pairs_emref.csv"
+    if path != root / expected:
+        sys.exit(f"expected the published {expected} from a validation attempt")
+    helper = GA / "runs/emref/eval/scripts/em_attempt.py"
+    result = subprocess.run([sys.executable, "-IB", helper, "verify", root, a.mode],
+                            stdout=subprocess.PIPE, text=True)
+    if result.returncode:
+        sys.exit("unverified emref inputs, no verdict issued")
+    evidence = json.loads(result.stdout)
+    out = GA / "runs/emref/eval" / f"validation_{evidence['number']:03d}"
+    if Path(a.out).absolute() != out or out.resolve() != out:
+        sys.exit(f"emref reports must use {out}")
+    if any((out / f"{a.mode}.{ext}").exists() for ext in ("md", "json")):
+        sys.exit(f"refusing to repeat {a.mode} for this attempt")
+    # Parse precisely the bytes checked here, even if the CSV later changes.
+    payload = path.read_bytes()
+    if hashlib.sha256(payload).hexdigest() != evidence["hashes"][expected]:
+        sys.exit("changed validation input, no verdict issued")
+    setattr(a, "perf" if a.mode == "perf" else "pairs", io.BytesIO(payload))
+    a.evidence = {"validation_inputs": evidence}
 
 
 def main():
@@ -335,6 +369,7 @@ def main():
                   "check-inputs": ["pairs", "perf"]}[a.mode]:
         if not getattr(a, field):
             ap.error(f"--{field} is required")
+    verify_attempt(a)
     try:
         if a.mode == "check-inputs":
             # No tests or verdicts during validation post-processing.
