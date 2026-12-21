@@ -77,11 +77,13 @@ def read_dump(wd, label, group):
     return values
 
 
-def commands(group, bonds, stage, dt):
+def commands(group, bonds, stage, dt, *, seed=None):
     require(dt in (0.0, DT) and 0 <= stage < len(STAGES), "unknown comparison")
     bath = STAGES[stage][1]
     result = BASE["topology_commands"](group, bonds, coordinates=True)
-    result += f"set seed={7243+stage} end\n"
+    seed = 7243 + stage if seed is None else seed
+    require(isinstance(seed, int) and 0 < seed < 100000, "unexpected diagnostic seed")
+    result += f"set seed={seed} end\n"
     result += "".join(f"do (v{c}=maxwell({bath})) (all)\n" for c in "xyz")
     result += dump("x0", "") + dump("v0", "v")
     result += (f"dyna tors\n reassign true\n timestep={dt:.7f}\n nstep=1\n"
@@ -115,13 +117,15 @@ def check_step(text, ndof):
             "expected zero force and potential energy")
 
 
-def reference(audit, group, bonds, roots, tree, x, stage, dt):
+def reference(audit, group, bonds, roots, tree, x, stage, dt, *, seed=None, check_links=None):
     BASE["check_scratch"]()
     with TemporaryDirectory(dir=BASE["DEV"], prefix="velocity-check-") as wd:
         Path(wd, "points.pdb").write_text(points(group, x))
-        text = BASE["run_graph"](wd, group, bonds, commands(group, bonds, stage, dt))
+        text = BASE["run_graph"](wd, group, bonds, commands(group, bonds, stage, dt, seed=seed))
         observed, edges = BASE["check_output"](text, group, bonds, audit)
         audit["check_prediction"](roots, tree, observed, edges)
+        if check_links is not None:
+            check_links(text, edges)
         check_step(text, tree.ndof)
         x0, v0, x1, v1 = [read_dump(wd, key, group) for key in ("x0", "v0", "x1", "v1")]
     require(np.max(np.abs(x - x0)) <= 1e-10, "CNS input geometry changed")
@@ -132,11 +136,11 @@ def reference(audit, group, bonds, roots, tree, x, stage, dt):
     return x0, v0, x1, v1
 
 
-def candidate(audit, tree, bonds, x, v, dt):
+def candidate(audit, tree, bonds, x, v, dt, *, plan=None):
     """Run the preserved single-model implementation on the reference inputs."""
     fixture, tad, torch = audit["FIXTURE"], audit["tad"], audit["torch"]
     links = [(i - 1, j - 1) for i, j in bonds]
-    system, pos, rates = fixture["project"](tree, x, v, links)
+    system, pos, rates = fixture["project"](tree, x, v, links, plan=plan)
     if dt:
         def force_free(coords):
             return torch.zeros_like(coords), coords.new_zeros(len(coords))

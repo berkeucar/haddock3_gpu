@@ -38,11 +38,12 @@ def branch():
     return tree, x
 
 
-def project(tree, x, v, bonds=()):
+def project(tree, x, v, bonds=(), *, plan=None):
     system = tad.TADSystem(tree, np.full(len(x), 100.0), device="cpu")
     positions = system.setup(torch.from_numpy(x[None]))
     _, _, point, axis = system.frames(*positions)
-    plan = tad.reassign_plan(tree, bonds)
+    if plan is None:
+        plan = tad.reassign_plan(tree, bonds)
     rates = tad.cns_reassign(system, plan, x, v, point[0].numpy(), axis[0].numpy())
     return system, positions, torch.from_numpy(rates[None])
 

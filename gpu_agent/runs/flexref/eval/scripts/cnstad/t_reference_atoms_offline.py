@@ -8,6 +8,7 @@ import numpy as np
 
 
 plan = runpy.run_path(str(Path(__file__).with_name("reference_atoms.py")))["reference_plan"]
+probe = runpy.run_path(str(Path(__file__).with_name("probe_references.py")))
 
 
 def fixture():
@@ -51,6 +52,60 @@ class ReferencePlan(unittest.TestCase):
         tree.j_out[3] = 4
         with self.assertRaises(ValueError):
             plan(tree, bonds)
+
+    def test_last_record_with_multiple_singleton_children(self):
+        group, bonds = probe["branch"]((1, 1, 3), (1, 0, 2), (0,), None)
+        tree = SimpleNamespace(group=group-1, parent=np.array([-1, 0, 1, 2, 1, 4, 1]),
+                               j_in=np.array([-1, 9, 10, 11, 10, 15, 10]),
+                               j_out=np.array([-1, 10, 11, 12, 15, 16, 19]))
+        points, weights = plan(tree, [(a-1, b-1) for a, b in bonds])
+        np.testing.assert_array_equal(points[1], [10, 11])
+        np.testing.assert_array_equal(weights[2], [.5, .5])
+        np.testing.assert_array_equal(weights[4], [1., .5])
+
+    def test_analytical_angular_weight_and_degenerate_data(self):
+        v = np.zeros((3, 3))
+        v[0, 1] = 1.
+        for omega, weight in ((-1/6, .5), (-1/4, 1.)):
+            out = np.array([[0., 0., 0.], [0., omega, 0.], [-omega, 0., 0.]])
+            self.assertAlmostEqual(probe["triangle_weight"](v, out + 3.), weight)
+        with self.assertRaises(ValueError):
+            probe["triangle_weight"](v*0, v*0)
+        with self.assertRaises(ValueError):
+            probe["triangle_weight"](v, v)
+
+    def test_coefficient_records_match_links_and_weights(self):
+        text = """Tree 1 has 2 chains
+Chain Number 1
+Link 1 is group 1
+Link 2 is group 2
+Link 3 is group 3
+Chain Number 2
+Link 1 is group 2
+Link 2 is group 4
+More topology information
+Tree number 1
+Chain number 1
+Link 2: COEFIN = 1.0 COEFOUT = 0.5
+Link 3: COEFIN = 1.0 COEFOUT = 1.0
+Chain number 2
+Link 2: COEFIN = 0.5 COEFOUT = 1.0
+"""
+        edges = [(1, 2, 1, 4), (2, 3, 4, 5), (2, 4, 4, 8)]
+        tree = fixture()
+        proposed = plan(tree, [(0, 3), (3, 4), (3, 7)])
+        verify = probe["check_links"]
+        counts = verify(tree, proposed, text, edges)
+        self.assertEqual(counts, {(1., .5): 1, (1., 1.): 1, (.5, 1.): 1})
+        for bad in (text.replace("COEFIN = 0.5", "COEFIN = 1.0"),
+                    text.replace("Chain number 2", "Chain number 1"),
+                    text.replace("Link 3:", "Link 2:"),
+                    text.replace("COEFOUT = 0.5", "COEFOUT = 1.0"),
+                    text.rsplit("Link 2:", 1)[0], text + "Link 2: COEFIN = 0.5 COEFOUT = 1.0"):
+            with self.assertRaises(ValueError):
+                verify(tree, proposed, bad, edges)
+        with self.assertRaises(ValueError):
+            verify(tree, proposed, text, edges[::-1])
 
 
 if __name__ == "__main__":
