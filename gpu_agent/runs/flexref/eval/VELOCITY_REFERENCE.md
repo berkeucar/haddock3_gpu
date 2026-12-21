@@ -105,7 +105,8 @@ between direct generalized draws and CNS reassignment remains unverified.
 
 ## Offline findings at checkpoint 1B-D2
 
-**Production integration is blocked on the base selection rule.** A joint
+**The diagnostic now predicts the CNS bases on the tested development
+graphs.** Production still uses its original default. A joint
 connects two groups. Choosing the base determines which group's translation
 and rotation are fitted first. Reversing the same joint can therefore change
 the velocities of both groups. The historical `t_tree.py` and `t_tree_pair.py`
@@ -114,9 +115,11 @@ compared sorted atom pairs, losing this distinction.
 The diagnostic uses the archived development topology dumps in
 `dev/topo/inputs/topo_1.out`. It removes the recorded joint edges from the
 bond graph, checks the resulting group numbers against the CNS links and
-holds those groups fixed. It calls the production `build_tree` twice, once
-with the recorded bases supplied through `base_pref` and once with its
-default chooser. Each reference-directed edge must agree with the dump.
+holds those groups fixed. The investigation at `3cdf4811` supplied recorded
+bases through `base_pref`. The replay at `ddac1e3e` instead predicts the
+bases from the undirected graph before comparing them to the trace. It
+also runs the production `build_tree` with its default chooser. Each
+predicted directed edge must agree with the dump.
 This isolates root choice from group construction. It cannot verify the
 upstream grouping procedure.
 
@@ -139,42 +142,15 @@ component differences in the archived velocity units.
 
 | Root for the small probe | Archived Maxwell draw (R1) | All 381 Cartesian unit inputs |
 |---|---:|---:|
-| Recorded CNS root 55 | 9.94449 × 10⁻¹² | 8.61866 × 10⁻¹³ |
+| Predicted and recorded CNS root 55 | 9.94449 × 10⁻¹² | 8.61866 × 10⁻¹³ |
 | GPU default root 3 | 84.1746 | 6.0806 |
 
 These measurements support the reconstructed projection for this small
-tree when the root is supplied. They do not validate the full-system map,
+tree using the predicted root. They do not validate the full-system map,
 RNG, thermostat or production trajectories. The original binary version
 has not been independently established from these private archives.
 Neither the root nor the projection has been shown to cause the historical
 score bias. The failed GPU revision drew generalized velocities directly.
-
-### Reproduction
-
-From this directory the first command uses synthetic inputs only. The
-second also requires the original private development archive and prints
-diagnostics only. Neither launches CNS, calls a scheduler or writes outputs.
-
-```bash
-export CUDA_VISIBLE_DEVICES="" OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
-python3 -IB scripts/cnstad/t_reassignment_offline.py -v
-python3 -IB scripts/cnstad/audit_reassignment.py
-```
-
-### Next scientific checkpoint
-
-Establish the general CNS base rule from an authoritative reference or
-controlled development probes. Include graphs with tied and unequal group
-sizes and changes of numbering. Reserve independent development cases to
-verify the rule, then compare full-system projections from identical
-Cartesian inputs. Do not encode observed root IDs in production. Stop if
-the evidence cannot distinguish candidate rules.
-
-For a separate flexref revision the operator has allocated 12 additional
-development attempts. Keep the original ten charges and validation intact.
-The requested memory target is below 48 GB. Define its exact measurement
-units in the prospective review before changing any frozen gate. Existing
-limits, budgets and verdicts remain in force until that revision is set up.
 
 ### Base selection hypothesis for independent checks
 
@@ -201,3 +177,93 @@ previously unused development dumps for models 4, 7, 10 and 13 in
 every directed joint including both endpoint atom IDs. Refuse missing or
 ambiguous groups, cuts or traces. These are discrete identities and do
 not change any campaign threshold.
+
+### CPU reference results
+
+The selection rule and exact comparison criteria were committed in
+`d11c16a1` before testing the reordered and isolated components and the
+additional development models. The reference harness in `ddac1e3e`
+checks the local Linux CNS executable against the SHA-256 digest of
+`3105ef38:src/haddock/cns/bin/x86_64-linux.bin`. The private input
+fingerprints are pinned in the harness.
+
+The probes retain the two development pairs' atom numbering, bonds and
+group partitions from the archived topology dumps. The harness removes
+only explicitly reported loop cuts. CNS receives numbered graphs with
+dummy fields and synthetic coordinates. It receives no recorded roots,
+joint directions, molecular coordinates or archived commands. Forces are
+disabled and the step count is zero. This isolates base selection after
+group construction. These runs cannot verify how CNS originally assigned
+the groups or selected the loop cuts.
+
+During setup, missing coordinates produced invalid numerical output even
+with a successful process exit. Forcing adjacent terminal groups also
+merged some groups. Those exploratory results were discarded. The checks
+now reject CNS errors, non-finite values, incomplete dumps, changed group
+membership and missing or reversed joints. The expected initial velocity
+warning is permitted for a zero-step graph check.
+
+All **18 CPU graph checks** matched exactly across **30 ordered base
+choices and 1,962 directed joints**. The table uses one-based IDs in
+CNS output order. Each control renumbers the retained atoms and groups.
+
+| Development archive | Topology | Original | Components swapped | First component alone |
+|---|---|---|---|---|
+| PeNi4 model 1, no dynamics | 1 | 56, 1 | 55, 60 | 1 |
+| | 2 | 1, 79 | 60, 55 | 1 |
+| | 3 | 28, 111 | 60, 55 | 1 |
+| LoGi1 model 13, no dynamics | 1 | 92, 1 | 91, 125 | 1 |
+| | 2 | 1, 164 | 125, 91 | 1 |
+| | 3 | 143, 234 | 267, 91 | 143 |
+
+PeNi4 topology 3 distinguishes the rules. Its first component selects
+group 28 with the other component present and group 1 when isolated.
+Swapping the components also selects the original group 1, now numbered
+60. Neither the component's internal bonds nor its group sizes changed.
+A chooser that sees just one component at a time cannot explain this.
+
+All 12 additional archived topologies matched, including 24 ordered bases
+and 1,094 directed joints. Several models share identical topologies.
+These counts describe comparisons and do not measure statistical power.
+The two-member fallback has only synthetic regression coverage. The
+observations support the rule on these forests without establishing every
+possible CNS edge case.
+
+### Reproduction
+
+Run from this directory. The first three commands after the environment
+setup exercise 16 synthetic tests. The last two read private development
+archives. None launches CNS or accesses the scheduler.
+
+```bash
+export CUDA_VISIBLE_DEVICES="" OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
+python3 -IB scripts/cnstad/t_cns_bases_offline.py -v
+python3 -IB scripts/cnstad/t_probe_bases_offline.py -v
+python3 -IB scripts/cnstad/t_reassignment_offline.py -v
+python3 -IB scripts/cnstad/audit_reassignment.py
+python3 -IB scripts/cnstad/probe_bases.py
+```
+
+The separately authorized reference command was
+`python3 -IB scripts/cnstad/probe_bases.py --cns`. It adds the 18 bounded,
+single-threaded CPU checks in temporary directories under the private
+development archive. It requires the paused checkout.
+
+### Next scientific checkpoint
+
+Keep the candidate in diagnostics pending review. In any future single-model
+integration, choose bases across the whole forest before calling a
+per-component traversal. The current builder stores components in first-member
+order. The audit checks CNS selection order separately, then verifies each
+predicted base and all directed joints in the builder. Preserve an explicit
+mapping between base order and generalized velocity slots. The control
+results do not establish equivalence of full-system velocity assignments.
+Agree on units, dump timing and numerical tolerances before comparing
+identical Cartesian inputs through projection and the first step on the
+full development trees. The cause of the prior Gate 3 failure remains open.
+
+For a separate flexref revision the operator has allocated 12 additional
+development attempts. Keep the original ten charges and validation intact.
+The requested memory target is below 48 GB. Define its exact measurement
+units in the prospective review before changing any frozen gate. Existing
+limits, budgets and verdicts remain in force until that revision is set up.
