@@ -10,7 +10,8 @@ disagree, this document is what was approved and the code is wrong.
 A GPU stage is accepted only if it is **both** faster **and** statistically
 indistinguishable from the CPU code it replaces. "Indistinguishable" is not
 "a test failed to reach p < 0.05" — a port too noisy to measure would pass that.
-Every primary metric must clear two tests in the same direction:
+Each primary level metric with CPU seed noise must clear both tests below.
+Section 4 gives the rules for distance metrics and deterministic metrics.
 
 1. **No detectable bias** — Wilcoxon signed-rank on the paired differences,
    p >= 0.05 (Holm-adjusted across primary metrics).
@@ -133,10 +134,11 @@ a deliberately broken baseline (CPU L-RMSD noise ×4) → REVIEW.
   target (8 targets), split at the median peptide size, drawn once with seed
   20261214 and then frozen. They cover 3,415–6,136 receptor atoms and 127–334
   peptide atoms, i.e. the full observed cost range.
-- **Equivalence margin: K = 1.5**, i.e. `margin = 1.5 x SD(cpu_reseed - cpu_orig)`,
-  computed per metric from the 16 pairs. **The measured noise always sets the
-  margin** (user decision, 2026-12-14): no floor or cap is applied to it. Two
-  fixed values per metric family remain, neither of which changes a margin:
+- **Equivalence margin for level metrics with CPU seed noise.** Use
+  `margin = 1.5 × SD(cpu_reseed - cpu_orig)` with the sample standard deviation
+  across the 16 pairs (K = 1.5). Apply no floor or cap to this margin
+  (user decision, 2026-12-14).
+  The two fixed values per metric family serve separate purposes.
 
   | family | deterministic tolerance | noise alarm |
   |---|---|---|
@@ -148,12 +150,29 @@ a deliberately broken baseline (CPU L-RMSD noise ×4) → REVIEW.
 
   *Deterministic tolerance* is used only when the CPU re-run reproduces
   `cpu_orig` exactly on every pair, so there is no noise to measure (see below).
-  *Noise alarm*: if `1.5 x SD` exceeds it on a primary metric, the baseline may
-  be broken (e.g. a re-run on the wrong inputs) or the CPU really is that noisy.
-  The margin is still `1.5 x SD`, but a stage that would pass gets the verdict
-  **REVIEW** instead of PASS: the agent emails you, marks the stage blocked, and
-  moves on; you decide in `state/DECISIONS.md`. The alarm levels sit above
-  everything measured so far (largest rigidbody `1.5 x SD`: 3.3 Å; 60.9 AIR).
+
+  **Noise alarms.** For each non-deterministic primary metric, compare the
+  following quantity with its family's alarm threshold.
+
+  - **Level metrics** use the equivalence margin above. This includes
+    L-RMSD measured against a fixed reference.
+  - **Distance metrics** use the median of the 16 CPU re-run distances from
+    `cpu_orig` (`median_cpu`). This applies to `fr_paired_lrmsd_median`,
+    `em_paired_lrmsd_median` and `best_lrmsd_to_orig`. The alarm triggers
+    only when the median **exceeds 5.0 Å**. The JSON and Markdown reports
+    also show `cpu_distance_k_sd_report_only`, calculated as 1.5 × the sample
+    standard deviation of those same per-pair distances (divisor 15). This
+    diagnostic describes variation across pairs. It has no effect on the
+    alarm, the pairwise test, the deterministic tolerance or the verdict.
+
+  An alarm can indicate incorrect inputs or genuine CPU variability. For
+  context, the largest rigidbody values of 1.5 × SD in the original baseline
+  were 3.3 Å for L-RMSD and 60.9 for AIR energy.
+
+  An alarm changes an otherwise passing stage to **REVIEW** for the operator.
+  A failing stage remains **FAIL**. An alarm never changes a margin or a
+  tolerance. A stage under review stays blocked pending the operator's
+  decision in `state/DECISIONS.md`.
 
 - **Multiplicity: Holm adjustment** across the primary metrics of a stage,
   applied to the two "no difference" tests (bias, dispersion). TOST is *not*

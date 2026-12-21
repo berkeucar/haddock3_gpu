@@ -12,9 +12,9 @@ constants below and must match STATS_PLAN.md.
 For emref, perf and stats require a verified current validation attempt.
 The check-inputs mode validates tables without computing a verdict.
 
-Exit 0 = PASS, 1 = FAIL, 2 = REVIEW (would pass, but a primary margin came from a
-CPU noise level above NOISE_ALARM: the user decides). DIR receives <mode>.json
-and <mode>.md.
+Exit 0 = PASS, 1 = FAIL, 2 = REVIEW (otherwise passing with a primary noise
+alarm). The alarm uses the level margin or the median CPU distance (§4).
+DIR receives <mode>.json and <mode>.md.
 
 pairs.csv : pair, arm, metric, value   (arms: cpu_orig, cpu_reseed, gpu)
 parity.csv: pair, model, term, cns, gpu
@@ -40,8 +40,8 @@ MARGIN_K = 1.5          # equivalence margin = K * SD(cpu_reseed - cpu_orig), as
 # Used ONLY when the CPU re-run reproduces cpu_orig exactly on every pair: then
 # there is no noise to measure and the margin is this numerical tolerance.
 DETERMINISTIC_TOL = {"score": 1.0, "lrmsd": 0.25, "frac": 0.02, "air": 2.0, "count": 0.5}
-# Never changes a margin. If K * SD exceeds this, the baseline is suspect (or the
-# CPU really is that noisy): the stage verdict becomes REVIEW for the user.
+# Compare level K × SD or median CPU distance to the family threshold (§4).
+# For distances, K × SD is reported only. Alarms never change a margin.
 NOISE_ALARM = {"score": 10.0, "lrmsd": 5.0, "frac": 0.20, "air": 150.0, "count": 3.0}
 DISPERSION_RATIO = None  # report-only (a cap here fails correct ports ~45% at n=16)
 HOLM = True             # Holm-adjust the "no difference" tests across primary metrics
@@ -225,11 +225,13 @@ def cmd_stats(a):
             lo, alarm = DETERMINISTIC_TOL[family(metric)], NOISE_ALARM[family(metric)]
             det = bool(np.all(xc < 1e-9))
             ref = np.full_like(xc, lo) if det else xc
-            r.update(deterministic=det, median_gpu=np.median(xg), median_cpu=np.median(xc),
-                     noise_alarm=bool(not det and np.median(xc) > alarm), alarm_at=alarm,
+            median_cpu, median_gpu = np.median(xc), np.median(xg)
+            r.update(deterministic=det, median_gpu=median_gpu, median_cpu=median_cpu,
+                     cpu_distance_k_sd_report_only=MARGIN_K * np.std(xc, ddof=1),
+                     noise_alarm=bool(not det and median_cpu > alarm), alarm_at=alarm,
                      tolerance=lo if det else np.nan, p_bias=np.nan, p_tost=np.nan,
                      p_disp=wilcoxon_p(xg - ref, "greater"),
-                     disp_ratio=np.median(xg) / max(np.median(xc), lo))
+                     disp_ratio=median_gpu / max(median_cpu, lo))
         rows.append(r)
     prim = [r for r in rows if r["primary"] and "p_disp" in r]
     for key in ("p_bias", "p_disp"):
@@ -252,7 +254,7 @@ def cmd_stats(a):
     alarms = sorted(r["metric"] for r in rows if r["primary"] and r.get("noise_alarm"))
     if missing or not all(r["pass_"] for r in rows if r["primary"]):
         verdict = "FAIL"
-    elif alarms:   # would pass, but only against a suspiciously wide margin
+    elif alarms:   # All gates passed, but a primary CPU noise alarm needs review.
         verdict = "REVIEW"
     else:
         verdict = "PASS"

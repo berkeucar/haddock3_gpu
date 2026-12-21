@@ -125,6 +125,46 @@ class Validation(unittest.TestCase):
         self.assertEqual(integers["tolerance"], 0.25)
         self.assertEqual(integers["p_disp"], floats["p_disp"])
 
+    def test_distance_alarm_uses_median_and_reports_sample_spread(self):
+        # Fifteen ones and a single 17 give sample SD 4, hence 1.5 × SD = 6.
+        for stage, key in (("emref", "em_paired_lrmsd_median"),
+                           ("flexref", "fr_paired_lrmsd_median"),
+                           ("integration", "best_lrmsd_to_orig")):
+            frame = pd.DataFrame(
+                dict(pair=pair, metric=metric, arm=arm, value=0.0)
+                for pair in PAIRS for metric in self.e.PRIMARY[stage]
+                for arm in ("cpu_orig", "cpu_reseed", "gpu"))
+            distance = frame.metric == key
+            frame.loc[distance & (frame.arm == "gpu"), "value"] = 0.1
+            for cpu, median, diagnostic, verdict in (
+                    ([0] * 16, 0, 0, "PASS"),
+                    ([5] * 16, 5, 0, "PASS"),
+                    ([6] * 16, 6, 0, "REVIEW"),
+                    ([1] * 15 + [17], 1, 6, "PASS")):
+                with self.subTest(stage=stage, median=median):
+                    frame.loc[distance & (frame.arm == "cpu_reseed"), "value"] = cpu
+                    rows = self.evaluate(frame, verdict, stage=stage)
+                    row = rows[key]
+                    self.assertEqual(row["median_cpu"], median)
+                    self.assertEqual(row["cpu_distance_k_sd_report_only"], diagnostic)
+                    self.assertEqual(row["alarm_at"], 5.0)
+                    self.assertEqual(row["noise_alarm"], median > 5)
+                    self.assertTrue(row["pass_"])
+                    for level in rows.values():
+                        if level["type"] == "level":
+                            self.assertNotIn("cpu_distance_k_sd_report_only", level)
+
+    def test_distance_diagnostic_cannot_relax_the_paired_test(self):
+        data = statistics()
+        key = "em_paired_lrmsd_median"
+        distance = data.metric == key
+        data.loc[distance & (data.arm == "cpu_reseed"), "value"] = [1] * 15 + [17]
+        data.loc[distance & (data.arm == "gpu"), "value"] = 2.0
+        row = self.evaluate(data, "FAIL")[key]
+        self.assertEqual(row["cpu_distance_k_sd_report_only"], 6.0)
+        self.assertFalse(row["noise_alarm"])
+        self.assertFalse(row["pass_"])
+
     def test_stochastic_holm_families_and_unadjusted_tost(self):
         data = statistics(True)
         with patch.object(self.e, "holm", wraps=self.e.holm) as adjust:
@@ -239,6 +279,7 @@ elif not out.exists():
             self.assertFalse((out / "stats.md").exists())
         perf_report.write_bytes(original_perf)
         fixture.call(*gate3, out)
+        self.assertIn("| cpu_distance_k_sd_report_only |", (out / "stats.md").read_text())
         for gate in (gate2, gate3):
             self.assertIn("refusing to repeat", fixture.call(*gate, out, code=1))
             self.assertIn("reports must use", fixture.call(*gate, out / "again", code=1))
