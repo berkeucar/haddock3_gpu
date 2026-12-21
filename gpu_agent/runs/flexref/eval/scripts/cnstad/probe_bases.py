@@ -117,32 +117,51 @@ def graph_mtf(group, bonds):
     return "\n".join(lines) + "\n"
 
 
-def commands(group, bonds):
+def topology_commands(group, bonds, *, coordinates=False):
     # Terminal-only groups form automatically. Forcing adjacent groups
     # independently can merge them. Check every resulting joint afterwards.
     degree = Counter(i for pair in bonds for i in pair)
     fixed = {group[i-1] for i, j in bonds
              if group[i-1] == group[j-1] and degree[i] > 1 and degree[j] > 1}
-    lines = ["set message=all echo=off end", "structure @graph.mtf end",
-             "set seed=7243 end", "do (x=random()) (all)", "do (y=random()) (all)",
-             "do (z=random()) (all)", "flag exclude * end", "dyna tors", "nstep=0",
-             "topology", "maxtree 10", "kdihmax=23."]
+    lines = ["set message=all echo=off end", "structure @graph.mtf end"]
+    if coordinates:
+        lines.append("coor @points.pdb")
+    else:
+        lines.extend(["set seed=7243 end", "do (x=random()) (all)",
+                      "do (y=random()) (all)", "do (z=random()) (all)"])
+    lines.extend(["flag exclude * end", "dyna tors", "nstep=0",
+                  "topology", "maxtree 10", "kdihmax=23."])
     lines.extend(f"fix group (resid {i})" for i in sorted(fixed))
-    return "\n".join(lines + ["end", "end", "stop", ""])
+    return "\n".join(lines + ["end", "end", ""])
+
+
+def commands(group, bonds):
+    return topology_commands(group, bonds) + "stop\n"
+
+
+def check_scratch():
+    require((GA / "STOP").is_file() and DEV.resolve(strict=True) == DEV,
+            "requires paused checkout and private scratch")
+
+
+def run_graph(wd, group, bonds, script):
+    check_scratch()
+    require(Path(wd).resolve().parent == DEV, "unexpected graph directory")
+    require(verified(BINARY).hex() == BINARY_SHA, "CNS differs from 3105ef38")
+    with Path(wd, "graph.mtf").open("x") as f:
+        f.write(graph_mtf(group, bonds))
+    result = subprocess.run(
+        ["/usr/bin/nice", "-n", "19", "/usr/bin/prlimit", "--cpu=4:5", "--core=0",
+         "--", str(BINARY)], input=script, text=True, cwd=wd,
+        env={"OMP_NUM_THREADS": "1", "CUDA_VISIBLE_DEVICES": ""},
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=12, check=True)
+    return result.stdout
 
 
 def reference(group, bonds):
-    require((GA / "STOP").is_file() and DEV.resolve(strict=True) == DEV,
-            "requires paused checkout and private scratch")
-    require(verified(BINARY).hex() == BINARY_SHA, "CNS differs from 3105ef38")
+    check_scratch()
     with TemporaryDirectory(dir=DEV, prefix="base-check-") as wd:
-        Path(wd, "graph.mtf").write_text(graph_mtf(group, bonds))
-        result = subprocess.run(
-            ["/usr/bin/nice", "-n", "19", "/usr/bin/prlimit", "--cpu=4:5", "--core=0",
-             "--", str(BINARY)], input=commands(group, bonds), text=True, cwd=wd,
-            env={"OMP_NUM_THREADS": "1", "CUDA_VISIBLE_DEVICES": ""},
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=12, check=True)
-    return result.stdout
+        return run_graph(wd, group, bonds, commands(group, bonds))
 
 
 def check_output(text, group, bonds, audit):
