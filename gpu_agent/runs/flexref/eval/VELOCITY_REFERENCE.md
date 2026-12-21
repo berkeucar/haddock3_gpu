@@ -175,3 +175,29 @@ development attempts. Keep the original ten charges and validation intact.
 The requested memory target is below 48 GB. Define its exact measurement
 units in the prospective review before changing any frozen gate. Existing
 limits, budgets and verdicts remain in force until that revision is set up.
+
+### Base selection hypothesis for independent checks
+
+The candidate in `scripts/cnstad/cns_bases.py` uses group sizes and an
+undirected forest after loop cuts. Group numbers follow the first member
+atom. The initial candidate is the last connected group of size at least
+three across **all** remaining trees. If none qualifies, try the last
+isolated group, then the last connected group of size at least two. The
+diagnostic rejects isolated singletons and forests without a suitable base.
+
+Scan the remaining groups in ascending order. Replace the candidate only
+when **both** the member count and number of incident joints are at least
+as large. Exact ties go to the later group. Remove the winning tree and
+repeat. A second tree can therefore change the first tree's base, even
+without any joint between them.
+
+This hypothesis comes from inspecting the reference binary's topology
+routine and the original development graphs. The unpermuted no-dynamics
+archives for both pairs have already been inspected. Count them as
+reproduction cases. For independent checks, swap the component order and
+isolate the first component in each of those six forests. Also check the
+previously unused development dumps for models 4, 7, 10 and 13 in
+`dev/topo0/inputs`. Require exact equality of the ordered root list and
+every directed joint including both endpoint atom IDs. Refuse missing or
+ambiguous groups, cuts or traces. These are discrete identities and do
+not change any campaign threshold.
