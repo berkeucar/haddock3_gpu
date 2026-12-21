@@ -404,3 +404,44 @@ controlled numerical branches, independently varying numbering, bond
 order, orientation and child sizes. Freeze a proposed rule before an
 independent comparison. Keep the original failure and these measurements
 intact. A change to the scientific implementation requires human review.
+
+### Reference vertex and weight hypothesis
+
+In exploratory zero-time CNS calls, reversing the two endpoints of a
+bond left the observed choice unchanged. Reordering entire bond records
+could change it. One-vertex children took precedence in mixed branches.
+Right triangles placed perpendicular to their incoming axes separated
+the effect of the joint vertex's weight from the inherited rotation.
+The inferred weight relative to the other two points was 0.5 on the
+selected child and 1 on the other. Reversing the two child records
+exchanged these values.
+
+The proposed diagnostic rule in `scripts/cnstad/reference_atoms.py` uses
+only the directed tree and the ordered MTF bonds. For each single-vertex
+group choose the last singleton child in bond record order if one exists.
+Otherwise choose the last child in that order. Use its joint endpoint as
+the second point. Share its weight equally across the two groups. Keep
+other weights at one. A two-point minimum-norm rotation alone cannot
+identify the relative weights of its two points. Check both the CNS
+topology coefficients and the observable velocities.
+
+Before testing this rule on the development panel, fix these checks.
+
+1. Exercise fresh numerical graphs with two or three children, changed
+   sizes, record ordering, endpoint orientation and whole-group numbering.
+   Compare point choice, coefficient labels and projected velocities.
+   Include an independent analytical check of both triangle weights.
+2. Check the per-link coefficients of both development archives and the
+   additional four models kept separate in the base audit. The proposed
+   rule must predict the coefficients exactly without using them as inputs.
+3. Repeat the original eight comparisons at projection and after one
+   force-free step with the same inputs and alerts recorded in `4ac00435`.
+   Keep the old plan as a control. For independent draws use diagnostic
+   seeds 12401, 12402 and 12403 at projection on the three distinct
+   topologies of each model. Preserve all prior measurements and verdicts.
+
+**Separate numbering concern.** Interleaving vertices of three equally
+sized eight-vertex groups around one singleton produced different physical
+bases in four of ten synthetic permutations. The first-member numbering
+assumption is unsafe for arbitrary interleavings. Keep the exact topology
+checks in force and report this separately from the reference rule.
