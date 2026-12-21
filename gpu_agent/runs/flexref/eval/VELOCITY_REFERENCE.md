@@ -322,8 +322,9 @@ fixed as in the base audit. Each of the 16 CNS calls matched the predicted
 bases, directed joints, atom membership and expected degrees of freedom.
 Within every pair of calls the starting coordinate and Cartesian velocity
 arrays were identical. The two wrong-base controls differed from the hot
-reference by 71.33 and 65.73 Å/ps respectively. They establish sensitivity
-only, since the second model already disagrees with the predicted base.
+reference by 71.33 and 65.73 Å/ps respectively. The follow-up isolated the
+effect of changing the base with the same candidate projection. The changes
+were 71.33 and 42.74 Å/ps respectively.
 
 Each velocity column is the largest absolute component error in Å/ps
 for that part of the model. A and B follow the two input files in order.
@@ -360,3 +361,46 @@ For the synthetic measurement tests, run
 reference command was `python3 -IB scripts/cnstad/probe_velocities.py --cns`
 with the CPU environment above. It reports both components and the whole
 system at both observation times. It exits unsuccessfully on an alarm.
+
+### Where the projection diverges
+
+An additional projection-only check reproduced the five alarms. The base
+motions agreed for every input. A separate least-squares fit recovered
+each group's angular velocity from its projected vertices and the adjacent
+joint endpoints. Points on a joint axis share the same velocity in both
+connected groups. Including them makes the rotation of a single-vertex
+group observable here. The diagnostic rejects underdetermined fits or
+inconsistent velocities.
+
+For each group, compare the component of its angular velocity along the
+incoming joint axis. In the candidate recurrence the parent contribution
+along this axis cancels, so downstream motion alone cannot explain a
+discrepancy in this component. The table lists every group exceeding
+10⁻⁸ rad/ps in this exploratory check. IDs are one-based within a topology.
+
+| Input | Branches with a single vertex | Adjacent child groups with a local discrepancy |
+|---|---|---|
+| PeNi4 cool3 | 29 | 32 |
+| LoGi1 hot and cool1 | 97, 100, 108 | 98, 99, 103, 109, 110 |
+| LoGi1 cool2 | 169, 172, 180 | 170, 171, 175, 181, 182 |
+| LoGi1 cool3 | 239, 242, 250 | 240, 241, 245, 251, 252 |
+
+In all 13 affected branch observations the candidate used one of two
+children as the second point of the local fit. Using the other child
+in an isolated two-point calculation reproduced the CNS axial rotation
+to within 1.38e-13 rad/ps. The same branches recur across inputs.
+This post-hoc comparison supports a reference-vertex selection discrepancy.
+It does not establish a general CNS selection rule. The selected vertex
+also affects the weight of the joint atom in the child's fit. No choice
+from this comparison was substituted into the measured candidate.
+
+For reproduction the projection-only command adds `--localize` to the
+CPU reference command above. Both diagnostics retain their failure exit.
+All 22 synthetic tests across the four offline test files passed.
+
+**Review boundary.** Keep production integration blocked. The next
+investigation should distinguish child selection and weighting with
+controlled numerical branches, independently varying numbering, bond
+order, orientation and child sizes. Freeze a proposed rule before an
+independent comparison. Keep the original failure and these measurements
+intact. A change to the scientific implementation requires human review.

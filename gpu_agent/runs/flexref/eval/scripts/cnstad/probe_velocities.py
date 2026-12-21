@@ -168,17 +168,66 @@ def alarm(row):
     return not np.isfinite(row).all() or np.any(row > [1e-8, 1e-10, 1e-9, 1e-9])
 
 
-def negative_control(audit, group, bonds, x, v, projected):
+def negative_control(audit, group, bonds, x, v, projected, proposed):
     ff = SimpleNamespace(top=audit["FixedGroups"](len(group), bonds), dihe_k=(), impr_k=())
     default = audit["topology"].build_tree(ff, group)
     require(not default.cut and np.array_equal(default.group + 1, group), "control graph changed")
     _, velocity = candidate(audit, default, bonds, x, v, 0.)
-    distance = np.max(np.abs(velocity - projected))
-    require(np.isfinite(distance) and distance > 1e-8, "wrong-base control was insensitive")
-    return distance
+    change = np.max(np.abs(velocity - proposed))
+    require(np.isfinite(change) and change > 1e-8, "wrong-base control was insensitive")
+    return np.max(np.abs(velocity - projected)), change
 
 
-def compare(audit, graph, x, stage):
+def projected_rotation(x, velocity):
+    """Recover a rigid angular velocity from observable point velocities."""
+    r = x - x.mean(0)
+    motion = velocity - velocity.mean(0)
+    design = np.cross(np.eye(3)[:, None, :], r[None]).reshape(3, -1).T
+    omega, _, rank, _ = np.linalg.lstsq(design, motion.ravel(), rcond=None)
+    require(rank == 3 and np.max(abs(design @ omega - motion.ravel())) < 1e-8,
+            "unobservable or inconsistent rigid motion")
+    return omega
+
+
+def localize(tree, plan, x, v0, observed, proposed):
+    """Post-hoc axis diagnostic only. Never replace the candidate's velocities.
+
+    Both endpoints of each incident joint lie on its axis, so the adjacent
+    endpoint shares this group's motion. This also makes a singleton's
+    rotation observable. Projection onto the incoming axis cancels the
+    inherited parent term in the reassignment recurrence.
+    """
+    pts, _ = plan
+    differences, branches = {}, []
+    for g in tree.order:
+        own = np.flatnonzero(tree.group == g).tolist()
+        children = tree.j_out[tree.parent == g].tolist()
+        indices = own + children
+        if tree.parent[g] >= 0:
+            indices.append(tree.j_in[g])
+        seen = projected_rotation(x[indices], observed[indices])
+        got = projected_rotation(x[indices], proposed[indices])
+        if tree.parent[g] < 0:
+            require(np.linalg.norm(seen - got) < 1e-8 and
+                    np.max(abs(observed[own] - proposed[own])) < 1e-8,
+                    "base motion differs")
+            continue
+        u = x[tree.j_out[g]] - x[tree.j_in[g]]
+        u /= np.linalg.norm(u)
+        error = abs((seen - got) @ u)
+        if error > 1e-8:
+            differences[int(g)+1] = float(error)
+            if len(own) == 1 and len(children) == 2:
+                (other,) = [i for i in children if i not in pts[g]]
+                # Independent two-point minimum-norm rotation using the
+                # other child. This does not change the candidate.
+                d = x[other] - x[own[0]]
+                w = np.cross(d, v0[other] - v0[own[0]]) / (d @ d)
+                branches.append((int(g)+1, float(abs((seen - w) @ u))))
+    return differences, branches
+
+
+def compare(audit, graph, x, stage, diagnose):
     case, group, bonds, split, bases, edges = graph
     roots, tree = audit["predicted_tree"](group, bonds)
     audit["check_prediction"](roots, tree, bases, edges)
@@ -189,16 +238,21 @@ def compare(audit, graph, x, stage):
     require(sum(dofs) == tree.ndof, "component DOF mismatch")
     rows = []
     print(case, STAGES[stage][0], "dof", tree.ndof)
-    for dt in (0., DT):
+    for dt in ((0.,) if diagnose else (0., DT)):
         x0, v0, x1, v1 = reference(audit, group, bonds, roots, tree, x, stage, dt)
         if dt == 0:
             start = x0.copy(), v0.copy()
-            if stage == 0:
-                print("  wrong-base max dv", negative_control(audit, group, bonds, x0, v0, v1))
         else:
             require(np.array_equal(start[0], x0) and np.array_equal(start[1], v0),
                     "projection and step inputs differ")
         a, b = candidate(audit, tree, bonds, x0, v0, dt)
+        if dt == 0 and stage == 0:
+            distance, change = negative_control(audit, group, bonds, x0, v0, v1, b)
+            print("  default base max dv vs CNS", distance, "vs candidate", change)
+        if diagnose:
+            plan = audit["tad"].reassign_plan(tree, [(i-1, j-1) for i, j in bonds])
+            errors_by_group, branches = localize(tree, plan, x0, v0, v1, b)
+            print("  local axis differences", errors_by_group, "other child residuals", branches)
         for label, sel, ndof in zip(("A", "B", "all"), selections, dofs + [tree.ndof]):
             row = errors((x1[sel], v1[sel]), (a[sel], b[sel]), ndof)
             rows.append(row)
@@ -206,7 +260,7 @@ def compare(audit, graph, x, stage):
     return rows
 
 
-def run():
+def run(diagnose):
     require(HERE.resolve() == HERE, "linked diagnostic checkout")
     runpy.run_path(str(BASE["GA"] / "hooks/guard.py"))["check_checkout"]()
     BASE["check_scratch"]()
@@ -218,8 +272,8 @@ def run():
         graphs = list(BASE["archive"](audit, *spec))
         x = geometry(spec)
         for stage, index in enumerate((0, 0, 1, 2)):
-            rows.extend(compare(audit, graphs[index], x, stage))
-    require(len(rows) == 48, "incomplete velocity checks")
+            rows.extend(compare(audit, graphs[index], x, stage, diagnose))
+    require(len(rows) == (24 if diagnose else 48), "incomplete velocity checks")
     print("Maximum differences", np.max(rows, axis=0))
     require(not any(alarm(row) for row in rows), "velocity comparison requires review")
 
@@ -228,5 +282,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cns", action="store_true", required=True,
                         help="run the approved CPU reference checks")
-    parser.parse_args()
-    run()
+    parser.add_argument("--localize", action="store_true",
+                        help="inspect the projection only, measuring rotation at each joint")
+    run(parser.parse_args().localize)

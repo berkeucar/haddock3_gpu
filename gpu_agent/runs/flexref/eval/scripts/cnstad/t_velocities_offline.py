@@ -1,6 +1,7 @@
 """Synthetic tests of velocity measurement and alerting. No private data or CNS."""
 from pathlib import Path
 import runpy
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -74,6 +75,32 @@ class VelocityChecks(unittest.TestCase):
                 check((x, v), (x, bad), 12)
         with self.assertRaises(ValueError):
             check((x, v), (x, v[:-1]), 12)
+
+    def test_distinguish_local_rotation_from_inherited_motion(self):
+        # A singleton on the z axis with two children on orthogonal axes.
+        tree = SimpleNamespace(group=np.repeat(range(4), [3, 1, 3, 3]),
+                               order=np.arange(4), parent=np.array([-1, 0, 1, 1]),
+                               j_in=np.array([-1, 0, 3, 3]), j_out=np.array([-1, 3, 4, 7]))
+        x = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1],
+                      [1, 0, 1], [1, 1, 1], [1, 0, 2],
+                      [0, 1, 1], [0, 1, 2], [-1, 1, 1]], float)
+        plan = ([None, [3, 4], None, None], None)
+        v0 = np.zeros_like(x)
+        v0[7, 0] = -1.
+        observed = np.zeros_like(x)
+        observed[3:] = np.cross([0., 0., 1.], x[3:])
+        changes, alternatives = probe["localize"](tree, plan, x, v0, observed, np.zeros_like(x))
+        self.assertEqual(list(changes), [2])
+        self.assertAlmostEqual(changes[2], 1.)
+        self.assertEqual(alternatives[0][0], 2)
+        self.assertAlmostEqual(alternatives[0][1], 0.)
+        self.assertEqual(probe["localize"](tree, plan, x, v0, observed, observed), ({}, []))
+
+    def test_reject_unobservable_or_inconsistent_motion(self):
+        with self.assertRaises(ValueError):
+            probe["projected_rotation"](np.zeros((3, 3)), np.zeros((3, 3)))
+        with self.assertRaises(ValueError):
+            probe["projected_rotation"](np.eye(3), np.eye(3))
 
 
 if __name__ == "__main__":
