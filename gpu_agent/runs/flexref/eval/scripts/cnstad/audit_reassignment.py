@@ -2,8 +2,8 @@
 
 AI-written diagnostic for human review. Run with python3 -IB. The private
 archive is intentionally absent from Git. This script cannot issue a verdict.
-It compares two choices of root on the SAME archived joint graph, without
-claiming that the production tree builder reproduced that graph.
+It compares predicted and default roots on the same fixed group graph.
+It cannot establish that production grouping is correct.
 """
 from collections import Counter
 from pathlib import Path
@@ -21,6 +21,7 @@ DEV = GA / "runs/flexref/dev"
 FIXTURE = runpy.run_path(str(HERE / "t_reassignment_offline.py"))
 tad = FIXTURE["tad"]
 topology = FIXTURE["load"]("tad_topology")
+predict_bases = runpy.run_path(str(HERE / "cns_bases.py"))["predict_bases"]
 
 
 def require(ok, message):
@@ -34,11 +35,21 @@ def topology_dumps(text):
         header, end, _ = raw.partition("More topology information")
         require(end, "truncated tree dump")
         bases = [int(i) for i in re.findall(r"The base is group\s+(\d+)", header)]
+        counts = re.findall(r"The number of trees is\s+(\d+)", header)
+        trees = re.findall(r"Tree\s+(\d+) has\s+(\d+) chains", header)
+        require(counts == [str(len(bases))] and
+                [int(i) for i, _ in trees] == list(range(1, len(bases) + 1)),
+                "incomplete tree list")
+        chains = [int(i) for i in re.findall(r"Chain Number\s+(\d+)", header)]
+        require(all(int(count) > 0 for _, count in trees) and
+                chains == [i for _, count in trees for i in range(1, int(count) + 1)],
+                "incomplete chain list")
         edges = []
         for chain in re.split(r"Chain Number\s+\d+", header)[1:]:
             links = re.findall(r"Link\s+(\d+) is group\s+(\d+) INATM =\s*(\d+) OUTATM =\s*(\d+)", chain)
             rows = [tuple(map(int, link)) for link in links]
-            require(rows and [r[0] for r in rows] == list(range(1, len(rows) + 1)),
+            require(rows and rows[0][2] == rows[-1][3] == 0 and
+                    [r[0] for r in rows] == list(range(1, len(rows) + 1)),
                     "invalid chain sequence")
             edges.extend((a[1], b[1], a[3], b[2]) for a, b in zip(rows, rows[1:]))
         require(bases and len(set(bases)) == len(bases), "missing or duplicate base")
@@ -108,23 +119,40 @@ class FixedGroups:
         return len(self.atoms.name)
 
 
-def compare_trees(n, bonds, bases, edges):
-    """Exercise the real root chooser, holding all group assignments fixed."""
-    group = grouped(n, bonds, bases, edges)
-    ff = SimpleNamespace(top=FixedGroups(n, bonds), dihe_k=(), impr_k=())
+def predicted_tree(group, bonds):
+    """Use sizes and undirected connectivity only, with no trace labels."""
+    ff = SimpleNamespace(top=FixedGroups(len(group), bonds), dihe_k=(), impr_k=())
+    joints = [(group[i-1] - 1, group[j-1] - 1)
+              for i, j in bonds if group[i-1] != group[j-1]]
+    roots = predict_bases(np.bincount(group)[1:], joints)
 
-    def recorded_root(component):
-        hits = [b - 1 for b in bases if b - 1 in component]
-        require(len(hits) == 1, "expected one recorded root per component")
+    def predicted_root(component):
+        hits = [g for g in roots if g in component]
+        require(len(hits) == 1, "expected one predicted root per component")
         return hits[0]
 
-    ref = topology.build_tree(ff, group, base_pref=recorded_root)
+    tree = topology.build_tree(ff, group, base_pref=predicted_root)
+    require(not tree.cut and np.array_equal(tree.group + 1, group), "group mismatch")
+    # build_tree emits components in first-member order, unlike CNS.
+    require(sorted(tree.bases) == sorted(roots), "predicted root lost in tree builder")
+    return [g + 1 for g in roots], tree
+
+
+def check_prediction(roots, tree, bases, edges):
+    require(roots == bases, f"predicted bases {roots}, CNS bases {bases}")
+    actual = {(tree.parent[g] + 1, g + 1, tree.j_in[g] + 1, tree.j_out[g] + 1)
+              for g in tree.order if tree.parent[g] >= 0}
+    require(len(actual) == len(edges) and actual == set(edges), "directed joint mismatch")
+
+
+def compare_trees(n, bonds, bases, edges):
+    """Exercise both root choices, holding all group assignments fixed."""
+    group = grouped(n, bonds, bases, edges)
+    roots, ref = predicted_tree(group, bonds)
+    check_prediction(roots, ref, bases, edges)
+    ff = SimpleNamespace(top=FixedGroups(n, bonds), dihe_k=(), impr_k=())
     other = topology.build_tree(ff, group)
-    for tree in (ref, other):
-        require(not tree.cut and np.array_equal(tree.group + 1, group), "group mismatch")
-    actual = {(ref.parent[g] + 1, g + 1, ref.j_in[g] + 1, ref.j_out[g] + 1)
-              for g in ref.order if ref.parent[g] >= 0}
-    require(actual == set(edges), "directed tree does not match the dump")
+    require(not other.cut and np.array_equal(other.group + 1, group), "default group mismatch")
     sizes = Counter(group)
     for a, b in zip(ref.bases, other.bases):
         print(f"CNS root {a+1} ({sizes[a+1]} atoms)  default {b+1} ({sizes[b+1]} atoms)")
