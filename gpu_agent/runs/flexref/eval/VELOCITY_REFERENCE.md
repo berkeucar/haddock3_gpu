@@ -267,3 +267,42 @@ development attempts. Keep the original ten charges and validation intact.
 The requested memory target is below 48 GB. Define its exact measurement
 units in the prospective review before changing any frozen gate. Existing
 limits, budgets and verdicts remain in force until that revision is set up.
+
+### Full-system velocity comparison protocol
+
+This is a CPU-only numerical diagnostic for human review. The following
+choices are fixed before comparing full-system velocities. They define
+when to investigate a numerical discrepancy. They confer no scientific
+acceptance and change no campaign gate.
+
+- Use both original development models and all atoms in MTF order. Pin
+  the original coordinate files as well as the graph inputs and reference
+  executable. Use the six previously checked group partitions, explicit
+  loop cuts and bond ordering. Require identical groups, directed joints,
+  base choices and degrees of freedom for every comparison.
+- Test four separate Cartesian inputs per model. Use the first topology
+  twice at 2,000 K and the side and backbone topologies once each at
+  1,000 K. Use fixed diagnostic seeds 7243 through 7246, respectively,
+  for independent inputs at the same geometry. Use mass 100 amu and
+  the CNS x, y, z Maxwell draw order. Supply the actual CNS Cartesian
+  draws to the candidate in float64. This does not test production seed
+  progression, stage carryover or topology generation.
+- Compare projection with a CNS reassignment call at zero timestep,
+  checking that coordinates do not move. Independently repeat from the
+  same initial state for one 0.0000001 ps step, matching the small archived
+  probe. Disable forces, thermostat and periodic removal of translation
+  and rotation. Check both coordinates and velocities immediately after
+  each call. Require identical starting draws for both calls.
+- Report maximum absolute Cartesian errors separately for each component,
+  stage and observation. Investigate any velocity difference over
+  10⁻⁸ Å/ps or position difference over 10⁻¹⁰ Å. These are conservative
+  roundoff alerts for float64 fits and frame transforms on thousands of
+  vertices. The velocity alert allows roughly three orders of magnitude
+  above the small-probe error. Compare kinetic energy and effective
+  temperature from the two velocity arrays with the same unit conversion
+  and degrees of freedom, with a relative alert of 10⁻⁹. Temperature is
+  derived from the energy and provides no independent evidence.
+- Reject non-finite, incomplete or ambiguous observations. Check that
+  the comparison detects a wrong base. Report a failed diagnostic with
+  its original measurements. Do not fit a correction or adjust an alert
+  after seeing the comparisons.
