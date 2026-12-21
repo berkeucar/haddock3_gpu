@@ -102,3 +102,76 @@ between direct generalized draws and CNS reassignment remains unverified.
    a separate operator-approved ledger path and evidence directory. Do
    not reopen the old stage. Require a frozen candidate, independent
    review and authorized full validation before any new acceptance decision.
+
+## Offline findings at checkpoint 1B-D2
+
+**Production integration is blocked on the base selection rule.** A joint
+connects two groups. Choosing the base determines which group's translation
+and rotation are fitted first. Reversing the same joint can therefore change
+the velocities of both groups. The historical `t_tree.py` and `t_tree_pair.py`
+compared sorted atom pairs, losing this distinction.
+
+The diagnostic uses the archived development topology dumps in
+`dev/topo/inputs/topo_1.out`. It removes the recorded joint edges from the
+bond graph, checks the resulting group numbers against the CNS links and
+holds those groups fixed. It calls the production `build_tree` twice, once
+with the recorded bases supplied through `base_pref` and once with its
+default chooser. Each reference-directed edge must agree with the dump.
+This isolates root choice from group construction. It cannot verify the
+upstream grouping procedure.
+
+| Archived topology | CNS bases | Default bases |
+|---|---|---|
+| 1 | 1, 56 | 1, 4 |
+| 2 | 1, 80 | 1, 28 |
+| 3 | 28, 121 | 1, 69 |
+
+IDs are one-based, ordered by component. Four of six choices differ.
+In topology 3 the first CNS base has 415 atoms and the default has 1,320.
+Changing the tie-break between equal sizes cannot fix that case.
+
+The separate 127-atom development probe includes Cartesian inputs and
+outputs after one force-free step of 0.0000001 ps with temperature coupling
+off. The replay uses identical input velocities, the existing scalar
+reassignment code and the same one-step comparison point. It performs
+no new random draws. The table gives maximum absolute Cartesian velocity
+component differences in the archived velocity units.
+
+| Root for the small probe | Archived Maxwell draw (R1) | All 381 Cartesian unit inputs |
+|---|---:|---:|
+| Recorded CNS root 55 | 9.94449 × 10⁻¹² | 8.61866 × 10⁻¹³ |
+| GPU default root 3 | 84.1746 | 6.0806 |
+
+These measurements support the reconstructed projection for this small
+tree when the root is supplied. They do not validate the full-system map,
+RNG, thermostat or production trajectories. The original binary version
+has not been independently established from these private archives.
+Neither the root nor the projection has been shown to cause the historical
+score bias. The failed GPU revision drew generalized velocities directly.
+
+### Reproduction
+
+From this directory the first command uses synthetic inputs only. The
+second also requires the original private development archive and prints
+diagnostics only. Neither launches CNS, calls a scheduler or writes outputs.
+
+```bash
+export CUDA_VISIBLE_DEVICES="" OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
+python3 -IB scripts/cnstad/t_reassignment_offline.py -v
+python3 -IB scripts/cnstad/audit_reassignment.py
+```
+
+### Next scientific checkpoint
+
+Establish the general CNS base rule from an authoritative reference or
+controlled development probes. Include graphs with tied and unequal group
+sizes and changes of numbering. Reserve independent development cases to
+verify the rule, then compare full-system projections from identical
+Cartesian inputs. Do not encode observed root IDs in production. Stop if
+the evidence cannot distinguish candidate rules.
+
+For a separate flexref revision the operator has allocated 12 additional
+development attempts. Keep the original ten charges and validation intact.
+The requested memory target is below 48 GB. Define its exact measurement
+units in the prospective review before changing any frozen gate. Existing
+limits, budgets and verdicts remain in force until that revision is set up.

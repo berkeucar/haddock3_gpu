@@ -92,6 +92,24 @@ class Reassignment(unittest.TestCase):
         self.close(rates[0], [0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3])
         self.close(cartesian(system, positions, rates)[0], v)
 
+    def test_same_joint_different_base_changes_projected_translation(self):
+        # A pure translation on just one side of a hinge cannot be represented
+        # as relative rotation. The fitted base supplies the common translation.
+        _, x = branch()
+        x = x[:6]
+        v = np.zeros_like(x)
+        v[3:, 0] = 1
+        for base in (0, 1):
+            with self.subTest(base=base):
+                order = np.array([base, 1 - base])
+                tree = Tree(np.repeat([0, 1], 3), np.array([-1, base])[order],
+                            np.array([-1, base * 3])[order],
+                            np.array([-1, (1 - base) * 3])[order], order, [base])
+                system, positions, rates = project(tree, x, v)
+                self.close(rates[0], [0, 0, 0, base, 0, 0, 0])
+                expected = np.tile([base, 0, 0], (6, 1))
+                self.close(cartesian(system, positions, rates)[0], expected)
+
     def test_single_atom_reference_and_child_weights(self):
         # Characterize the candidate rule independently of actual CNS behavior.
         tree = Tree(np.array([0, 0, 0, 1, 2, 2, 3, 3]), np.array([-1, 0, 1, 1]),
