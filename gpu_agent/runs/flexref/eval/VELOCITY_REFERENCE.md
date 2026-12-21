@@ -306,3 +306,57 @@ acceptance and change no campaign gate.
   the comparison detects a wrong base. Report a failed diagnostic with
   its original measurements. Do not fit a correction or adjust an alert
   after seeing the comparisons.
+
+### Full-system comparison results
+
+**Scientific alarm.** Five of the eight development inputs exceeded the
+velocity alert at projection, before any integration. The discrepancy
+persists after one force-free step. The current scalar reconstruction
+is unsuitable for production integration pending review. This finding
+does not establish the cause of the historical score difference.
+
+The protocol was recorded in `4ac00435` and the diagnostic in `f221e10f`.
+Both models used their original coordinates with all 3,542 and 6,469
+vertices, respectively. The six graph partitions and bonds were held
+fixed as in the base audit. Each of the 16 CNS calls matched the predicted
+bases, directed joints, atom membership and expected degrees of freedom.
+Within every pair of calls the starting coordinate and Cartesian velocity
+arrays were identical. The two wrong-base controls differed from the hot
+reference by 71.33 and 65.73 Å/ps respectively. They establish sensitivity
+only, since the second model already disagrees with the predicted base.
+
+Each velocity column is the largest absolute component error in Å/ps
+for that part of the model. A and B follow the two input files in order.
+The last column is the larger of the two component-relative kinetic
+energy errors at projection. The full-system total can mask a discrepancy
+in one part. For example, in LoGi1 cool3 the relative energy error of B
+is 10.61% and that of the combined model is 0.23%.
+
+| Input | DOF | A projection | B projection | A after step | B after step | Max relative KE error |
+|---|---:|---:|---:|---:|---:|---:|
+| PeNi4 hot | 70 | 1.26e-15 | 7.55e-13 | 1.25e-15 | 8.35e-13 | 1.68e-14 |
+| PeNi4 cool1 | 70 | 9.16e-16 | 1.53e-12 | 8.60e-16 | 2.22e-12 | 1.71e-14 |
+| PeNi4 cool2 | 93 | 2.10e-13 | 9.13e-13 | 1.87e-13 | 9.13e-13 | 4.53e-14 |
+| PeNi4 cool3 | 125 | **43.9943** | 6.74e-13 | **43.9943** | 3.81e-13 | 20.16% |
+| LoGi1 hot | 135 | 9.71e-16 | **70.4427** | 9.99e-16 | **70.4427** | 0.224% |
+| LoGi1 cool1 | 135 | 1.53e-15 | **59.6125** | 1.53e-15 | **59.6125** | 4.06% |
+| LoGi1 cool2 | 207 | 3.40e-13 | **46.1065** | 3.61e-13 | **46.1065** | 12.52% |
+| LoGi1 cool3 | 277 | 2.21e-12 | **17.8985** | 3.35e-12 | **17.8985** | 10.61% |
+
+The largest position differences were 2.07e-12 Å or less at projection
+and 7.04e-6 Å after the step. The latter is consistent with the velocity
+error times the timestep. The largest relative kinetic energy and derived
+temperature errors were both 20.16%. No alert threshold was changed.
+
+The harness saves four signed digits per value through temporary
+three-decimal CNS coordinate fields, then reconstructs the vectors in
+float64. On an 11-vertex synthetic graph the bulk snapshots agreed with
+direct per-vertex CNS display at 12 decimal places to within 5e-13.
+The original registers are restored after every snapshot. No raw geometry
+or velocity files are committed.
+
+For the synthetic measurement tests, run
+`python3 -IB scripts/cnstad/t_velocities_offline.py -v`. The authorized
+reference command was `python3 -IB scripts/cnstad/probe_velocities.py --cns`
+with the CPU environment above. It reports both components and the whole
+system at both observation times. It exits unsuccessfully on an alarm.
