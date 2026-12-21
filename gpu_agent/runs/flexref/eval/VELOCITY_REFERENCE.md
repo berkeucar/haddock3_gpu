@@ -445,3 +445,79 @@ sized eight-vertex groups around one singleton produced different physical
 bases in four of ten synthetic permutations. The first-member numbering
 assumption is unsafe for arbitrary interleavings. Keep the exact topology
 checks in force and report this separately from the reference rule.
+
+### Reference selection and weighting results
+
+The rule pinned in `1efcde77` accounted for all five prior projection
+discrepancies on the two development systems. The CPU harness in
+`25042e59` passed a separate point-and-weight plan to the preserved
+scalar projection. The original plan still reproduced the same five
+alarms at both observation times. No production algorithm changed.
+
+**Independent checks.** All 32 synthetic branch controls matched the
+reference. These used new geometries and draws, two or three children,
+reordered and reversed bond records and permutations of whole groups.
+The largest velocity difference was 1.87e-12 Å/ps or less. The triangle
+check inferred the shared and unshared weights from the measured
+rotation, independently of the candidate fitter. The inferred values
+were within 1e-13 of 0.5 and 1.0 respectively. Swapping the records
+exchanged which child received the half weight.
+
+All 1,929 directed links in the 18 archived topologies agreed with both
+CNS coefficients and with the choice of shared endpoint. The audit
+matched the tree, chain and link numbers to each child. The coefficients
+were read only for checking the independently constructed plan.
+
+| CNS incoming coefficient | CNS outgoing coefficient | Links |
+|---:|---:|---:|
+| 0.5 | 0.5 | 534 |
+| 0.5 | 1.0 | 494 |
+| 1.0 | 0.5 | 494 |
+| 1.0 | 1.0 | 407 |
+
+**Full-system CPU comparisons.** The table shows the largest absolute
+velocity component error in Å/ps across both parts of each model.
+There were 16 original observations and six fresh projections. The
+fresh draws use one seed per topology. Hot and cool1 share a topology.
+
+| Input | Projection | After one step | Fresh projection |
+|---|---:|---:|---:|
+| PeNi4 hot | 7.25e-13 | 9.24e-13 | 1.16e-12 |
+| PeNi4 cool1 | 1.55e-12 | 2.20e-12 | Shared with hot |
+| PeNi4 cool2 | 8.92e-13 | 9.38e-13 | 1.12e-12 |
+| PeNi4 cool3 | 6.15e-12 | 4.31e-12 | 9.02e-12 |
+| LoGi1 hot | 2.47e-12 | 2.20e-12 | 2.25e-12 |
+| LoGi1 cool1 | 5.02e-12 | 5.07e-12 | Shared with hot |
+| LoGi1 cool2 | 1.61e-12 | 2.01e-12 | 2.01e-12 |
+| LoGi1 cool3 | 2.23e-12 | 3.28e-12 | 3.44e-12 |
+
+Across the 22 observations, maximum position error was 2.07e-12 Å or
+less. The largest relative errors for kinetic energy and derived
+temperature were below 8.83e-14. Every component stayed within the
+predeclared alerts. These comparisons cover force-free projections and
+one tiny step with fixed partitions. They do not verify production
+trajectories, explain the historical score failure or change that verdict.
+
+### Remaining numbering alarm
+
+The separate negative control uses three tied eight-point paths attached
+to a single junction. It shuffles the 25 atom IDs with seeds 0 through 9
+and varies the junction bond order. All ten have the same physical joint
+partition after accounting for the permutation. In seven cases the CNS
+group labels differed from first-member ordering. In four of those cases
+(seeds 0, 1, 4 and 8) the choice of physical base also differed. For seed
+0 both computations print root ID 3, but CNS gives that ID to a different
+group. Checking the actual joint endpoints exposes the mismatch.
+
+The numbering control reports the conflict and exits unsuccessfully.
+It does not remap inputs to make the projection checks pass. Neither
+development pair encountered this conflict. Resolve CNS group numbering
+before generalizing the base rule to arbitrarily interleaved inputs.
+Keep integration blocked pending scientific review.
+
+The additional offline tests are in `scripts/cnstad/t_reference_atoms_offline.py`.
+Running `python3 -IB scripts/cnstad/probe_references.py` with the CPU
+environment above checks only the development archives. The explicitly
+authorized CPU checks used the same command with one option at a time.
+`--controls-cns` runs synthetic branches, `--dev-cns` runs the development
+comparisons and `--numbering-cns` reproduces the separate numbering alarm.

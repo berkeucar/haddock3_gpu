@@ -1,7 +1,7 @@
 """Check the frozen diagnostic sharing hypothesis. No production changes.
 
-AI-written for human review. Only explicit --controls-cns or --dev-cns
-launches the pinned CPU binary. The default reads the private archives.
+AI-written for human review. Only explicit CNS modes launch the pinned
+CPU binary. The default reads the private archives.
 """
 import argparse
 from collections import Counter
@@ -186,6 +186,59 @@ def controls(audit):
             "control discrepancy")
 
 
+def interleaved(seed):
+    """Three tied eight-point paths and one junction. Atom IDs are one-based."""
+    original = np.repeat([1, 2, 3, 4], [8, 1, 8, 8])
+    links = [(10, 9), (9, 18)]
+    links.insert(seed % 3, (8, 9))
+    links.extend((i, i+1) for i in range(1, 25) if original[i-1] == original[i])
+    ids = np.random.default_rng(seed).permutation(len(original))
+    scrambled = np.empty_like(original)
+    scrambled[ids] = original
+    by_first = {}
+    labels = np.array([by_first.setdefault(g, len(by_first)+1) for g in scrambled])
+    return labels, [(ids[i-1]+1, ids[j-1]+1) for i, j in links]
+
+
+def physical_base(group, bonds, bases, edges):
+    """Diagnose a mismatch by endpoints. Never supply remapped IDs to the candidate."""
+    expected = {tuple(sorted((i, j))) for i, j in bonds if group[i-1] != group[j-1]}
+    actual = {tuple(sorted((i, j))) for _, _, i, j in edges}
+    require(len(edges) == 3 and expected == actual, "changed joint partition")
+    labels = {}
+    for parent, child, i, j in edges:
+        for key, atom in ((parent, i), (child, j)):
+            require(labels.setdefault(key, group[atom-1]) == group[atom-1],
+                    "inconsistent endpoint mapping")
+    require(set(labels) == set(labels.values()) == {1, 2, 3, 4}, "ambiguous group mapping")
+    (root,) = bases
+    require({child for _, child, _, _ in edges} == set(labels) - {root}, "invalid root")
+    return int(labels[root]), any(i != j for i, j in labels.items())
+
+
+def numbering(audit):
+    """Separate negative control. Any numbering mismatch still blocks comparison."""
+    changed_labels, changed_bases = [], []
+    for seed in range(10):
+        group, bonds = interleaved(seed)
+        (predicted,), _ = audit["predicted_tree"](group, bonds)
+        text = BASE["reference"](group, bonds)
+        (bases, edges), = audit["topology_dumps"](text)
+        physical, changed = physical_base(group, bonds, bases, edges)
+        try:
+            BASE["check_output"](text, group, bonds, audit)
+        except ValueError as exc:
+            if not changed or str(exc) != "CNS group numbering or direction mismatch":
+                raise
+            changed_labels.append(seed)
+        else:
+            require(not changed, "numbering mismatch went undetected")
+        if physical != predicted:
+            changed_bases.append(seed)
+    print("Numbering conflicts", changed_labels, "physical base conflicts", changed_bases)
+    require(not changed_labels and not changed_bases, "interleaved numbering requires review")
+
+
 def development(audit):
     """Reproduce the old discrepancies and test the new plan on identical inputs."""
     totals = Counter()
@@ -237,6 +290,8 @@ def run():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--controls-cns", action="store_true")
     mode.add_argument("--dev-cns", action="store_true")
+    mode.add_argument("--numbering-cns", action="store_true",
+                      help="isolate the known synthetic numbering discrepancy")
     args = parser.parse_args()
     require(HERE.resolve() == HERE, "linked diagnostic checkout")
     runpy.run_path(str(BASE["GA"] / "hooks/guard.py"))["check_checkout"]()
@@ -244,6 +299,8 @@ def run():
     audit["torch"].set_num_threads(1)
     if args.controls_cns:
         controls(audit)
+    elif args.numbering_cns:
+        numbering(audit)
     else:
         archives(audit)
         if args.dev_cns:

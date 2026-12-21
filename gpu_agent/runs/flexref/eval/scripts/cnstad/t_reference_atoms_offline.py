@@ -74,6 +74,23 @@ class ReferencePlan(unittest.TestCase):
         with self.assertRaises(ValueError):
             probe["triangle_weight"](v, v)
 
+    def test_interleaving_can_change_the_physical_base(self):
+        # CNS group numbers 1,2,3 correspond to first-member labels 3,1,2.
+        # Comparing the numeric root ID 3 alone misses this disagreement.
+        group, bonds = probe["interleaved"](0)
+        self.assertEqual(sorted(np.bincount(group)[1:]), [1, 8, 8, 8])
+        junction = np.flatnonzero(group == 4).item()+1
+        leaves = {group[a-1]: a for i, j in bonds for a, b in ((i, j), (j, i))
+                  if b == junction}
+        edges = [(3, 4, leaves[2], junction), (4, 1, junction, leaves[3]),
+                 (4, 2, junction, leaves[1])]
+        identify = probe["physical_base"]
+        self.assertEqual(identify(group, bonds, [3], edges), (2, True))
+        with self.assertRaises(ValueError):
+            identify(group, bonds, [3], edges[:-1])
+        with self.assertRaises(ValueError):
+            identify(group, bonds, [3], edges[:2] + [(4, 1, junction, leaves[1])])
+
     def test_coefficient_records_match_links_and_weights(self):
         text = """Tree 1 has 2 chains
 Chain Number 1
