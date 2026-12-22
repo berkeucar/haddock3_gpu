@@ -39,11 +39,11 @@ class Diagnostic(unittest.TestCase):
         # Seed 0 has a three-cycle in the label permutation. Original CNS
         # labels 1,2,3 designate first-member groups 3,1,2 respectively.
         group, bonds = numbering["REF"]["interleaved"](0)
-        roots, old = audit["predicted_tree"](group, bonds)
-        new_roots, new = audit["predicted_tree"](group, bonds, numbering=numbering["number_groups"])
+        roots = audit["predicted_roots"](group, bonds)
+        new_roots, new = audit["predicted_tree"](group, bonds)
         self.assertEqual(roots, [3])
         self.assertEqual(new_roots, roots)
-        np.testing.assert_array_equal(old.group == 2, group == 3)
+        self.assertFalse(np.array_equal(new.group == 2, group == roots[0]))
         np.testing.assert_array_equal(new.group == 2, group == 2)
         np.testing.assert_array_equal(new.parent, [3, 3, -1, 2])
         np.testing.assert_array_equal(new.group + 1, np.array([0, 2, 3, 1, 4])[group])
@@ -51,8 +51,9 @@ class Diagnostic(unittest.TestCase):
         leaves = {group[i-1]: i for a, b in bonds for i, j in ((a, b), (b, a)) if j == center}
         edges = [(3, 4, leaves[2], center), (4, 1, center, leaves[3]), (4, 2, center, leaves[1])]
         audit["check_prediction"](new_roots, new, [3], edges)
-        with self.assertRaises(ValueError):
-            audit["check_prediction"](roots, old, [3], edges)
+        old_edges = [(3, 4, leaves[3], center), (4, 1, center, leaves[1]), (4, 2, center, leaves[2])]
+        with self.assertRaisesRegex(ValueError, "directed joint mismatch"):
+            audit["check_prediction"](new_roots, new, [3], old_edges)
         with self.assertRaisesRegex(ValueError, "numbering"):
             audit["grouped"](len(group), bonds, roots, edges)
 

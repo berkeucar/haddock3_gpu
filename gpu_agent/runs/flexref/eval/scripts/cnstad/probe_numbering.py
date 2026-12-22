@@ -16,7 +16,6 @@ HERE = Path(__file__).absolute().parent
 REF = runpy.run_path(str(HERE / "probe_references.py"))
 BASE = REF["BASE"]
 require = BASE["require"]
-number_groups = runpy.run_path(str(HERE / "cns_numbering.py"))["number_groups"]
 
 
 def observed_ids(components, bases, edges):
@@ -78,7 +77,7 @@ def independent(seed):
 
 
 def verify(audit, partition, bonds, archived=None):
-    roots, tree = audit["predicted_tree"](partition, bonds, numbering=number_groups)
+    roots, tree = audit["predicted_tree"](partition, bonds)
     plan = REF["reference_plan"](tree, [(a-1, b-1) for a, b in bonds])
     if archived is None:
         text = BASE["reference"](partition, bonds)
@@ -96,7 +95,7 @@ def verify(audit, partition, bonds, archived=None):
 
     physical = members(actual, bases)
     require(members(tree.group + 1, roots) == physical, "physical base differs")
-    previous, _ = audit["predicted_tree"](pieces, bonds)
+    previous = audit["predicted_roots"](pieces, bonds)
     return Counter(graphs=1, groups=tree.ngroups, bases=len(bases), joints=len(edges),
                    old_label_errors=int(not np.array_equal(pieces, actual)),
                    old_base_errors=int(members(pieces, previous) != physical))

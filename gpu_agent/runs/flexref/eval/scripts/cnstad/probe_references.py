@@ -221,7 +221,8 @@ def numbering(audit):
     changed_labels, changed_bases = [], []
     for seed in range(10):
         group, bonds = interleaved(seed)
-        (predicted,), _ = audit["predicted_tree"](group, bonds)
+        # Keep the first-member counterfactual independent of the native builder.
+        (predicted,) = audit["predicted_roots"](group, bonds)
         text = BASE["reference"](group, bonds)
         (bases, edges), = audit["topology_dumps"](text)
         physical, changed = physical_base(group, bonds, bases, edges)

@@ -20,10 +20,12 @@ Rules:
      (this is what keeps peptide bonds planar outside the explicit groups);
 4. groups = connected components of the atom graph after deleting joint bonds;
 5. a joint that would close a loop is cut (the bond stays an energy term).
+6. number the final groups in CNS surviving-label order before rooting.
 """
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
+from operator import index
 
 import numpy as np
 
@@ -146,7 +148,7 @@ def _torsiontop_static(top):
 class Tree:
     """Torsion tree(s) over rigid groups.
 
-    group[i]       group index of atom i
+    group[i]       zero-based CNS group index of atom i
     parent[g]      parent group (-1 for a base)
     j_in[g]        atom of the PARENT group on the joint bond (axis start)
     j_out[g]       atom of group g on the joint bond (axis end)
@@ -182,13 +184,55 @@ class Tree:
         return d
 
 
+def _number_groups(partition, neighbors, cutset):
+    """Return zero-based CNS IDs for the final rigid components.
+
+    Atoms are visited by index, higher neighbors in MTF record order.
+    When two provisional labels meet, the higher neighbor keeps its label.
+    A directed union implements CNS's global replacement, including when
+    several merges happen at one atom. See VELOCITY_REFERENCE.md.
+    """
+    labels = [-1] * len(partition)
+    parent = []
+
+    def survivor(label):
+        while parent[label] != label:
+            parent[label] = parent[parent[label]]
+            label = parent[label]
+        return label
+
+    for i, adjacent in enumerate(neighbors):
+        if labels[i] < 0:
+            labels[i] = len(parent)
+            parent.append(labels[i])
+        for j in adjacent:
+            if j <= i or partition[i] != partition[j] or (i, j) in cutset:
+                continue
+            if labels[j] < 0:
+                labels[j] = labels[i]
+            else:
+                parent[survivor(labels[i])] = survivor(labels[j])
+
+    live = [k for k, p in enumerate(parent) if k == p]
+    if len(live) != len(set(partition)):
+        raise ValueError("disconnected rigid group after loop cuts")
+    compact = {label: g for g, label in enumerate(live)}
+    return np.array([compact[survivor(label)] for label in labels], dtype=int)
+
+
 def build_tree(ff, fixlab, kdihmax=23.0, base_pref=None):
     """Groups, joints and trees from the force field topology and the fix
     group labels of torsiontop_groups."""
     top = ff.top
     n = len(top)
+    if not n:
+        raise ValueError("empty torsion topology")
+    # Keep both endpoint lists in input order for CNS group numbering.
     nbr = [[] for _ in range(n)]
     for a, b in top.bonds:
+        a, b = index(a), index(b)
+        if not (0 <= a < n and 0 <= b < n) or a == b or b in nbr[a]:
+            raise ValueError("invalid or duplicate bond")
         nbr[a].append(b)
         nbr[b].append(a)
     stiff = set()
@@ -310,19 +354,15 @@ def build_tree(ff, fixlab, kdihmax=23.0, base_pref=None):
             else:
                 keep.append((a, b))
         joints = keep
-    # groups numbered by their lowest atom index (CNS numbering)
-    first_atom = {}
-    for i in range(n):
-        first_atom.setdefault(find(i), i)
-    roots = sorted(first_atom, key=first_atom.get)
-    gid = {r: k for k, r in enumerate(roots)}
-    group = np.array([gid[find(i)] for i in range(n)])
-    G = len(roots)
+    # Label the final partition once. All joint and base indices below
+    # use these IDs, including the IDs exposed to a base_pref callback.
+    group = _number_groups([find(i) for i in range(n)], nbr, cutset)
+    size = np.bincount(group)
+    G = len(size)
     adj = defaultdict(list)
     for a, b in joints:
         adj[group[a]].append((group[b], a, b))
         adj[group[b]].append((group[a], b, a))
-    size = np.bincount(group, minlength=G)
     parent = np.full(G, -2)
     j_in = np.full(G, -1)
     j_out = np.full(G, -1)
