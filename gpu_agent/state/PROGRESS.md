@@ -1329,3 +1329,11 @@ development schedule and original 64 starts per pair. The offline
 suite passed 107 tests. A separate Codex review found no blocker to
 development testing. See the [correction](../runs/flexref_v2/eval/NEIGHBOR_REVIEW.md).
 This is allocation two of at most four for this investigation.
+
+## 2026-12-22 — flexref_v2 try 4 result
+
+Job `9986771` completed with all 128 outputs. Each development batch
+completed 36,000 accepted TAD force evaluations at displacements of
+0.5 Å or less. The driver discarded and recomputed 913 and 949 steps,
+including two proposals above 1 Å per batch. Peak usage was 7,178 MiB
+on the larger batch. No gate verdict for this job.

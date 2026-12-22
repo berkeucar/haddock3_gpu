@@ -1,0 +1,34 @@
+{
+ "window": [
+  -Infinity,
+  Infinity
+ ],
+ "devices_filter": [
+  "1",
+  "2"
+ ],
+ "gpus": {
+  "1": {
+   "name": "NVIDIA RTX A6000",
+   "uuid": "GPU-27c94574-81eb-5f55-d517-a5245ee2bea3",
+   "samples": 915,
+   "util_median": 0.0,
+   "util_mean": 30.495081967213114,
+   "frac_samples_ge70": 0.32131147540983607,
+   "mem_peak_mib": 4684.0,
+   "mem_total_mib": 49140.0
+  },
+  "2": {
+   "name": "NVIDIA RTX A6000",
+   "uuid": "GPU-30252a86-897d-f967-b348-e112ec95ec76",
+   "samples": 915,
+   "util_median": 99.0,
+   "util_mean": 87.44371584699454,
+   "frac_samples_ge70": 0.8852459016393442,
+   "mem_peak_mib": 7178.0,
+   "mem_total_mib": 49140.0
+  }
+ },
+ "util_median_over_job_gpus": 49.5,
+ "mem_peak_mib_max": 7178.0
+}

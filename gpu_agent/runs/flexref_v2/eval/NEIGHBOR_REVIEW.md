@@ -85,6 +85,40 @@ growth and reuse, and recovery of positions and velocities through
 rejection and subsequent acceptance. A separate Codex reviewer checked
 the code. Human scientific review is still required.
 
+## Try 4 exercised the correction on both GPUs
+
+[Job 9986771](../try_004_20261222-002128/cmd.sh) completed in 15 min
+19 s, exit `0:0`. It ran the code at `3466b1cc` without the try 3
+probe. Both 64-model batches used the same starts and seeds as try 2.
+All 128 outputs passed the runner's completeness and identity checks.
+The upstream analysis warnings persisted outside the flexref module.
+
+| Development pair | Accepted TAD force evaluations | Max accepted displacement | Recomputed steps | Rejected proposals over 1 Å | Max proposed displacement |
+|---|---:|---:|---:|---:|---:|
+| PeNi4 vs ompC | 36,000 | 0.49999916 Å | 913 | 2 | 1.444873 Å |
+| LoGi1 vs sltY | 36,000 | 0.49999376 Å | 949 | 2 | 1.269175 Å |
+
+Each batch completed 12,000 integration steps, with 41 graph captures
+and 400 additional minimization evaluations. Neither batch had a
+periodic boundary violation. All accepted force positions satisfied
+the 0.5 Å bound. This checks the geometric safeguard. Try 4 did not
+independently enumerate every possible pair at every force evaluation.
+
+| Development pair | Module time | Median GPU use | Sampled peak |
+|---|---:|---:|---:|
+| PeNi4 vs ompC | 333.218 s | 97% | 4,684 MiB |
+| LoGi1 vs sltY | 867.899 s | 99% | 7,178 MiB |
+
+Module windows use each assigned RTX A6000's 1 Hz measurements.
+These development measurements cannot establish Gate 2 performance
+or Gate 3 equivalence.
+
+| Record | SHA-256 |
+|---|---|
+| Try 4 `dynamics.json` | `eeb46065b9325ef4682cb32cf057347219e61b12a6a7c7c19e2032a5124e5e04` |
+| PeNi4 `run/log` | `f32cd31772ac9a29d7f77fe68ee1674fde3dcb237eaaa90f84a1ca7330ecc1d7` |
+| LoGi1 `run/log` | `9d50f1e0de0bad22158944278a74d1b52de62159d52e757bcb21b7a1899f0f53` |
+
 ## For human review
 
 This is an engineering diagnostic on the two development pairs. The

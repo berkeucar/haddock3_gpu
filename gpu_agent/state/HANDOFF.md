@@ -1,5 +1,13 @@
 # Handoff
 
+## 2026-12-22 — corrected dynamics completed
+
+Slurm and the ledger confirm execution of try 4. Both development
+batches stayed within the displacement bound at all accepted TAD force
+positions. [Details](../runs/flexref_v2/eval/NEIGHBOR_REVIEW.md).
+The next approved development check is fresh Gate 1 parity on the same
+source tree. No validation authorization.
+
 ## 2026-12-22 — try 4 checks the corrected dynamics
 
 Job `9986771` uses `3466b1cc` on the two development pairs, in
