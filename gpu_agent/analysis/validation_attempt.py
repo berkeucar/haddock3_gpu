@@ -15,7 +15,6 @@ sys.path.insert(0, str(GA / "hooks"))
 import guard
 from flexref_revision import parity_pass
 from model_identity import read_model
-
 from parity_attempt import MODULE
 ORIGINAL_STEP = {"emref": "05_emref", "flexref": "03_flexref"}
 EXPECTED_MODELS = 400  # STATS_PLAN §§2–3, before the common-start intersection.
@@ -93,8 +92,7 @@ def outputs(root, index, attempt):
         require(len(times) == 2 and re.fullmatch(r"start \d+ gpu " + re.escape(assigned[p]), times[0])
                 and re.fullmatch(r"end \d+ rc 0", times[1]), f"{p}: missing or failed worker")
         log = fresh(run / "log", start)
-        if module == "flexref":
-            require("[gpu]" in log.read_text(), f"{p}: missing GPU execution log")
+        require("[gpu]" in log.read_text(), f"{p}: missing GPU execution log")
         # --extend-run renumbers prepared folders, including 02_seletop.
         selected = [d for d in run.glob("*_seletop") if re.fullmatch(r"0*2_seletop", d.name)]
         require(len(selected) == 1, f"{p}: missing or ambiguous seletop step")
@@ -119,11 +117,12 @@ def outputs(root, index, attempt):
                 and sorted(found) == sorted(names), f"{p}: incomplete or ambiguous model output")
         expected = dict(zip(names, origins))
         for file, name in zip(files, found):
-            read_model(file, expected=expected[name])
-        if module == "flexref":
-            seeds = {name: int(row["seed"]) for name, row in zip(starts, prepared)}
-            require(all(m["seed"] == seeds[origin] for m, origin in zip(models, origins)),
-                    f"{p}: output seed mismatch")
+            record, ca = read_model(file, expected=expected[name])
+            require("score" in record and "air" in record and len(ca["A"]) >= 3 and len(ca["B"]) >= 1,
+                    f"{p}: incomplete measurements or coordinates in {name}")
+        seeds = {name: int(row["seed"]) for name, row in zip(starts, prepared)}
+        require(all(type(m.get("seed")) is int and m["seed"] == seeds[origin]
+                    for m, origin in zip(models, origins)), f"{p}: output seed mismatch")
     return steps
 
 
@@ -160,6 +159,9 @@ def verify(root, attempt, target=None):
     jid, number = confirmed_job(root, attempt, target)
     evidence = json.loads(fresh(root / "validated_inputs.json", 0).read_text())
     require(evidence["job"] == jid and evidence["number"] == number, "wrong input provenance")
+    job = json.loads((GA / "state/ledger.json").read_bytes())["jobs"][jid]
+    if job.get("result") == "success":
+        require(job.get("validation_inputs") == evidence, "changed validation receipt")
     module = MODULE[root.parent.name]
     require(evidence.get("development_input") == attempt["development_input"],
             "wrong development evidence")
@@ -179,8 +181,10 @@ def verify(root, attempt, target=None):
             directory = base / f"validation_{number:03d}"
             path = directory / f"{gate}.json"
             require(path.resolve() == path and path.is_file(), f"missing {module} {gate} evidence")
-            record = json.loads(path.read_text())
-            require(record.get("stage") == module and record.get("mode") == gate
+            payload = path.read_bytes()
+            record = json.loads(payload)
+            require(job.get("gate_reports", {}).get(gate) == hashlib.sha256(payload).hexdigest()
+                    and record.get("stage") == module and record.get("mode") == gate
                     and record.get("verdict") == "PASS"
                     and record.get("validation_inputs") == evidence,
                     f"{module} {gate} lacks a matching PASS")

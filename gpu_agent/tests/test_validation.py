@@ -1,5 +1,6 @@
 """Offline evaluator and collector tests. Only generated tables in temporary trees."""
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -245,13 +246,15 @@ class Validation(unittest.TestCase):
         self.assertEqual(old.read_text(), "historical evidence")
         self.assertFalse((self.root / "stats.md").exists())
 
-    def gate_fixture(self, module):
+    def gate_fixture(self, module, bad_bsa=False):
         # Run the generated shell job in an isolated checkout with fake workers,
         # and feed known tables through the real preflight and both gate CLIs.
         fixture = load(GA / "tests/test_takeover.py").Takeover()
         self.addCleanup(fixture.doCleanups)
         fixture.setUp()
         fixture.env.update(OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
+        if bad_bsa:
+            fixture.env["BAD_BSA"] = "yes"
         attempt = fixture.validation_fixture(module, before_parity=True)
         analysis = fixture.ga / "analysis"
         shutil.copy(GA / "analysis/evaluate.py", analysis)
@@ -295,6 +298,16 @@ elif not out.exists():
         self.assertIn("execution success first", fixture.call(*gate2, out, code=1))
         self.assertFalse(out.exists())
         fixture.ledger("job-result", "321", "success")
+        receipt = attempt / "validated_inputs.json"
+        original_receipt = receipt.read_bytes()
+        original_table = perf.read_bytes()
+        perf.write_bytes(original_table + b"\n")
+        altered = json.loads(original_receipt)
+        altered["hashes"]["perf_input.csv"] = hashlib.sha256(perf.read_bytes()).hexdigest()
+        receipt.write_text(json.dumps(altered))
+        self.assertIn("changed validation receipt", fixture.call(*gate2, out, code=1))
+        perf.write_bytes(original_table)
+        receipt.write_bytes(original_receipt)
         self.assertIn("missing emref perf", fixture.call(*gate3, out, code=1))
         self.assertFalse(out.exists())
         fixture.call(*gate2, out)
@@ -401,6 +414,31 @@ elif not out.exists():
             self.assertEqual(result.exception.code, 1)
             self.assertEqual(json.loads((out / "parity.json").read_text())["verdict"], "FAIL")
 
+    def test_no_handwritten_or_relabeled_pass_even_with_matching_development_input(self):
+        fixture, dev, cli = self.gate_fixture("flexref", bad_bsa=True)
+        path = fixture.state / "ledger.json"
+        job = json.loads(path.read_bytes())["jobs"]["320"]
+        out = dev.parent / "eval/try_001"
+        out.mkdir(parents=True)
+        report = out / "parity.json"
+        fake = dict(stage="flexref", mode="parity", verdict="PASS",
+                    development_input=job["development_input"])
+        report.write_text(json.dumps(fake))
+        submit = ("can-submit", "flexref_v2", "validation")
+        self.assertIn("matching PASS", fixture.ledger(*submit, code=1))
+        report.unlink()
+        gate = (*cli, "parity", "--parity", dev / "parity.csv", "--out", out)
+        fixture.call(*gate, code=1)
+        failed = json.loads(report.read_bytes())
+        self.assertEqual(failed["verdict"], "FAIL")
+        failed["verdict"] = "PASS"
+        report.write_text(json.dumps(failed))
+        self.assertIn("matching PASS", fixture.ledger(*submit, code=1))
+        report.unlink()
+        (out / "parity.md").unlink()
+        self.assertIn("refusing to repeat", fixture.call(*gate, code=1))
+        self.assertFalse(report.exists())
+
     def test_flexref_revision_requires_its_own_three_gates(self):
         fixture, dev, cli = self.gate_fixture("flexref")
         ledger = fixture.state / "ledger.json"
@@ -459,6 +497,8 @@ elif not out.exists():
         self.assertEqual(after["stages"]["flexref_v2"]["status"], "passed")
         self.assertEqual(after["stages"]["emref"]["status"], "paused")
         self.assertEqual(after["stages"]["flexref"], old["stages"]["flexref"])
+        digest = hashlib.sha256((dev.parent / "eval/try_001/parity.json").read_bytes()).hexdigest()
+        old["jobs"]["320"]["gate_reports"] = {"parity": digest}
         self.assertEqual({k: after["jobs"][k] for k in old["jobs"]}, old["jobs"])
         self.assertEqual((prior / "stats.json").read_text(), '{"verdict":"FAIL"}')
 

@@ -161,6 +161,36 @@ def holm(ps):
     return adj
 
 
+def check_repeat(job, mode):
+    # Removing the report files must not reopen a gate.
+    if mode in job.get("gate_reports", {}):
+        sys.exit(f"refusing to repeat {mode} for this attempt")
+
+
+def record_gate(mode, extra, payload):
+    """Pin the exact report bytes once, including failures and review outcomes.
+
+    Only the authorized refinement CLIs supply a verified job. No new
+    ledger command accepts an externally supplied report or verdict.
+    """
+    key = "development_input" if mode == "parity" else "validation_inputs"
+    evidence = extra.get(key, {})
+    if "job" not in evidence:
+        return
+    sys.path[:0] = [str(GA / "hooks"), str(GA / "bin")]
+    import guard
+    if guard.blockers():
+        sys.exit("campaign paused or approval pending, report unverified")
+    from ledger import edit_ledger
+    with edit_ledger() as data:
+        job = data["jobs"][evidence["job"]]
+        check_repeat(job, mode)
+        if (job.get("result") != "success" or job.get(key) != evidence
+                or data["stages"][job["stage"]]["status"] != "active"):
+            sys.exit("changed gate inputs, report unverified")
+        job.setdefault("gate_reports", {})[mode] = hashlib.sha256(payload).hexdigest()
+
+
 def write(out, mode, verdict, rows, extra):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -178,8 +208,10 @@ def write(out, mode, verdict, rows, extra):
         md += ["", "(no rows)"]
     with (out / f"{mode}.md").open("x") as report:
         report.write("\n".join(md) + "\n")
-    with (out / f"{mode}.json").open("x") as report:
-        json.dump(res, report, indent=1, default=float)
+    payload = json.dumps(res, indent=1, default=float).encode()
+    with (out / f"{mode}.json").open("xb") as report:
+        report.write(payload)
+    record_gate(mode, extra, payload)
     print("\n".join(md))
     sys.exit({"PASS": 0, "FAIL": 1, "REVIEW": 2}[verdict])
 
@@ -271,7 +303,8 @@ def cmd_parity(a):
     check_rows(df, ["pair", "model", "term"], ["cns", "gpu"])
     held = set(panel("validation_pairs.txt")) & set(df.pair)
     if held:
-        write(a.out, "parity", "FAIL", [], dict(reason=f"uses held-out pairs {sorted(held)}"))
+        write(a.out, "parity", "FAIL", [], dict(stage=a.stage, reason=f"uses held-out pairs {sorted(held)}",
+                                                **getattr(a, "evidence", {})))
     if a.stage in ("flexref", "emref"):
         dev = panel("dev_pairs.txt")
         terms = set(PARITY_TERMS[a.stage])
@@ -369,6 +402,7 @@ def verify_refinement_parity(a):
         sys.exit(f"cannot verify {a.stage} development input: {exc}")
     if Path(a.parity).absolute() != path or Path(a.out).absolute() != out:
         sys.exit(f"expected {path} and reports in {out}")
+    check_repeat(data["jobs"][evidence["job"]], a.mode)
     a.parity = io.BytesIO(payload)
     a.evidence = {"development_input": evidence}
 
@@ -394,6 +428,8 @@ def verify_attempt(a):
     out = GA / "runs" / stage / "eval" / f"validation_{evidence['number']:03d}"
     if Path(a.out).absolute() != out or out.resolve() != out:
         sys.exit(f"{a.stage} reports must use {out}")
+    data = json.loads((GA / "state/ledger.json").read_bytes())
+    check_repeat(data["jobs"][evidence["job"]], a.mode)
     if any((out / f"{a.mode}.{ext}").exists() for ext in ("md", "json")):
         sys.exit(f"refusing to repeat {a.mode} for this attempt")
     # Parse precisely the bytes checked here, even if the CSV later changes.
@@ -430,7 +466,8 @@ def main():
     except (ValueError, KeyError, OSError) as exc:
         if a.mode == "check-inputs":
             sys.exit(f"invalid inputs: {exc}")
-        write(a.out, a.mode, "FAIL", [], dict(stage=a.stage, reason=str(exc), complete=False))
+        write(a.out, a.mode, "FAIL", [], dict(stage=a.stage, reason=str(exc), complete=False,
+                                            **getattr(a, "evidence", {})))
 
 
 if __name__ == "__main__":

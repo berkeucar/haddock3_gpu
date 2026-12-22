@@ -238,6 +238,7 @@ def validation_inputs(jid, job, *target):
     evidence = json.loads(result.stdout)
     if evidence["job"] != jid or evidence["number"] != job["n"]:
         die("validation job or attempt mismatch")
+    return evidence
 
 
 def require_validation_pass(d, stage):
@@ -337,7 +338,7 @@ def cmd_job_result(a):
                                  or job.get("acct_exit") != "0:0"):
             die("success requires confirmed zero-exit accounting, reconcile first")
         if res == "success" and job["stage"] in VALIDATORS and job["kind"] == "validation":
-            validation_inputs(jobid, job)
+            job["validation_inputs"] = validation_inputs(jobid, job)
         if res == "success" and job.get("parity_worker"):
             try:
                 job["development_input"], _ = verify_completion(jobid, job)

@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 
-from parity_attempt import MODULE, verify_completion
+from parity_attempt import MODULE, digest, verify_completion
 
 GA = Path(os.path.abspath(__file__)).parents[1]
 REVISION = "flexref_v2"
@@ -62,8 +62,11 @@ def parity_pass(data, stage=REVISION):
     report = out / "parity.json"
     if report.is_symlink() or not report.is_file():
         raise ValueError(f"missing {module} parity report")
-    record = json.loads(report.read_text())
-    if (record.get("stage") != module or record.get("mode") != "parity"
+    payload = report.read_bytes()
+    record = json.loads(payload)
+    job = data["jobs"][evidence["job"]]
+    if (job.get("gate_reports", {}).get("parity") != digest(payload)
+            or record.get("stage") != module or record.get("mode") != "parity"
             or record.get("verdict") != "PASS" or record.get("development_input") != evidence):
         raise ValueError(f"{module} parity lacks a matching PASS")
     return evidence

@@ -584,12 +584,20 @@ elif sys.argv[1] == "-c":
     step.mkdir()
     models = [dict(file_name=f"dummy_{i}.pdb", ori_name=f"start_{i}.pdb", seed=i)
               for i in range(count)]
+    if pair == os.getenv("BAD_SEED"):
+        models[0].pop("seed")
     (step / "io.json").write_text(json.dumps({"output": models}))
-    Path("run/log").write_text("[gpu] dummy output")
+    Path("run/log").write_text("no device" if pair == os.getenv("NO_GPU_LOG") else "[gpu] dummy output")
+    body = ("REMARK HADDOCK score: 3\nREMARK energies: 0,0,0,0,0,0,0,4\n"
+            "ATOM      1  CA  DUM A   1       0.000   0.000   0.000\n"
+            "ATOM      2  CA  DUM A   2       0.000   0.000   1.000\n"
+            "ATOM      3  CA  DUM A   3       0.000   1.000   0.000\n"
+            "ATOM      4  CA  DUM B   1       1.000   1.000   1.000\n")
     for i, model in enumerate(models):
         if i or pair != os.getenv("MISSING_OUTPUT"):
+            remark = f"REMARK initial structure 1 - ../2_seletop/{model['ori_name']}\n"
             (step / model["file_name"]).write_text(
-                f"REMARK initial structure 1 - ../2_seletop/{model['ori_name']}\n")
+                remark if i == 0 and pair == os.getenv("TRUNCATED") else remark + body)
 else:
     raise SystemExit(9)
 """)
@@ -637,7 +645,9 @@ def main(argv):
             writer.writerow(["pair", "model", "term", "cns", "gpu"])
             for i in models:
                 for term in "bonds angles improper dihe vdw elec air desolv bsa score".split():
-                    writer.writerow([pair, i, term, i, i])
+                    ref = 1000 + i if term == "bsa" else i
+                    delta = 6 if term == "bsa" and os.getenv("BAD_BSA") else 0
+                    writer.writerow([pair, i, term, ref, ref + delta])
     return 0
 """)
         self.call("git", "add", "src")
@@ -661,9 +671,15 @@ def main(argv):
             return dev
         out = dev.parent / "eval/try_001"
         out.mkdir(parents=True)
-        job = json.loads((self.state / "ledger.json").read_bytes())["jobs"]["320"]
+        ledger = self.state / "ledger.json"
+        data = json.loads(ledger.read_bytes())
+        job = data["jobs"]["320"]
         (out / "parity.json").write_text(json.dumps(dict(
             stage=module, mode="parity", verdict="PASS", development_input=job["development_input"])))
+        # Stub both sides of evaluator publication in the controller-only
+        # fixtures. test_validation exercises publication by the real CLI.
+        job["gate_reports"] = {"parity": hashlib.sha256((out / "parity.json").read_bytes()).hexdigest()}
+        ledger.write_text(json.dumps(data))
         return self.submit_validation(module)
 
     def submit_validation(self, module):
@@ -835,6 +851,27 @@ def main(argv):
         root = self.validation_fixture()
         self.env["FAKE_MODELS"] = "1"
         self.assertIn("prepared inputs", self.call("bash", root / "job.sbatch", code=1))
+        self.assertFalse((root / "complete.json").exists())
+
+    def test_remark_only_model_fails_inside_allocation(self):
+        root = self.validation_fixture()
+        self.env["TRUNCATED"] = "pair00"
+        self.assertIn("incomplete measurements", self.call("bash", root / "job.sbatch", code=1))
+        self.assertFalse((root / "complete.json").exists())
+
+    def test_emref_requires_gpu_log_and_seed(self):
+        root = self.validation_fixture()
+        self.env["BAD_SEED"] = "pair00"
+        self.env["NO_GPU_LOG"] = "pair00"
+        self.assertIn("missing GPU", self.call("bash", root / "job.sbatch", code=1))
+        (root / "pair00/run/log").write_text("[gpu] dummy")
+        verify = [sys.executable, "-IB", self.scripts / "em_attempt.py", "finish", root]
+        self.assertIn("seed mismatch", self.call(*verify, code=1))
+        model = root / "pair00/run/3_emref/io.json"
+        data = json.loads(model.read_text())
+        data["output"][0]["seed"] = 100
+        model.write_text(json.dumps(data))
+        self.assertIn("seed mismatch", self.call(*verify, code=1))
         self.assertFalse((root / "complete.json").exists())
 
     def test_renumbering_and_unique_prepared_and_output_identities(self):

@@ -57,7 +57,8 @@ def artifacts(root, module):
             if path.is_symlink():
                 raise ValueError("linked calculation artifact")
             if path.is_file():
-                hashes[str(path.relative_to(root))] = digest(regular(path))
+                # A genuinely empty restraint table is a supported input.
+                hashes[str(path.relative_to(root))] = digest(path.read_bytes())
         reader = csv.reader(io.StringIO(regular(work / "terms.csv").decode()))
         if next(reader, None) != HEADER:
             raise ValueError("invalid parity header")
