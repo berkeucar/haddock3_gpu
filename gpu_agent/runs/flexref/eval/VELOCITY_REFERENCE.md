@@ -12,7 +12,9 @@ is at `1d60d334`. Its velocity code matches the failed run's revision
 `af718df`. The shared files `batch_pot.py`, `energy.py`, `kernels_triton.py`
 and `parity.py` changed in the meantime. Compare implementations on the
 same revision with identical inputs when isolating a velocity effect.
-The score difference remains unexplained.
+The score difference remains unexplained. The earlier checkpoints below
+describe their respective revisions. See [integration of CNS base
+selection](#integration-of-cns-base-selection) for the current tree builder.
 
 ## What the reference scripts specify
 
@@ -71,7 +73,7 @@ child's joint atom.
 
 The small-system mapping reported in [TAD_NOTES.md](TAD_NOTES.md) does
 not establish the base selection rule for all components. In particular,
-`tad_topology.build_tree` defaults to the largest group, breaking ties by
+`tad_topology.build_tree` originally chose the largest group, breaking ties by
 lowest index. A match of undirected joint sets alone cannot establish
 the base, parent direction, atom order or reference weights. Check these
 before interpreting a velocity mismatch. The older claim of equivalence
@@ -106,7 +108,7 @@ between direct generalized draws and CNS reassignment remains unverified.
 ## Offline findings at checkpoint 1B-D2
 
 **The diagnostic now predicts the CNS bases on the tested development
-graphs.** Production still uses its original default. A joint
+graphs.** At this checkpoint production used its original default. A joint
 connects two groups. Choosing the base determines which group's translation
 and rotation are fitted first. Reversing the same joint can therefore change
 the velocities of both groups. The historical `t_tree.py` and `t_tree_pair.py`
@@ -118,7 +120,7 @@ bond graph, checks the resulting group numbers against the CNS links and
 holds those groups fixed. The investigation at `3cdf4811` supplied recorded
 bases through `base_pref`. The replay at `ddac1e3e` instead predicts the
 bases from the undirected graph before comparing them to the trace. It
-also runs the production `build_tree` with its default chooser. Each
+also exercises the original largest-group chooser as a control. Each
 predicted directed edge must agree with the dump.
 This isolates root choice from group construction. It cannot verify the
 upstream grouping procedure.
@@ -235,7 +237,7 @@ possible CNS edge case.
 ### Reproduction
 
 Run from this directory. The first three commands after the environment
-setup exercise 16 synthetic tests. The last two read private development
+setup exercise synthetic tests. The last two read private development
 archives. None launches CNS or accesses the scheduler.
 
 ```bash
@@ -252,15 +254,15 @@ The separately authorized reference command was
 single-threaded CPU checks in temporary directories under the private
 development archive. It requires the paused checkout.
 
-### Next scientific checkpoint
+### Scientific checkpoint after the initial CPU controls
 
-Keep the candidate in diagnostics pending review. In any future single-model
-integration, choose bases across the whole forest before calling a
-per-component traversal. The current builder stores components in first-member
-order. The audit checks CNS selection order separately, then verifies each
-predicted base and all directed joints in the builder. Preserve an explicit
-mapping between base order and generalized velocity slots. The control
-results do not establish equivalence of full-system velocity assignments.
+At this checkpoint the candidate remained in diagnostics pending review.
+The builder stored components in first-member order. The audit checked CNS
+selection order separately, then verified each predicted base and all
+directed joints in the builder. Integration required choosing bases across
+the whole forest before traversal and preserving the mapping between base
+order and generalized velocity slots. The control results alone could
+not establish equivalence of full-system velocity assignments.
 Agree on units, dump timing and numerical tolerances before comparing
 identical Cartesian inputs through projection and the first step on the
 full development trees. The cause of the prior Gate 3 failure remains open.
@@ -640,9 +642,45 @@ python3 -IB scripts/cnstad/probe_references.py
 ### For human review
 
 Review the directed merges and compaction in `_number_groups` against
-the CNS evidence above. Production still chooses the largest group per
-component and breaks ties by lowest ID. A changed ID can therefore change
-the physical winner of a tie. The separate CNS base-selection rule,
-reference weighting and velocity reassignment remain outside this change.
-CPU/CNS is still the default. These checks establish no trajectory or
-score equivalence. The historical Gate 3 failure and block remain in place.
+the CNS evidence above. The numbering revision still chose the largest
+group per component and broke ties by lowest ID. A changed ID could
+therefore change the physical winner of a tie.
+
+### Integration of CNS base selection
+
+In `43fd9918`, the opt-in flexref tree builder applies the rule from
+`d11c16a1` after numbering and loop cuts. For each base, `_cns_base`
+scans every remaining group. `_ordered_bases` removes the selected
+component and repeats. Both `Tree.bases` and the traversal use selection
+order. This determines the base slots in single-model and batched trees.
+The audit calls the native builder without a callback and checks the
+ordered list directly. An explicit callback preserves the original
+largest-group policy for negative controls.
+
+**Offline checks.** The reproduction commands from the preceding
+integration section now cover 48 tests. All passed, including 288
+random forests checked against the pinned diagnostic, component swaps,
+fallbacks, exact ties, directed endpoints, a velocity negative control
+and reordered CPU batches with different numbers of bases and joints.
+
+- All 18 archived development forests matched CNS on 36 ordered bases
+  and 1,929 directed joints. Across the same fixed partitions, 23 of 36
+  physical bases changed from `f62d2a50` and six forests changed component
+  order. Group membership, undirected joint sets, cuts and degrees of
+  freedom stayed identical. The explicit negative control reproduced
+  every field of the previous trees.
+- Rebuilding the original, swapped and isolated graphs from the
+  [CPU reference results](#cpu-reference-results) table reproduced all
+  30 recorded base choices in order. Six of those 18 checks repeat
+  original archive cases. No new CNS process or GPU job was needed.
+
+### For human review
+
+Review how the initial candidate in one component can change a winner
+in another, and how base order maps to velocity slots. The two-member
+fallback has synthetic coverage only. The builder rejects isolated
+singletons, components with no suitable base and cycles remaining after
+the designated cuts. These checks use fixed partitions and cannot establish
+trajectory or score equivalence. Reference weighting and velocity
+reassignment remain separate changes. CPU/CNS remains the default and
+the historical Gate 3 failure and block stand.

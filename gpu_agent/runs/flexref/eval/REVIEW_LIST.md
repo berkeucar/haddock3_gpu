@@ -19,6 +19,13 @@ the CNS binary or the readable reference implementation).
 | `surface.py` + rigidbody GPU surface | BSA and desolvation for the REMARKs (exact shortcut for non-interface atoms) | `t_surface.py` 3e-12 vs the full computation; BSA/desolv in Gate 1 |
 
 ## 2. Torsion-angle dynamics (AI-POLICY: docking algorithm)
+
+The table describes the original validation revision. The subsequent
+flexref builder uses CNS group numbering and chooses bases across the
+remaining forest. Review `_number_groups`, `_cns_base` and `_ordered_bases`
+with the [CPU evidence and integration checks](VELOCITY_REFERENCE.md#integration-of-cns-base-selection).
+The largest-group rule below remains a diagnostic control.
+
 | function | behaviour | test |
 |---|---|---|
 | `tad_topology.torsiontop_groups`, `_torsiontop_static`, `store5` | the fix groups of torsiontop.cns and the flexible-segment selections (flex_segment / _side / _back, flexauto) | trees vs CNS dumps (below) |
