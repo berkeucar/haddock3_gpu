@@ -1290,3 +1290,13 @@ zero. Each retains both minimizations and all four dynamics stages
 (2,000 + 2,000 + 4,000 + 4,000 steps). The synthetic fixture accepted
 complete outputs and rejected incomplete inventories, changed seeds,
 truncated schedules and a failed worker. No held-out data are used.
+
+### Execution complete, neighbor-list alarm
+
+Slurm confirmed `9986646` completed in 18 min 20 s with exit code
+`0:0`. Both workers exited zero. The ledger records execution success.
+All 128 outputs matched their starting model and seed. The two batches
+logged five and three neighbor-list violations respectively, reaching
+2.186 and 2.190 Å against the 1.0 Å bound. The effect on forces is
+unknown. See the [development report](../runs/flexref_v2/eval/TRY_002_DYNAMICS.md).
+No further job was submitted. Held-out validation remains paused.
