@@ -1343,3 +1343,12 @@ on the larger batch. No gate verdict for this job.
 Job `9986809` runs the approved single-GPU parity command for the two
 development pairs, on the same source tree as try 4. This is allocation
 three of the four authorized for this investigation.
+
+## 2026-12-22 — flexref_v2 try 5 passed Gate 1
+
+Job `9986809` completed successfully. The frozen evaluator passed all
+ten terms across 240 development models. The ledger, worker receipt,
+table, matching source and [report](../runs/flexref_v2/eval/try_005/parity.md)
+were verified. The investigation ends with one of the four authorized
+allocations unused. Held-out validation remains paused for operator
+review. No earlier verdict or budget changed.

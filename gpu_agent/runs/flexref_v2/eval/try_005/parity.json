@@ -1,0 +1,98 @@
+{
+ "mode": "parity",
+ "verdict": "PASS",
+ "stage": "flexref",
+ "n_pairs": 2,
+ "development_input": {
+  "job": "9986809",
+  "number": 5,
+  "revision": "flexref_v2",
+  "source_tree": "6cb2f199e046f86b652839c7090b87bbcf547f0f",
+  "worker": "f2ad15a9767c8f1772e8c58147c1c57edcf400ade65814f1b5297c1a6b094dd9",
+  "device": "2",
+  "receipt": "ce9aaca2c9b5d8b755336ade178269c5ded8b5a1bdb2522b55e1f7135e3cbcff",
+  "sha256": "5908b7501d9c5033b9343d28a761278433e0026e7a875a567b3b7f146c36329f"
+ },
+ "rows": [
+  {
+   "term": "bonds",
+   "n": 240,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.9999999999986865,
+   "median_abs_err": 0.00024000676398827636,
+   "pass_": true
+  },
+  {
+   "term": "angles",
+   "n": 240,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.9999999999914817,
+   "median_abs_err": 0.0025037283779738573,
+   "pass_": true
+  },
+  {
+   "term": "improper",
+   "n": 240,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.999999999807806,
+   "median_abs_err": 0.0025061570731850225,
+   "pass_": true
+  },
+  {
+   "term": "dihe",
+   "n": 240,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.9999999999933222,
+   "median_abs_err": 0.002292044357204759,
+   "pass_": true
+  },
+  {
+   "term": "vdw",
+   "n": 240,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.9999999999974496,
+   "median_abs_err": 2.5275875836783257e-05,
+   "pass_": true
+  },
+  {
+   "term": "elec",
+   "n": 240,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.9999999999956247,
+   "median_abs_err": 4.1630640968293164e-05,
+   "pass_": true
+  },
+  {
+   "term": "air",
+   "n": 240,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.9999999999956852,
+   "median_abs_err": 3.010155312210827e-05,
+   "pass_": true
+  },
+  {
+   "term": "desolv",
+   "n": 240,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.9999999987053503,
+   "median_abs_err": 0.00011620199828626943,
+   "pass_": true
+  },
+  {
+   "term": "bsa",
+   "n": 240,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.9999999997687093,
+   "median_abs_err": 0.004533523226371017,
+   "pass_": true
+  },
+  {
+   "term": "score",
+   "n": 240,
+   "frac_within_tol": 1.0,
+   "pearson_r": 0.9999999999817177,
+   "median_abs_err": 0.0001882853424532982,
+   "pass_": true
+  }
+ ]
+}

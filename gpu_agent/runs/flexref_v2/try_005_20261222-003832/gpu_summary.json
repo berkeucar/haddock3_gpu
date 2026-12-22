@@ -1,0 +1,23 @@
+{
+ "window": [
+  -Infinity,
+  Infinity
+ ],
+ "devices_filter": [
+  "2"
+ ],
+ "gpus": {
+  "2": {
+   "name": "NVIDIA RTX A6000",
+   "uuid": "GPU-30252a86-897d-f967-b348-e112ec95ec76",
+   "samples": 333,
+   "util_median": 0.0,
+   "util_mean": 31.58858858858859,
+   "frac_samples_ge70": 0.2972972972972973,
+   "mem_peak_mib": 3576.0,
+   "mem_total_mib": 49140.0
+  }
+ },
+ "util_median_over_job_gpus": 0.0,
+ "mem_peak_mib_max": 3576.0
+}

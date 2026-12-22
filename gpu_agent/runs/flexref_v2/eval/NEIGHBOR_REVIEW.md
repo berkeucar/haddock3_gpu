@@ -119,8 +119,24 @@ or Gate 3 equivalence.
 | PeNi4 `run/log` | `f32cd31772ac9a29d7f77fe68ee1674fde3dcb237eaaa90f84a1ca7330ecc1d7` |
 | LoGi1 `run/log` | `9d50f1e0de0bad22158944278a74d1b52de62159d52e757bcb21b7a1899f0f53` |
 
+## Try 5 passed formal Gate 1
+
+Slurm job `9986809` completed in 5 min 35 s, exit `0:0`. The frozen
+worker produced a fresh development table on the same source tree as
+try 4, `6cb2f199e046f86b652839c7090b87bbcf547f0f`. The frozen evaluator
+[passed all ten terms](try_005/parity.md) on 240 models from the two
+development pairs. All 2,400 comparisons were within their respective
+tolerances. The minimum Pearson correlation across terms was
+0.9999999987. The receipt, table and report hashes match the ledger.
+Gate 1 checks the terms at fixed inputs. Trajectory equivalence remains
+unestablished.
+
 ## For human review
 
-This is an engineering diagnostic on the two development pairs. The
-operator retains scientific review and acceptance. No held-out work
-or change to a previous verdict follows from these results.
+Review the AI-written correction at `3466b1cc`, especially the
+accepted-step checks, restoration of positions and velocities, and
+the candidate search precision. Review the evidence above for the
+remaining differences from CPU/CNS. This cycle used three of the four
+authorized development allocations. No held-out validation was run.
+The original flexref Gate 3 failure and blocked status stand. The
+operator retains scientific acceptance and the decision on validation.

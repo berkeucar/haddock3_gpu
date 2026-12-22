@@ -1,47 +1,23 @@
 # Handoff
 
-## 2026-12-22 — try 5 requests fresh Gate 1 inputs
+## 2026-12-22 — neighbor-list investigation complete, awaiting human review
 
-Slurm job `9986809` uses the frozen parity worker on the corrected
-source from `3466b1cc`. Preserve `runs/flexref_v2/try_005_20261222-003832/`.
-Check terminal accounting, verify the receipt via the ledger, then
-evaluate once into `runs/flexref_v2/eval/try_005/`. Stop before any
-held-out work.
+No job is outstanding. Held-out validation stays paused. The three
+registered development jobs finished and the ledger is reconciled.
+Do not retry, run validation or promote the stage. Earlier handoffs
+below describe prior checkpoints and are superseded.
 
-## 2026-12-22 — corrected dynamics completed
+- Try 3, job `9986711`, confirmed a missing in-cutoff pair.
+- Try 4, job `9986771`, exercised the reviewed correction at `3466b1cc`.
+  Both batches satisfied the 0.5 Å bound at all accepted force positions.
+- Try 5, job `9986809`, supplied the fresh [Gate 1 PASS](../runs/flexref_v2/eval/try_005/parity.md).
+  Preserve the raw inputs, reports and matching source tree
+  `6cb2f199e046f86b652839c7090b87bbcf547f0f`.
 
-Slurm and the ledger confirm execution of try 4. Both development
-batches stayed within the displacement bound at all accepted TAD force
-positions. [Details](../runs/flexref_v2/eval/NEIGHBOR_REVIEW.md).
-The next approved development check is fresh Gate 1 parity on the same
-source tree. No validation authorization.
-
-## 2026-12-22 — try 4 checks the corrected dynamics
-
-Job `9986771` uses `3466b1cc` on the two development pairs, in
-`runs/flexref_v2/try_004_20261222-002128/`. Reconcile terminal Slurm
-accounting. Verify outputs, matching starts and seeds, 36,000 accepted
-TAD force evaluations per batch, graph captures, displacement at most
-0.5 Å, and GPU telemetry. Require a fresh parity try on the corrected
-source before requesting any validation. No held-out work.
-
-## 2026-12-22 — try 3 reproduced the neighbor-list defect
-
-Job `9986711` completed and its accounting is reconciled. See the
-[development review](../runs/flexref_v2/eval/NEIGHBOR_REVIEW.md).
-The approved cycle allows a correction and development checks through
-try 6 at most. Preserve the earlier evidence. No held-out validation.
-The entries below are historical.
-
-## Neighbor-list investigation — diagnostic try 3
-
-The operator authorized up to four additional development allocations
-after try 2, including the final parity try. No held-out validation.
-Job `9986711` is the first of these. Preserve its source tree from
-`eed4a2d7` and its run directory `runs/flexref_v2/try_003_20261221-231600/`.
-Check Slurm directly, reconcile terminal accounting and inspect the four
-neighbor reports per development pair. No automatic retries. Earlier
-handoffs below refer to past decisions.
+Read the [development review](../runs/flexref_v2/eval/NEIGHBOR_REVIEW.md).
+The operator must review the correction and separately authorize any
+held-out work. Five of twelve revision tries have been used. One of
+the three shared validation slots was used by the blocked predecessor.
 
 ## 2026-12-21 — flexref_v2 try 2 completed with a numerical alarm
 
