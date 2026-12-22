@@ -1,0 +1,54 @@
+# Flexref v2 development review of neighbor lists
+
+## Try 3 confirmed a missing interaction
+
+At step 4 of the final cooling stage, one PeNi4 model was missing both
+directions of one active pair at the k4 force evaluation. Its largest
+atomic displacement from the last list build was 1.381812 Å. This
+establishes a coverage error in this run. We cannot infer which
+interactions were present in earlier runs or explain the historical
+score discrepancy from this observation.
+
+| Development pair | Completed | Periodic checks over 1 Å | Model and force evaluations over 1 Å | Largest displacement | Missing entries | Extra entries |
+|---|---:|---:|---:|---:|---:|---:|
+| PeNi4 vs ompC | 64/64 | 4 | 399 | 2.038571 Å | 2 | 0 |
+| LoGi1 vs sltY | 64/64 | 3 | 446 | 2.191577 Å | 0 | 0 |
+
+The [probe](scripts/neighbor_probe.py) recorded k1, k2 and k4 for
+12,000 integration steps on each batch. k3 uses k2's position. For
+every model and force position over the 1 Å limit, the probe compared
+the active entries with a fresh FP64 search at that position. It also
+checked three first-step controls per stage per pair. Together these
+gave 869 comparisons. The existing symmetric CUDA list stores each
+interaction twice. Comparing entries includes the topology flags.
+
+The largest absolute difference between recomputed force components
+on the affected row was 0.001953125. Other comparisons with identical
+active entries showed differences up to 0.75 and 1.25 respectively.
+Rebuilding can change FP32 reduction order. These differences cannot
+isolate the force from the lost interaction. The probe never supplied
+its recomputed forces to the integrator.
+
+Slurm job `9986711` completed in 18 min 53 s, exit `0:0`. The
+[command](../try_003_20261221-231600/cmd.sh) pins the diagnostic and
+runner from `eed4a2d7`. Both batches used the same 64 starts and seeds
+as try 2, both minimizations and all four dynamics stages. Each had
+41 graph captures. The measured module windows were 374.209 s and
+847.524 s with median GPU use of 97% and 99% and sampled peaks of
+4,594 and 7,860 MiB. The optional upstream analyses had the same
+subset-related warnings as try 2.
+
+The raw development data stay in the live run directory. SHA-256
+digests identify the records.
+
+| Record | Digest |
+|---|---|
+| Try 3 `dynamics.json` | `47e88a1bdc755cf94d4236f1885d7a608b69e8670d53b00eed53695f87287a70` |
+| PeNi4 `run/log` | `3b00420d1da0007ed8cb74a72a84070bdf75a90933f3473ffa0e4a9131b00285` |
+| LoGi1 `run/log` | `3517c722503494c0a7a10626b49582df20d6cb2316f1951708c7ef6703e38e4f` |
+
+## For human review
+
+This is an engineering diagnostic on the two development pairs. The
+operator retains scientific review and acceptance. No held-out work
+or change to a previous verdict follows from these results.

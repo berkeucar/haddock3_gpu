@@ -1,5 +1,13 @@
 # Handoff
 
+## 2026-12-22 — try 3 reproduced the neighbor-list defect
+
+Job `9986711` completed and its accounting is reconciled. See the
+[development review](../runs/flexref_v2/eval/NEIGHBOR_REVIEW.md).
+The approved cycle allows a correction and development checks through
+try 6 at most. Preserve the earlier evidence. No held-out validation.
+The entries below are historical.
+
 ## Neighbor-list investigation — diagnostic try 3
 
 The operator authorized up to four additional development allocations

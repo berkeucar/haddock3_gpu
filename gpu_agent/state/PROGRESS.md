@@ -1314,3 +1314,10 @@ Synthetic tests reproduced a lost pair during an excursion between
 checks and a rigid translation with no missing pair. A separate Codex
 reviewer checked the diagnostic before submission. This allocation
 counts against the four-try investigation limit. Validation stays paused.
+
+## 2026-12-22 — flexref_v2 try 3 diagnostic result
+
+Job `9986711` completed with 128/128 verified outputs. The force-position
+audit found two missing directed entries at k4 of PeNi4 cool3 step 4.
+The ledger records execution success only. The four-try authorization
+has three remaining allocations. [Evidence](../runs/flexref_v2/eval/NEIGHBOR_REVIEW.md).
