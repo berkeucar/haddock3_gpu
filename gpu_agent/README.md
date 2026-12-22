@@ -63,9 +63,9 @@ evaluator. They do not exercise live login, billing, the scheduler or GPU work.
 - Only the operator may run `gpu_agent/bin/approve_plan.sh "reason for approval"`
   after reviewing the exact changes. The inventory in `hooks/guard.py` requires
   the root `AGENTS.md`, this guide, campaign rules, timing inputs, evaluation
-  scripts, panels, wrappers, hooks, both providers' instruction files, and
-  the flexref and emref validation scripts, their attempt and revision
-  checks and the shared
+  scripts, the parity worker and shared model reader, panels, wrappers,
+  hooks, both providers' instruction files, the flexref and emref
+  validation scripts, their attempt and revision checks and the shared
   `runs/stage0_baseline/eval/scripts/prep_arm.py` preparation script.
   Missing files, symlinks and unexpected files in the protected control
   directories prevent renewal. Update the explicit inventory when intentionally
@@ -132,14 +132,46 @@ need their own operator authorization. Never tune on held-out data.
   checks sampled usage and does not change the allocator, Slurm host RAM,
   GPU selection, speedup, utilization or scientific thresholds.
 
+## Phase 1B-G evidence requirements
+
+These checks are dormant. STOP remains in place. The operator must review
+the scientific changes, reapprove the frozen inventory and authorize any
+resumption. Review the shared restraint selector's effect on emref separately
+before using that candidate. The earlier performance-only handoff and
+stage-level parity result cannot authorize it.
+
+- After separate development authorization, reserve one ordinary development
+  try with one GPU and the single argument `parity` after the wrapper's
+  `--` separator. This applies to `flexref_v2` and `emref`. It consumes a
+  try from the corresponding budget. Other debugging commands remain
+  available but cannot supply Gate 1.
+- The protected worker uses the recorded source archive and both development
+  pairs. Preserve the entire try directory, including inputs, device record,
+  individual tables, combined `parity.csv`, `parity_complete.json` and
+  allocation metadata. After confirmed scheduler completion, recording
+  execution success verifies the receipt and stores its digest in that job.
+- Evaluate the latest try's table once, using the scientific module name
+  and `runs/<stage>/eval/try_NNN/`. Gate 1 uses 5 Å² for buried surface
+  area. An undefined Pearson correlation fails the gate. A matching PASS
+  is required before requesting any separately authorized validation.
+  The frozen evaluator records each new report's JSON digest in the
+  corresponding job under `gate_reports`. A missing or altered report
+  cannot authorize downstream work. Do not delete or regenerate reports.
+- Both validation wrappers require the matching source archive, the same
+  development receipt and their own approved script. Use `bash` and the
+  absolute script path as the only two arguments. A successful job never
+  changes a stage verdict automatically.
+
 ## Validation evidence after authorization
 
 1. The submission wrapper creates a new run directory and records it with
    the job ID. Both validation workers report individual exit codes.
    Each of the 16 pairs must have 400 distinct prepared inputs and matching
-   fresh outputs before `complete.json` can be written. The collector checks
-   all three arms before taking their common starts. Keep partial runs for
-   diagnosis.
+   fresh outputs before `complete.json` can be written. Both workers check
+   GPU logs, input identities, seeds, score, AIR energy, the complete CA
+   inventory against the prepared input, and the output END marker.
+   The collector checks all three arms before taking their common starts.
+   Keep partial runs for diagnosis.
 2. The operator checks the job and reconciles accounting before recording
    success. The wait helper exits 0 for confirmed zero-exit completion,
    1 for failure, 2 for unknown status and 3 for a job still in progress.
@@ -155,9 +187,9 @@ need their own operator authorization. Never tune on held-out data.
    before publication. A partial collection leaves diagnostic files and no
    verified inputs. Do not reuse or overwrite an old attempt.
 4. `validated_inputs.json` binds both table hashes to the job and attempt
-   number. The ledger checks this evidence before recording execution success.
-   Record execution success before evaluating revised flexref. The evaluator
-   checks the evidence again before each authorized gate. Use
+   number. The ledger checks and retains this evidence at execution success.
+   Record execution success before evaluating either refinement stage.
+   The evaluator checks the evidence again before each authorized gate. Use
    `perf_input.csv` and `metrics/pairs_<module>.csv` from that run in gate order.
    A parity PASS is required before performance. Statistics requires a
    performance PASS for the same inputs. Each gate writes once to the numbered
