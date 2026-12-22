@@ -41,6 +41,7 @@ class Takeover(unittest.TestCase):
         (self.ga / "panels/validation_pairs.txt").write_text("HELD_OUT\n")
         shutil.copy(GA / "analysis/validation_attempt.py", self.ga / "analysis")
         shutil.copy(GA / "analysis/flexref_revision.py", self.ga / "analysis")
+        shutil.copy(GA / "analysis/model_identity.py", self.ga / "analysis")
         (self.root / "src").mkdir()
         (self.root / "src/sample").write_text("before")
         (self.root / "src/haddock").mkdir()
@@ -363,7 +364,7 @@ if sys.argv[-1].startswith("sacct "):
                      "panels/validation_pairs.txt", "panels/pair_index.csv",
                      "runs/emref/eval/scripts/em_validation.sh", "runs/emref/eval/scripts/em_val_post.sh",
                      "runs/emref/eval/scripts/em_attempt.py",
-                     "analysis/validation_attempt.py", "analysis/flexref_revision.py",
+                     "analysis/validation_attempt.py", "analysis/flexref_revision.py", "analysis/model_identity.py",
                      "runs/flexref/eval/scripts/fr_attempt.py",
                      "runs/flexref/eval/scripts/fr_validation.sh", "runs/flexref/eval/scripts/fr_val_post.sh",
                      "runs/stage0_baseline/eval/scripts/prep_arm.py",
@@ -585,7 +586,8 @@ elif sys.argv[1] == "-c":
     Path("run/log").write_text("[gpu] dummy output")
     for i, model in enumerate(models):
         if i or pair != os.getenv("MISSING_OUTPUT"):
-            (step / model["file_name"]).write_text("dummy")
+            (step / model["file_name"]).write_text(
+                f"REMARK initial structure 1 - ../2_seletop/{model['ori_name']}\n")
 else:
     raise SystemExit(9)
 """)
@@ -691,6 +693,20 @@ assert Path(sys.argv[sys.argv.index("--pairs")+1]).read_text().strip() == "pairs
         (root / "metrics/pairs_flexref.csv").write_text("altered")
         self.assertIn("changed validation input", self.call(*verify, code=1))
         self.ledger("job-result", "321", "success", code=1)
+
+    def test_swapped_output_remarks_cannot_pass_as_unique_origins(self):
+        root = self.validation_fixture("flexref")
+        self.call("bash", root / "job.sbatch")
+        step = root / "pair00/run/3_flexref"
+        a, b = step / "dummy_0.pdb", step / "dummy_1.pdb"
+        first, second = a.read_bytes(), b.read_bytes()
+        a.write_bytes(second)
+        b.write_bytes(first)
+        verify = [sys.executable, "-IB", self.scripts / "fr_attempt.py", "verify", root]
+        self.assertIn("initial structure does not match", self.call(*verify, code=1))
+        a.write_bytes(first + first)
+        b.write_bytes(second)
+        self.assertIn("ambiguous initial structure", self.call(*verify, code=1))
 
     def test_worker_failures_reach_batch_exit(self):
         root = self.validation_fixture()

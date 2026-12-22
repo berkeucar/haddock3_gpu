@@ -272,9 +272,9 @@ def cmd_parity(a):
     held = set(panel("validation_pairs.txt")) & set(df.pair)
     if held:
         write(a.out, "parity", "FAIL", [], dict(reason=f"uses held-out pairs {sorted(held)}"))
-    if a.stage == "flexref":
+    if a.stage in ("flexref", "emref"):
         dev = panel("dev_pairs.txt")
-        terms = set(PARITY_TERMS["flexref"])
+        terms = set(PARITY_TERMS[a.stage])
         if len(dev) != 2 or len(set(dev)) != 2 or set(df.pair) != set(dev):
             raise ValueError("parity requires both development pairs exclusively")
         if (set(df.term) != terms or
@@ -286,10 +286,18 @@ def cmd_parity(a):
         if g.empty:
             rows.append(dict(term=term, n=0, pass_=False))
             continue
-        tol = np.maximum(PARITY_ABS.get(term, 0.5), PARITY_REL * g.cns.abs())
+        # STATS_PLAN §6 gives BSA its own absolute tolerance in square angstroms.
+        tol = PARITY_ABS["bsa"] if term == "bsa" else np.maximum(
+            PARITY_ABS.get(term, 0.5), PARITY_REL * g.cns.abs())
         frac = float((np.abs(g.gpu - g.cns) <= tol).mean())
-        r = float(np.corrcoef(g.cns, g.gpu)[0, 1]) if g.cns.std() > 0 else 1.0
-        ok = frac >= PARITY_FRAC and r >= PARITY_R and len(g) >= PARITY_MIN_MODELS
+        r = None
+        if g.cns.nunique() > 1 and g.gpu.nunique() > 1:
+            with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+                value = float(np.corrcoef(g.cns, g.gpu)[0, 1])
+            if np.isfinite(value):
+                r = value
+        ok = (frac >= PARITY_FRAC and r is not None and r >= PARITY_R
+              and len(g) >= PARITY_MIN_MODELS)
         rows.append(dict(term=term, n=len(g), frac_within_tol=frac, pearson_r=r,
                          median_abs_err=float(np.median(np.abs(g.gpu - g.cns))), pass_=ok))
     verdict = "PASS" if all(r["pass_"] for r in rows) and df.pair.nunique() >= 2 else "FAIL"

@@ -14,6 +14,7 @@ GA = Path(os.path.abspath(__file__)).parents[1]
 sys.path.insert(0, str(GA / "hooks"))
 import guard
 from flexref_revision import parity_pass
+from model_identity import read_model
 
 MODULE = {"emref": "emref", "flexref_v2": "flexref"}
 ORIGINAL_STEP = {"emref": "05_emref", "flexref": "03_flexref"}
@@ -116,6 +117,9 @@ def outputs(root, index, attempt):
         found = [fresh(f, start).name.removesuffix(".gz") for f in files]
         require(sorted(origins) == sorted(starts) and len(set(names)) == EXPECTED_MODELS
                 and sorted(found) == sorted(names), f"{p}: incomplete or ambiguous model output")
+        expected = dict(zip(names, origins))
+        for file, name in zip(files, found):
+            read_model(file, expected=expected[name])
         if module == "flexref":
             seeds = {name: int(row["seed"]) for name, row in zip(starts, prepared)}
             require(all(m["seed"] == seeds[origin] for m, origin in zip(models, origins)),

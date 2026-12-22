@@ -26,7 +26,6 @@ RMSD after superposing receptor CA atoms (matched by residue number).
 import argparse
 import glob
 import csv
-import gzip
 import io
 import json
 import os
@@ -40,43 +39,15 @@ import numpy as np
 import pandas as pd
 
 GA = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(GA / "analysis"))
+from model_identity import read_model
+
 TOP_N = 400            # models passed on by seletop in the production config
 RB_TOP_FRAC = 0.04     # rigidbody "top" set = best 4% (400 of 10,000; 200 of 5,000)
 RB_SPLIT = 5000        # seed set A = models 1..5000, seed set B = 5001..10000
 RB_PARSE_N = 2000      # rigidbody models parsed for coordinates/energies: covers
                        # the top 4% of each seed set
 LRMSD_CUT = 5.0        # Angstrom
-TERMS = ["total", "bonds", "angles", "improper", "dihe", "vdw", "elec", "air",
-         "cdih", "coup", "rdcs", "vean", "dani", "xpcs", "rg"]
-
-
-def opener(f):
-    return gzip.open(f, "rt") if str(f).endswith(".gz") else open(f)
-
-
-def read_model(f):
-    """REMARK values and CA coordinates {chain: {resid: xyz}}."""
-    rec = {"model": os.path.basename(str(f)).replace(".gz", "")}
-    ca = {"A": {}, "B": {}}
-    for line in opener(f):
-        if line.startswith("REMARK"):
-            if "HADDOCK score:" in line:
-                rec["score"] = float(line.split(":")[1])
-            elif line.startswith("REMARK energies:"):
-                vals = [float(x) for x in line.split(":")[1].split(",")]
-                rec.update(dict(zip(TERMS, vals)))
-            elif "Desolvation energy:" in line:
-                rec["desolv"] = float(line.split(":")[1])
-            elif "buried surface area:" in line:
-                rec["bsa"] = float(line.split(":")[1])
-            elif "initial structure" in line:
-                rec["start"] = os.path.basename(line.split("-", 1)[1].strip())
-        elif line.startswith("ATOM") and line[12:16].strip() == "CA":
-            ch = line[21].strip() or line[72:76].strip()[:1]
-            if ch in ca:
-                ca[ch][int(line[22:26])] = (float(line[30:38]), float(line[38:46]),
-                                            float(line[46:54]))
-    return rec, ca
 
 
 def kabsch(P, Q):
@@ -120,8 +91,8 @@ def io_scores(stage_dir):
 
 
 def _one(args):
-    f, ref, orig_by_start = args
-    rec, ca = read_model(f)
+    f, ref, orig_by_start, rigid, expected = args
+    rec, ca = read_model(f, multiple=rigid, expected=expected)
     rec["lrmsd_ref"] = lrmsd(ca, ref) if ref else np.nan
     if orig_by_start is not None and rec.get("start") in orig_by_start:
         _, oca = read_model(orig_by_start[rec["start"]])
@@ -147,8 +118,18 @@ def cmd_models(a):
                 if st in orig:
                     sys.exit(f"duplicate original start: {st}")
                 orig[st] = f
+    expected = {}
+    if a.arm == "gpu" and a.stage in ("emref", "flexref"):
+        models = json.loads((Path(a.stage_dir) / "io.json").read_text())["output"]
+        expected = {Path(m["file_name"]).name.removesuffix(".gz"): Path(m["ori_name"]).name
+                    for m in models}
+        if (len(expected) != len(models) or len(set(expected.values())) != len(models)
+                or sorted(expected) != sorted(Path(f).name.removesuffix(".gz") for f in files)):
+            sys.exit("ambiguous refinement model metadata")
     with ProcessPoolExecutor(a.jobs) as ex:
-        recs = list(ex.map(_one, [(f, ref, orig) for f in files], chunksize=16))
+        args = [(f, ref, orig, a.stage == "rigidbody", expected.get(Path(f).name.removesuffix(".gz")))
+                for f in files]
+        recs = list(ex.map(_one, args, chunksize=16))
     df = pd.DataFrame(recs)
     if a.stage == "rigidbody":
         df = sc.rename_axis("model").reset_index().merge(

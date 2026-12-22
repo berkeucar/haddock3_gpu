@@ -49,7 +49,7 @@ class Validation(unittest.TestCase):
         (self.root / "panels/validation_pairs.txt").write_text("\n".join(PAIRS))
         analysis = self.root / "analysis"
         (analysis / "out").mkdir(parents=True)
-        for name in ("evaluate.py", "collect_metrics.py", "stage_timing.py"):
+        for name in ("evaluate.py", "collect_metrics.py", "stage_timing.py", "model_identity.py"):
             shutil.copy(GA / "analysis" / name, analysis)
         self.e = load(analysis / "evaluate.py")
         self.c = load(analysis / "collect_metrics.py")
@@ -337,6 +337,47 @@ elif not out.exists():
         return pd.DataFrame(dict(pair=pair, model=i, term=term, cns=i, gpu=i)
                             for pair in ("dev_a", "dev_b") for i in range(1, 101)
                             for term in self.e.PARITY_TERMS["flexref"])
+
+    def test_parity_absolute_bsa_and_defined_correlation(self):
+        (self.root / "panels/dev_pairs.txt").write_text("dev_a\ndev_b\n")
+        for mode in ("boundary", "over", "energy", "constant", "flat_gpu", "both"):
+            frame = self.parity_table()
+            term = "bsa" if mode in ("boundary", "over") else "score"
+            rows = frame.term == term
+            ref = 1000 + frame.loc[rows, "model"]
+            frame.loc[rows, "cns"] = 1000 if mode in ("constant", "both") else ref
+            frame.loc[rows, "gpu"] = 1000 if mode in ("flat_gpu", "both") else (
+                ref + (5 if mode == "boundary" else 6))
+            path = self.root / "parity.csv"
+            frame.to_csv(path, index=False)
+            out = Path(tempfile.mkdtemp(dir=self.root))
+            args = ["evaluate", "parity", "--stage", "flexref",
+                    "--parity", str(path), "--out", str(out)]
+            with patch.object(sys, "argv", args), patch.object(self.e, "verify_attempt"), \
+                    contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+                self.e.main()
+            report = json.loads((out / "parity.json").read_bytes())
+            row = next(r for r in report["rows"] if r["term"] == term)
+            self.assertEqual(report["verdict"], "PASS" if mode in ("boundary", "energy") else "FAIL")
+            if mode in ("constant", "flat_gpu", "both"):
+                self.assertIsNone(row["pearson_r"])
+            else:
+                self.assertEqual(row["frac_within_tol"], float(mode != "over"))
+
+    def test_read_model_rejects_ambiguous_measurements_and_pairing(self):
+        path = self.root / "model_1.pdb"
+        remark = "REMARK initial structure 1 - ../2_seletop/from-here.pdb\n"
+        atom = "ATOM      1  CA  DUM A   1       1.000   2.000   3.000\n"
+        path.write_text(remark + atom)
+        rec, ca = self.c.read_model(path, expected="from-here.pdb")
+        self.assertEqual(rec["start"], "from-here.pdb")
+        self.assertEqual(ca["A"][1], (1., 2., 3.))
+        for invalid in (atom, remark + remark, remark + atom * 2, remark + atom.replace("1.000", "  nan"),
+                        remark + "REMARK HADDOCK score: 4\n" * 2, remark + "REMARK energies: nan, 4\n",
+                        remark + "REMARK energies: 2, 4\nREMARK energies: 3, 4\n"):
+            path.write_text(invalid)
+            with self.assertRaises(ValueError):
+                self.c.read_model(path, expected="from-here.pdb")
 
     def test_parity_rejects_substituted_pairs_and_term_specific_models(self):
         (self.root / "panels/dev_pairs.txt").write_text("dev_a\ndev_b\n")
