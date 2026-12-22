@@ -207,8 +207,10 @@ def orient_heavy(X, heavy):
 
 
 def header_lines(name, inputs, w, g, rms4, airrep, npart, cd, eint, total):
-    """print_coorheader.cns REMARK block (flexref)."""
+    """Shared print_coorheader.cns REMARKs with the effective test partition."""
     rms, nv, trms, tnv = airrep
+    if npart == 0:
+        trms, tnv = 0.0, 0
     cdE, cdrms, cdnv = cd
     efree, ecplx = eint
     bsa = g["bsa"] if g["bsa"] >= 0 else -999999.0
@@ -326,9 +328,8 @@ def run_flexref_gpu(module, models, sampling_factor, ambig_fnames):
 
     params = module.params
     log = module.log
-    defaults = {k: v.get("default") for k, v in yaml.safe_load(
-        open(Path(__file__).resolve().parents[1] / "defaults.yaml")).items()
-        if isinstance(v, dict) and "default" in v}
+    config = yaml.safe_load((Path(__file__).resolve().parents[1] / "defaults.yaml").read_text())
+    defaults = {k: v["default"] for k, v in config.items() if isinstance(v, dict) and "default" in v}
     check_supported(params, defaults)
     if ambig_fnames and len(set(map(str, ambig_fnames))) > 1:
         raise NotImplementedError("flexref gpu=true needs a single ambig_fname")
@@ -367,7 +368,7 @@ def run_flexref_gpu(module, models, sampling_factor, ambig_fnames):
                     Path(m.path, m.file_name), tmp) for m in models]
     tmpl = read_template(paths[0], atoms)
     out_models = []
-    npart = int(params.get("npart", 2))
+    npart = gt.partition.reported_npart
     for b0 in range(0, len(models), bmax):
         chunk = models[b0:b0 + bmax]
         idxs = list(range(b0 + 1, b0 + 1 + len(chunk)))

@@ -221,9 +221,8 @@ def run_emref_gpu(module, models, ambig_fnames):
 
     params = module.params
     log = module.log
-    defaults = {k: v.get("default") for k, v in yaml.safe_load(
-        open(Path(__file__).resolve().parents[1] / "defaults.yaml")).items()
-        if isinstance(v, dict) and "default" in v}
+    config = yaml.safe_load((Path(__file__).resolve().parents[1] / "defaults.yaml").read_text())
+    defaults = {k: v["default"] for k, v in config.items() if isinstance(v, dict) and "default" in v}
     check_supported(params, defaults)
     if ambig_fnames and len(set(map(str, ambig_fnames))) > 1:
         raise NotImplementedError("emref gpu=true needs a single ambig_fname")
@@ -263,7 +262,7 @@ def run_emref_gpu(module, models, ambig_fnames):
     paths = [_plain(m.rel_path if getattr(m, "rel_path", None) else
                     Path(m.path, m.file_name), tmp) for m in models]
     tmpl = read_template(paths[0], atoms)
-    npart = int(params.get("npart", 2))
+    npart = gt.partition.reported_npart
     # --- batch size from the system size (validation 1/3: a fixed 200 ran
     # out of memory at 6.4k atoms). emref frees every atom, so the symmetric
     # pair list has ~380-450 entries per atom (dev PeNi4 3.5k atoms: 382);

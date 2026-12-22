@@ -245,9 +245,13 @@ class AIR:
             pi.append(ii.ravel())
             pj.append(jj.ravel())
         self.K = len(restraints)
-        self.pk = _t(np.concatenate(pk), self.dev)
-        self.pi = _t(np.concatenate(pi), self.dev)
-        self.pj = _t(np.concatenate(pj), self.dev)
+        if self.K:
+            self.pk = _t(np.concatenate(pk), self.dev)
+            self.pi = _t(np.concatenate(pi), self.dev)
+            self.pj = _t(np.concatenate(pj), self.dev)
+        else:
+            # NUMNOE=0 still has a well-defined (B, 0) distance table.
+            self.pk = self.pi = self.pj = torch.empty(0, device=self.dev, dtype=torch.long)
         self.up = _t([r.d + r.dplus for r in restraints], self.dev, dtype)
         self.lo = _t([r.d - r.dminus for r in restraints], self.dev, dtype)
 

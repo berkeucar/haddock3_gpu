@@ -33,6 +33,7 @@ import shutil
 import subprocess
 import sys
 import time
+import warnings
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -161,6 +162,18 @@ def cmd_ref(a):
     return 1 if bad else 0
 
 
+def _read_ambiguous(tbl, atoms):
+    """Distinguish an explicitly empty class from an unparsed input."""
+    from haddock.modules.sampling.rigidbody.gpu import cnsio
+
+    rest = cnsio.read_tbl(tbl, atoms)
+    if not rest:
+        if cnsio._strip_comments(Path(tbl).read_text()).strip():
+            raise ValueError("no recognized assignments in nonempty restraint table")
+        warnings.warn("Empty restraint table, cross-validation disabled", stacklevel=2)
+    return rest
+
+
 class GPUTerms:
     """The Gate-1 terms for one system, from energy.py + the rigidbody surface."""
 
@@ -194,7 +207,7 @@ class GPUTerms:
             raise NotImplementedError(f"dielec={dielec!r} (only rdie or cdie)")
         self.fft = E.ForceFieldTorch(ff, A, B, A14, B14, ti, device=device, dtype=self.dt,
                                      nb=E.NBSettings(eps=eps, elec_mode=elec_mode))
-        self.rest = cnsio.read_tbl(tbl, ff.top.atoms)
+        self.rest = _read_ambiguous(tbl, ff.top.atoms)
         self.partition = RestraintPartition(params, len(self.rest))
         self.air = E.AIR(self.rest, device=device, dtype=self.dt)
         seg = np.array(ff.top.atoms.segid)
