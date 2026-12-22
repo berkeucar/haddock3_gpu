@@ -77,7 +77,7 @@ class VelocityStream:
 
     def __init__(self, seed):
         self.state = index(seed)
-        if self.state > _MODULUS:
+        if not -(_MODULUS + 1) <= self.state <= _MODULUS:
             raise ValueError("expected a CNS model seed in signed 32-bit range")
 
     def _uniforms(self, count):

@@ -167,6 +167,9 @@ def _read_ambiguous(tbl, atoms):
     from haddock.modules.sampling.rigidbody.gpu import cnsio
 
     rest = cnsio.read_tbl(tbl, atoms)
+    for number, record in enumerate(rest, 1):
+        if not len(record.sel1) or not len(record.sel2):
+            raise ValueError(f"unmatched endpoint in restraint assignment {number}")
     if not rest:
         if cnsio._strip_comments(Path(tbl).read_text()).strip():
             raise ValueError("no recognized assignments in nonempty restraint table")

@@ -100,19 +100,21 @@ class BatchFlexref:
         free = np.stack([EM.free_atom_mask(self.ff.top.atoms, s) for s in s5])
         nfree = free.sum(1)
         n = 3 * int(nfree.max())
-        fidx = np.zeros((self.B, int(nfree.max())), np.int64)
-        fm = np.zeros((self.B, int(nfree.max())), bool)
-        for b in range(self.B):
-            ii = np.nonzero(free[b])[0]
-            fidx[b, :len(ii)] = ii
-            fm[b, :len(ii)] = True
-        fidx_t = torch.as_tensor(fidx, device=self.dev)
-        fm_t = torch.as_tensor(fm, device=self.dev)
-        mask3 = np.repeat(fm, 3, axis=1).astype(float)
+        # Only physical atoms have destinations. Even a zero displacement
+        # through a padded index can overwrite a real update to atom zero.
+        rows, atoms = np.nonzero(free)
+        slots = np.arange(len(rows)) - (np.cumsum(nfree) - nfree)[rows]
+        row, atom, slot = (torch.as_tensor(a, device=self.dev) for a in (rows, atoms, slots))
         X0 = self.X.clone()
         free_t = torch.as_tensor(free, device=self.dev)
-        bi = torch.arange(self.B, device=self.dev)[:, None]
         zx = BatchZXCGR(self.B, n)
+
+        def coordinates():
+            disp = torch.as_tensor(zx.x, device=self.dev, dtype=self.dt).view(self.B, -1, 3)
+            trial = X0.clone()
+            trial[row, atom] = X0[row, atom] + disp[row, slot]
+            return trial
+
         for b in range(self.B):
             zx.start([b], 0.0, int(nstep), float(drop), int(3 * nfree[b]))
         pairs = None
@@ -123,10 +125,7 @@ class BatchFlexref:
                 break
             # all problems advance in lock step (same maxfn, never converge
             # early with acc=0): evaluate the whole batch, hand out idx rows
-            V = torch.as_tensor(zx.x * mask3, device=self.dev, dtype=self.dt)
-            Xc = X0.clone()
-            disp = V.reshape(self.B, -1, 3)
-            Xc[bi, fidx_t] = X0[bi, fidx_t] + disp * fm_t[..., None]
+            Xc = coordinates()
             if pairs is None or self.pot.needs_rebuild(Xc, pairs, self.valid_tol):
                 pairs = self.pot.build_pairs(Xc, "em", free=free_t)
                 self.stats["pair_builds"] += 1
@@ -134,15 +133,13 @@ class BatchFlexref:
             self.stats["force_evals"] += 1
             if E0 is None:
                 E0 = E.detach().cpu().numpy()
-            G = -(F[bi, fidx_t] * fm_t[..., None]).reshape(self.B, -1)
-            Gn = G.cpu().numpy()
+            G = F.new_zeros((self.B, n // 3, 3))
+            G[row, slot] = -F[row, atom]
+            Gn = G.view(self.B, n).cpu().numpy()
             En = E.cpu().numpy()
             zx.put(idx, En[idx], Gn[idx])
             zx.advance()
-        V = torch.as_tensor(zx.x * mask3, device=self.dev, dtype=self.dt)
-        Xc = X0.clone()
-        Xc[bi, fidx_t] = X0[bi, fidx_t] + V.reshape(self.B, -1, 3) * fm_t[..., None]
-        self.X = Xc
+        self.X = coordinates()
         return dict(E0=E0, Efinal=zx.f.copy(), ncalls=zx.ncalls.copy(), ier=zx.ier.copy(),
                     nfree=nfree)
 

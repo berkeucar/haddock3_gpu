@@ -107,10 +107,11 @@ class TADSystem:
         self.nb = len(bases)
         # dof layout: 6 per base (in base order), then one per joint group
         joints = [g for g in tree.order if par[g] >= 0]
-        self.jg = torch.as_tensor(joints, device=self.dev)            # group of joint k
-        self.jpar = torch.as_tensor([par[g] for g in joints], device=self.dev)
-        self.jin = torch.as_tensor([tree.j_in[g] for g in joints], device=self.dev)
-        self.jout = torch.as_tensor([tree.j_out[g] for g in joints], device=self.dev)
+        indices = dict(device=self.dev, dtype=torch.long)  # also for a forest with no joints
+        self.jg = torch.as_tensor(joints, **indices)
+        self.jpar = torch.as_tensor([par[g] for g in joints], **indices)
+        self.jin = torch.as_tensor([tree.j_in[g] for g in joints], **indices)
+        self.jout = torch.as_tensor([tree.j_out[g] for g in joints], **indices)
         self.nj = len(joints)
         self.ndof = 6 * self.nb + self.nj
         # tree membership: root base of every group, ancestors
