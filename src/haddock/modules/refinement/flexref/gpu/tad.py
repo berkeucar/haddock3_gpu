@@ -25,6 +25,7 @@ evaluations, the 2nd and 3rd at the same positions, 3 energy calls per step).
 Units: A, ps, amu, kcal/mol; accelerations F/m * 418.4.
 """
 import math
+from operator import index
 
 import numpy as np
 import torch
@@ -387,59 +388,73 @@ def rkn4_step(sysm, st, h, force_fn, gamma=0.0, T0=None):
 # CNS "reassign": Cartesian velocities -> torsion-space velocities
 # --------------------------------------------------------------------------
 def reassign_plan(tree, bonds):
-    """Static data for cns_reassign.
+    """Return zero-based point indices and fit weights for each rigid group.
 
-    Reconstructed from the CNS binary by probing the linear map with unit
-    velocities (gpu_agent/runs/flexref/eval/TAD_NOTES.md); reproduces CNS's
-    map exactly (64/64 rows, peptide test system):
-      base:   rigid-body least-squares fit (omega, v_o) of the base atoms;
-      joint g (in breadth-first order): omega_est(g) = weighted rigid fit of
-              the atoms of g (centroid inertia), where the joint atom j_out(g)
-              has weight 0.5 if the parent is a single-atom group whose
-              reference atom is j_out(g), else 1; a single-atom group uses
-              itself plus one reference atom: the partner of the first MTF
-              bond (j_out, X) whose X is the j_out of one of its children
-              (else the first bond (X, j_out) of that kind);
-              theta_dot(g) = (omega_est(g) - omega(parent)) . u_g, and
-              omega(g) = omega(parent) + u_g theta_dot(g)."""
-    G = tree.ngroups
-    members = [[] for _ in range(G)]
-    for i, g in enumerate(tree.group):
-        members[g].append(i)
-    children = [[] for _ in range(G)]
-    for g in range(G):
-        if tree.parent[g] >= 0:
-            children[tree.parent[g]].append(g)
-    ref = {}
-    for g in range(G):
-        if len(members[g]) != 1 or not children[g]:
+    Supply bonds in original MTF record order. Each singleton borrows the
+    joint endpoint of its last singleton child, or its last child if none
+    is a singleton. The shared atom has half weight in both fits. See
+    gpu_agent/runs/flexref/eval/VELOCITY_REFERENCE.md for the CPU evidence.
+    """
+    group = np.asarray(tree.group)
+    parent, j_in, j_out = map(np.asarray, (tree.parent, tree.j_in, tree.j_out))
+    if (any(v.ndim != 1 or v.dtype.kind not in "iu" for v in (group, parent, j_in, j_out))
+            or not parent.size or j_in.shape != parent.shape or j_out.shape != parent.shape):
+        raise ValueError("invalid torsion tree arrays")
+    members = [[] for _ in parent]
+    for atom, g in enumerate(group):
+        if not 0 <= g < len(parent):
+            raise ValueError("invalid rigid group index")
+        members[g].append(atom)
+    if not all(members):
+        raise ValueError("empty rigid group")
+
+    # The tree supplies the direction. The ordered records supply priority.
+    joints = {}
+    for child, p in enumerate(parent):
+        if p == -1:
+            if len(members[child]) == 1:
+                raise ValueError("singleton base")
             continue
-        jo = members[g][0]
-        ch = {tree.j_out[c] for c in children[g]}
-        pick = None
-        for a, b in bonds:
-            if a == jo and b in ch:
-                pick = b
-                break
-        if pick is None:
-            for a, b in bonds:
-                if b == jo and a in ch:
-                    pick = a
-                    break
-        ref[g] = pick
-    pts, wts = [], []
-    for g in range(G):
-        p = list(members[g])
-        w = [1.0] * len(p)
-        par = tree.parent[g]
-        if par >= 0 and ref.get(par) == tree.j_out[g]:
-            w[p.index(tree.j_out[g])] = 0.5
-        if g in ref and ref[g] is not None:
-            p.append(ref[g])
-            w.append(1.0)
-        pts.append(np.array(p))
-        wts.append(np.array(w))
-    return pts, wts
+        a, b = j_in[child], j_out[child]
+        key = min(a, b), max(a, b)
+        if (not 0 <= p < len(parent) or p == child or key in joints
+                or not 0 <= a < len(group) or not 0 <= b < len(group)
+                or group[a] != p or group[b] != child):
+            raise ValueError("inconsistent joint endpoints")
+        joints[key] = child
+
+    last, last_singleton = {}, {}
+    seen = set()
+    for a, b in bonds:
+        a, b = index(a), index(b)
+        if not (0 <= a < len(group) and 0 <= b < len(group)) or a == b:
+            raise ValueError("invalid bond endpoints")
+        child = joints.get((min(a, b), max(a, b)))
+        if child is None:  # internal bonds and cut edges
+            continue
+        if child in seen:
+            raise ValueError("duplicate joint record")
+        seen.add(child)
+        p = parent[child]
+        if len(members[p]) == 1:
+            last[p] = j_out[child]
+            if len(members[child]) == 1:
+                last_singleton[p] = j_out[child]
+    if len(seen) != len(joints):
+        raise ValueError("missing joint record")
+
+    # A singleton may lend its own atom and also borrow another one.
+    # Assign weights per atom before gathering either group's point list.
+    weight = np.ones(len(group))
+    for g, atoms in enumerate(members):
+        if len(atoms) == 1:
+            if g not in last:
+                raise ValueError("singleton without a child")
+            ref = last_singleton.get(g, last[g])
+            atoms.append(ref)
+            weight[ref] = 0.5
+    points = [np.asarray(atoms, dtype=int) for atoms in members]
+    return points, [weight[ids] for ids in points]
 
 
 def _omega_fit(x, v, w):

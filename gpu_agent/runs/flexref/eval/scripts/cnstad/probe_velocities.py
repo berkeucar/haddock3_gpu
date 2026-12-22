@@ -1,7 +1,9 @@
-"""CPU-only, force-free development checks of flexref Cartesian velocities.
+"""CPU-only replay of the original flexref Cartesian velocity discrepancies.
 
 AI-written diagnostic for human review. Uses numbered graphs and the pinned
 development coordinates. No force field, restraints, scoring or GPU path.
+The CLI retains the old plan as a negative control. For the integrated
+reference-atom plan use probe_references.py.
 """
 import argparse
 from pathlib import Path
@@ -135,6 +137,34 @@ def reference(audit, group, bonds, roots, tree, x, stage, dt, *, seed=None, chec
     return x0, v0, x1, v1
 
 
+def legacy_plan(tree, bonds):
+    """Reproduce the pre-integration rule at 9aa60be9 for one-based records."""
+    links = [(a-1, b-1) for a, b in bonds]
+    members = [[] for _ in tree.parent]
+    for atom, group in enumerate(tree.group):
+        members[group].append(atom)
+    children = [set() for _ in tree.parent]
+    for child, parent in enumerate(tree.parent):
+        if parent >= 0:
+            children[parent].add(tree.j_out[child])
+    weights = [np.ones(len(ids)) for ids in members]
+    for g, ids in enumerate(members):
+        if len(ids) != 1 or not children[g]:
+            continue
+        # The old code preferred forward records and halved the weight
+        # in the owning group only. Preserve both differences.
+        atom = ids[0]
+        ref = next((b for a, b in links if a == atom and b in children[g]), None)
+        if ref is None:
+            ref = next((a for a, b in links if b == atom and a in children[g]), None)
+        require(ref is not None, "missing historical reference")
+        owner = tree.group[ref]
+        weights[owner][members[owner].index(ref)] = 0.5
+        ids.append(ref)
+        weights[g] = np.append(weights[g], 1.)
+    return [np.asarray(ids) for ids in members], weights
+
+
 def candidate(audit, tree, bonds, x, v, dt, *, plan=None):
     """Run the preserved single-model implementation on the reference inputs."""
     fixture, tad, torch = audit["FIXTURE"], audit["tad"], audit["torch"]
@@ -173,7 +203,7 @@ def alarm(row):
 
 def negative_control(audit, group, bonds, x, v, projected, proposed):
     control = audit["largest_tree"](group, bonds)
-    _, velocity = candidate(audit, control, bonds, x, v, 0.)
+    _, velocity = candidate(audit, control, bonds, x, v, 0., plan=legacy_plan(control, bonds))
     change = np.max(np.abs(velocity - proposed))
     require(np.isfinite(change) and change > 1e-8, "wrong-base control was insensitive")
     return np.max(np.abs(velocity - projected)), change
@@ -232,6 +262,7 @@ def compare(audit, graph, x, stage, diagnose):
     case, group, bonds, split, bases, edges = graph
     roots, tree = audit["predicted_tree"](group, bonds)
     audit["check_prediction"](roots, tree, bases, edges)
+    plan = legacy_plan(tree, bonds)
     require(len(bases) == 2 and 0 < split < len(group) and
             all((i <= split) == (j <= split) for i, j in bonds), "invalid pair boundary")
     selections = (slice(None, split), slice(split, None), slice(None))
@@ -246,12 +277,11 @@ def compare(audit, graph, x, stage, diagnose):
         else:
             require(np.array_equal(start[0], x0) and np.array_equal(start[1], v0),
                     "projection and step inputs differ")
-        a, b = candidate(audit, tree, bonds, x0, v0, dt)
+        a, b = candidate(audit, tree, bonds, x0, v0, dt, plan=plan)
         if dt == 0 and stage == 0:
             distance, change = negative_control(audit, group, bonds, x0, v0, v1, b)
             print("  largest-group base max dv vs CNS", distance, "vs candidate", change)
         if diagnose:
-            plan = audit["tad"].reassign_plan(tree, [(i-1, j-1) for i, j in bonds])
             errors_by_group, branches = localize(tree, plan, x0, v0, v1, b)
             print("  local axis differences", errors_by_group, "other child residuals", branches)
         for label, sel, ndof in zip(("A", "B", "all"), selections, dofs + [tree.ndof]):

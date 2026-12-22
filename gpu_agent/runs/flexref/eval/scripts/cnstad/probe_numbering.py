@@ -77,8 +77,7 @@ def independent(seed):
 
 
 def verify(audit, partition, bonds, archived=None):
-    roots, tree = audit["predicted_tree"](partition, bonds)
-    plan = REF["reference_plan"](tree, [(a-1, b-1) for a, b in bonds])
+    roots, tree, plan = REF["prepare"](audit, partition, bonds)
     if archived is None:
         text = BASE["reference"](partition, bonds)
         bases, edges = BASE["parse_output"](text, partition, audit)

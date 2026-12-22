@@ -1,4 +1,4 @@
-"""Check the frozen diagnostic sharing hypothesis. No production changes.
+"""Check native reference points and weights against the pinned rule and CNS.
 
 AI-written for human review. Only explicit CNS modes launch the pinned
 CPU binary. The default reads the private archives.
@@ -73,7 +73,16 @@ def check_links(tree, plan, dump, edges):
 
 def prepare(audit, group, bonds):
     roots, tree = audit["predicted_tree"](group, bonds)
-    plan = reference_plan(tree, [(i-1, j-1) for i, j in bonds])
+    links = [(i-1, j-1) for i, j in bonds]
+    expected = reference_plan(tree, links)
+    plan = audit["tad"].reassign_plan(tree, links)
+    for name, actual, target in zip(("points", "weights"), plan, expected, strict=True):
+        require(len(actual) == len(target) and
+                all(np.array_equal(a, b) for a, b in zip(actual, target)),
+                f"native {name} differ from pinned rule")
+    points, weights = plan
+    totals = np.bincount(np.concatenate(points), weights=np.concatenate(weights))
+    require(np.array_equal(totals, np.ones(len(group))), "incorrect total weight per atom")
     return roots, tree, plan
 
 
@@ -155,8 +164,8 @@ def triangle_weight(v, projected):
     return (2*a - c - 2*omega) / (2*omega - a + b)
 
 
-def controls(audit):
-    rows = []
+def branch_cases():
+    """Yield the same 32 graph inputs for offline and CPU reference checks."""
     for i, sizes in enumerate(((2, 5), (1, 5), (1, 1), (5, 1, 3),
                                (3, 1, 1), (1, 1, 1), (4, 2, 5), (3, 3))):
         order = tuple(range(len(sizes)))
@@ -166,21 +175,27 @@ def controls(audit):
             reverse = (0, 2) if j < 2 else (1,)
             perm = None if triangle or j < 2 else 87+i
             group, bonds = branch(sizes, seq, reverse, perm)
-            x = np.random.default_rng(254+i).normal(size=(len(group), 3)).round(3)
-            if triangle:
-                x[9:11] = [[-1, 0, 0], [0, 0, 0]]
-                x[11:] = [[0, 0, 1], [1, 0, 1], [0, 1, 1],
-                          [0, 0, -1], [1, 0, -1], [0, 1, -1]]
-            tree, plan, (x0, v0), expected, predicted = observe(
-                audit, group, bonds, x, 3, 0., 14001+i)
-            rows.append(VELOCITY["errors"](expected, predicted, tree.ndof))
-            differences, _ = VELOCITY["localize"](tree, plan, x0, v0, expected[1], predicted[1])
-            require(not differences, "unexpected joint rotation")
-            if triangle:
-                weights = [triangle_weight(v0[k:k+3], expected[1][k:k+3]) for k in (11, 14)]
-                print("Child record order", seq, "inferred weights", *weights)
-                require(abs(weights[seq[0]]-1.) < 1e-8 and abs(weights[seq[1]]-.5) < 1e-8,
-                        "unexpected triangle weight")
+            yield i, triangle, seq, group, bonds
+
+
+def controls(audit):
+    rows = []
+    for i, triangle, seq, group, bonds in branch_cases():
+        x = np.random.default_rng(254+i).normal(size=(len(group), 3)).round(3)
+        if triangle:
+            x[9:11] = [[-1, 0, 0], [0, 0, 0]]
+            x[11:] = [[0, 0, 1], [1, 0, 1], [0, 1, 1],
+                      [0, 0, -1], [1, 0, -1], [0, 1, -1]]
+        tree, plan, (x0, v0), expected, predicted = observe(
+            audit, group, bonds, x, 3, 0., 14001+i)
+        rows.append(VELOCITY["errors"](expected, predicted, tree.ndof))
+        differences, _ = VELOCITY["localize"](tree, plan, x0, v0, expected[1], predicted[1])
+        require(not differences, "unexpected joint rotation")
+        if triangle:
+            weights = [triangle_weight(v0[k:k+3], expected[1][k:k+3]) for k in (11, 14)]
+            print("Child record order", seq, "inferred weights", *weights)
+            require(abs(weights[seq[0]]-1.) < 1e-8 and abs(weights[seq[1]]-.5) < 1e-8,
+                    "unexpected triangle weight")
     print("Synthetic controls", len(rows), "max dv/dx/relative KE/T", np.max(rows, axis=0))
     require(len(rows) == 32 and not any(VELOCITY["alarm"](row) for row in rows),
             "control discrepancy")
@@ -275,7 +290,8 @@ def development(audit):
                       "dv A/B", *(f"{r[0]:.6g}" for r in values[:2]),
                       "max dx/relative KE/T", *np.max(values, axis=0)[1:])
                 if seed is None:
-                    old = VELOCITY["candidate"](audit, tree, bonds, *start, dt)
+                    legacy = VELOCITY["legacy_plan"](tree, bonds)
+                    old = VELOCITY["candidate"](audit, tree, bonds, *start, dt, plan=legacy)
                     control = VELOCITY["errors"](expected, old, tree.ndof)
                     require(np.isfinite(control).all(), "invalid historical comparison")
                     totals["old velocity alerts"] += int(control[0] > 1e-8)
