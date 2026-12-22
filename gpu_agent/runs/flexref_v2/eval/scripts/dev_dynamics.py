@@ -1,4 +1,4 @@
-"""Development try 2 only. Run the unmodified GPU flexref module on two GPUs.
+"""Run full flexref dynamics on two GPUs for a registered development try.
 
 AI-written development harness. Use only inside the registered allocation.
 Keep the entire schedule and original seeds. Limit the number of starts to
@@ -35,14 +35,16 @@ def require(condition, message):
 
 def check_allocation(root, jid):
     require(not guard.blockers(), "campaign paused or approval pending")
+    number = int(sys.argv[2])
     require(root.parent == GA / "runs/flexref_v2" and root.resolve() == root
-            and root.name.startswith("try_002_"), "wrong development directory")
+            and number in (3, 4, 5) and root.name.startswith(f"try_{number:03d}_"),
+            "wrong development directory")
     data = json.loads((GA / "state/ledger.json").read_bytes())
     job = data["jobs"][jid]
     require(jid.isdecimal() and (root / "jobid").read_text().strip() == jid
             and data["stages"]["flexref_v2"]["status"] == "active"
             and job["stage"] == "flexref_v2" and job["kind"] == "try"
-            and job["n"] == 2 and job["run_dir"] == str(root)
+            and job["n"] == number and job["run_dir"] == str(root)
             and not any(job.get(k) for k in ("result", "acct_state", "refunded", "parity_worker"))
             and job["source_tree"] == os.environ["H3GPU_SOURCE_TREE"] == source_tree(),
             "wrong, changed or finalized development allocation")
@@ -90,6 +92,14 @@ def run_pair(root, pair, gpu):
                TRITON_CACHE_DIR=str(work / "triton_cache"), CUDA_CACHE_PATH=str(work / "cuda_cache"))
     for key in ("H3GPU_TRITON", "H3GPU_NO_TRITON", "H3GPU_NB_CFG", "H3GPU_TAD"):
         env.pop(key, None)
+    diagnostic = sys.argv[2] == "3"
+    if diagnostic:
+        probe = Path(__file__).with_name("neighbor_probe.py")
+        payload = probe.read_bytes()
+        require(not probe.is_symlink() and hashlib.sha256(payload).hexdigest() == sys.argv[3],
+                "wrong neighbor probe")
+        with (work / "neighbor_probe.py").open("xb") as stream:
+            stream.write(payload)
     device = subprocess.check_output([
         "nvidia-smi", "-i", gpu, "--query-gpu=uuid,name,driver_version",
         "--format=csv,noheader"], text=True).strip()
@@ -118,8 +128,10 @@ import haddock
 if Path(haddock.__file__).resolve().parents[1] != Path(os.environ["H3GPU_RUN_DIR"]) / "src_snapshot":
     raise RuntimeError("wrong HADDOCK source")
 from haddock.clis.cli import maincli
-maincli()
 """
+    if diagnostic:
+        entry += "import neighbor_probe\nneighbor_probe.install()\n"
+    entry += "maincli()\n"
     print(f"{pair} starting on GPU {gpu}", flush=True)
     begin = time.monotonic()
     with (work / "haddock.out").open("x") as stream:
@@ -129,11 +141,18 @@ maincli()
     (work / "exit_code").write_text(f"{process.returncode}\n")
     process.check_returncode()
     count = check_outputs(work, starts)
+    if diagnostic:
+        for stage, n in STEPS.items():
+            result = json.loads((work / f"neighbors_{stage}.json").read_bytes())
+            require(result["stage"] == stage and result["steps"] == n
+                    and len(result["events"]) >= 3, "incomplete neighbor probe")
     print(f"{pair} verified {count} models in {elapsed}s", flush=True)
     return dict(device=gpu, models=count, cli_seconds=elapsed, steps=STEPS)
 
 
 def main():
+    require(len(sys.argv) in (3, 4) and (sys.argv[2] == "3") == (len(sys.argv) == 4),
+            "expected script hash, try number and (try 3 only) probe hash")
     root = Path(os.environ["H3GPU_RUN_DIR"])
     jid = os.environ["SLURM_JOB_ID"]
     check_allocation(root, jid)
@@ -157,7 +176,8 @@ def main():
     require(set(results) == set(pairs), "incomplete development run")
     check_allocation(root, jid)
     with (root / "dynamics.json").open("x") as stream:
-        json.dump(dict(job=jid, source_tree=source_tree(), worker=sys.argv[1], pairs=results),
+        json.dump(dict(job=jid, source_tree=source_tree(), worker=sys.argv[1], pairs=results,
+                       probe=sys.argv[3] if len(sys.argv) == 4 else None),
                   stream, indent=2)
         stream.write("\n")
 

@@ -168,6 +168,10 @@ class BatchFlexref:
                                st.t_init, st.cycles, new_topology=new_topology)
         pot = self
         hold = {"static": None, "sc": None}
+        # Optional development observer. Its device copies replay inside
+        # the graph. Compare only after a real step, never during warm-up.
+        factory = getattr(type(self), "neighbor_probe", None)
+        probe = factory(self, st.name, group) if factory else None
 
         def current_x():
             R_, t_, _, _ = sysb.frames(*state.y)
@@ -186,6 +190,8 @@ class BatchFlexref:
             return realloc
 
         def force_fn(x):
+            if probe:
+                probe.position(x)
             pot.stats["force_evals"] += 1
             # TAD needs forces only; bonded terms restricted to those not
             # internal to a rigid group in some model (set_tad_subset)
@@ -232,15 +238,21 @@ class BatchFlexref:
                         except Exception as exc:          # pragma: no cover (GPU only)
                             sysb.check_solves()
                             self.graphs = False
+                            if probe:
+                                probe.slot = 0
                             self.log(f"CUDA graph capture failed ({type(exc).__name__}: "
                                      f"{exc}); continuing eagerly")
                     if stepper is not None:
                         info = stepper.step()
                         sysb.check_solves()
+                        if probe:
+                            probe.inspect(hold["static"], hold["sc"].kinter)
                         nsteps += 1
                         continue
                 info = rkn4_step(sysb, state, cyc.timestep, force_fn, gamma=MD.SAPROTOCOL_FBETA,
                                  T0=cyc.bath)
+                if probe:
+                    probe.inspect(hold["static"], hold["sc"].kinter)
                 nsteps += 1
             if cyc.cooling:
                 # CNS energy end uses all interactions at the new positions.
@@ -253,6 +265,8 @@ class BatchFlexref:
             T = sysb.temperature(KE)
             rec.append((cyc.bath, float(T.mean()), float(T.min()), float(T.max())))
             del stepper
+        if probe:
+            probe.finish(nsteps)
         R, t, _, _ = sysb.frames(*state.y)
         self.X = sysb.coords(R, t)
         _sync(self.dev)
