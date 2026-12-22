@@ -116,8 +116,16 @@ def outputs(root, index, attempt):
         require(sorted(origins) == sorted(starts) and len(set(names)) == EXPECTED_MODELS
                 and sorted(found) == sorted(names), f"{p}: incomplete or ambiguous model output")
         expected = dict(zip(names, origins))
+        previous = "rigidbody" if module == "flexref" else "flexref"
+        upstream = [d for d in run.glob(f"*_{previous}") if re.fullmatch(rf"0*1_{previous}", d.name)]
+        require(len(upstream) == 1, f"{p}: ambiguous prepared model directory")
         for file, name in zip(files, found):
-            record, ca = read_model(file, expected=expected[name])
+            origin = expected[name].removesuffix(".gz")
+            candidates = [upstream[0] / (origin + suffix) for suffix in ("", ".gz")]
+            existing = [path for path in candidates if os.path.lexists(path)]
+            require(len(existing) == 1, f"{p}: missing or ambiguous starting model {origin}")
+            # prep_arm copies the original timestamp along with each input.
+            record, ca = read_model(file, expected=expected[name], template=fresh(existing[0], 0))
             require("score" in record and "air" in record and len(ca["A"]) >= 3 and len(ca["B"]) >= 1,
                     f"{p}: incomplete measurements or coordinates in {name}")
         seeds = {name: int(row["seed"]) for name, row in zip(starts, prepared)}

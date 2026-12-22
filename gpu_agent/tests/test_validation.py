@@ -1,5 +1,6 @@
 """Offline evaluator and collector tests. Only generated tables in temporary trees."""
 import contextlib
+import gzip
 import hashlib
 import importlib.util
 import io
@@ -354,6 +355,15 @@ elif not out.exists():
                             for pair in ("dev_a", "dev_b") for i in range(1, 101)
                             for term in self.e.PARITY_TERMS["flexref"])
 
+    def test_parity_device_requires_one_complete_row(self):
+        worker = load(GA / "analysis/parity_attempt.py")
+        row = "GPU-01234567-1234-1234-1234-0123456789ab, Fixture GPU, 555.12"
+        worker.check_device(row)
+        for invalid in ("", "dummy", row + "\n" + row, row.replace("Fixture GPU", "N/A"),
+                        row.replace("555.12", "unknown"), row.replace("GPU-", "other-")):
+            with self.assertRaises(ValueError):
+                worker.check_device(invalid)
+
     def test_parity_absolute_bsa_and_defined_correlation(self):
         (self.root / "panels/dev_pairs.txt").write_text("dev_a\ndev_b\n")
         for mode in ("boundary", "over", "energy", "constant", "flat_gpu", "both"):
@@ -388,6 +398,13 @@ elif not out.exists():
         rec, ca = self.c.read_model(path, expected="from-here.pdb")
         self.assertEqual(rec["start"], "from-here.pdb")
         self.assertEqual(ca["A"][1], (1., 2., 3.))
+        template = self.root / "start.pdb.gz"
+        template.write_bytes(gzip.compress(atom.encode()))
+        path.write_text(remark + atom + "END\n")
+        self.c.read_model(path, template=template)
+        template.write_bytes(gzip.compress((atom + atom).encode()))
+        with self.assertRaisesRegex(ValueError, "duplicate prepared"):
+            self.c.read_model(path, template=template)
         for invalid in (atom, remark + remark, remark + atom * 2, remark + atom.replace("1.000", "  nan"),
                         remark + "REMARK HADDOCK score: 4\n" * 2, remark + "REMARK energies: nan, 4\n",
                         remark + "REMARK energies: 2, 4\nREMARK energies: 3, 4\n"):

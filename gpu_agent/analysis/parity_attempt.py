@@ -23,6 +23,19 @@ def digest(blob):
     return hashlib.sha256(blob).hexdigest()
 
 
+def check_device(text):
+    """Require the three nvidia-smi fields for one physical device."""
+    try:
+        row, = csv.reader(io.StringIO(text), skipinitialspace=True, strict=True)
+        uuid, name, driver = (v.strip() for v in row)
+    except (csv.Error, ValueError) as exc:
+        raise ValueError("ambiguous parity device") from exc
+    if (not re.fullmatch(r"GPU-[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", uuid)
+            or name.lower() in ("", "n/a", "unknown", "[not supported]")
+            or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", driver)):
+        raise ValueError("incomplete parity device information")
+
+
 def regular(path):
     if path.resolve() != path or not path.is_file() or not path.stat().st_size:
         raise ValueError(f"missing, empty or linked parity artifact {path}")
@@ -40,7 +53,7 @@ def panel():
 
 def artifacts(root, module):
     """Bind both tables to the precise CNS inputs and outputs of this try."""
-    hashes = {}
+    hashes = {"calculation/device.txt": digest(regular(root / "calculation/device.txt"))}
     result = io.StringIO()
     writer = csv.writer(result)
     writer.writerow(HEADER)
@@ -128,6 +141,12 @@ def main():
             raise ValueError("stale parity output")
     calc = root / "calculation"
     calc.mkdir()
+    # Keep device identity and driver alongside the allocation-local ordinal.
+    device = subprocess.check_output([
+        "nvidia-smi", "-i", record["device"], "--query-gpu=uuid,name,driver_version",
+        "--format=csv,noheader"], text=True).strip()
+    check_device(device)
+    (calc / "device.txt").write_text(device + "\n")
     module = MODULE[job["stage"]]
     snapshot = root / "src_snapshot"
     sys.path.insert(0, str(snapshot))

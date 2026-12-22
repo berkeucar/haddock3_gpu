@@ -556,7 +556,7 @@ elif query.startswith("sacct "):
 elif not query.startswith("squeue "):
     raise SystemExit(9)
 """)
-        self.fake("nvidia-smi", "print('dummy')")
+        self.fake("nvidia-smi", "print('GPU-01234567-1234-1234-1234-0123456789ab, Fixture GPU, 555.12')")
         self.fake("python", r"""import json, os, sys
 from pathlib import Path
 count = int(os.getenv("FAKE_MODELS", "400"))
@@ -588,12 +588,17 @@ elif sys.argv[1] == "-c":
         models[0].pop("seed")
     (step / "io.json").write_text(json.dumps({"output": models}))
     Path("run/log").write_text("no device" if pair == os.getenv("NO_GPU_LOG") else "[gpu] dummy output")
-    body = ("REMARK HADDOCK score: 3\nREMARK energies: 0,0,0,0,0,0,0,4\n"
-            "ATOM      1  CA  DUM A   1       0.000   0.000   0.000\n"
+    body = ("ATOM      1  CA  DUM A   1       0.000   0.000   0.000\n"
             "ATOM      2  CA  DUM A   2       0.000   0.000   1.000\n"
             "ATOM      3  CA  DUM A   3       0.000   1.000   0.000\n"
-            "ATOM      4  CA  DUM B   1       1.000   1.000   1.000\n")
+            "ATOM      4  CA  DUM B   1       1.000   1.000   1.000\n"
+            "ATOM      5  CA  DUM B   2       1.000   2.000   1.000\nEND\n")
+    previous = Path("run/1_rigidbody" if module == "flexref" else "run/01_flexref")
+    previous.mkdir()
+    (previous / "template").write_text(body)
+    body = "REMARK HADDOCK score: 3\nREMARK energies: 0,0,0,0,0,0,0,4\n" + body
     for i, model in enumerate(models):
+        os.link(previous / "template", previous / model["ori_name"])
         if i or pair != os.getenv("MISSING_OUTPUT"):
             remark = f"REMARK initial structure 1 - ../2_seletop/{model['ori_name']}\n"
             (step / model["file_name"]).write_text(
@@ -704,7 +709,7 @@ def main(argv):
         dev = self.validation_fixture("flexref", finalize=False)
         ledger = self.state / "ledger.json"
         before = ledger.read_bytes()
-        for name in ("parity.csv", "devices", "parity_complete.json", "meta.txt",
+        for name in ("parity.csv", "devices", "parity_complete.json", "meta.txt", "calculation/device.txt",
                      "calculation/dev_a/inputs/in_1.pdb", "calculation/dev_b/terms.csv"):
             path = dev / name
             data = path.read_bytes()
@@ -797,9 +802,13 @@ def main(argv):
         b.write_bytes(first)
         verify = [sys.executable, "-IB", self.scripts / "fr_attempt.py", "verify", root]
         self.assertIn("initial structure does not match", self.call(*verify, code=1))
-        a.write_bytes(first + first)
+        a.write_bytes(first.splitlines(keepends=True)[0] + first)
         b.write_bytes(second)
         self.assertIn("ambiguous initial structure", self.call(*verify, code=1))
+        for truncated in (first.split(b"ATOM      5")[0], first.split(b"ATOM      5")[0] + b"END\n",
+                          first.removesuffix(b"END\n")):
+            a.write_bytes(truncated)
+            self.assertIn("coordinate inventory", self.call(*verify, code=1))
 
     def test_worker_failures_reach_batch_exit(self):
         root = self.validation_fixture()
