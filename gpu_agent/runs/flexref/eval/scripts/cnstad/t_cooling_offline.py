@@ -6,7 +6,7 @@ from unittest.mock import patch
 import numpy as np
 import torch
 
-from t_partition_drivers_offline import parity
+from t_partition_drivers_offline import energy as energy_module, parity
 from t_velocity_batch_offline import batch, bm, chain, md, parameters, rigid_pair, tad
 from t_velocity_stage_offline import terms
 
@@ -49,6 +49,31 @@ class SolveChecks(unittest.TestCase):
                 bf.run()
             self.assertEqual(len(calls), 2)
 
+    def test_nonfinite_last_solution_is_detected_before_velocity_is_discarded(self):
+        ff, tree, x = chain()
+        p = parameters(mdsteps_cool1=0, mdsteps_cool2=0, mdsteps_cool3=0)
+        solve = torch.cholesky_solve
+        pot = SimpleNamespace(pairs_for=lambda x: ([], []), energy=lambda x, *args: x * 0.)
+        for single in (True, False):
+            calls = []
+
+            def fail(*args):
+                result = solve(*args)
+                calls.append(1)
+                if len(calls) == 4:
+                    result[0, 0] = float("nan")
+                return result
+
+            with patch.object(md, "build_tree", return_value=(tree, None)), \
+                    patch.object(md.EM, "MDPotential", return_value=pot), \
+                    patch.object(torch, "cholesky_solve", fail), \
+                    self.assertRaisesRegex(FloatingPointError, "mass matrix"):
+                if single:
+                    md.run_protocol(ff, terms(), p, x, 13)
+                else:
+                    batch(ff, p, x[None], [13]).run()
+            self.assertEqual(len(calls), 4)
+
     def test_simulated_replay_and_warmup_failures_cannot_fall_back(self):
         ff, tree, x = chain()
         for mode in ("replay", "warmup"):
@@ -75,6 +100,34 @@ class SolveChecks(unittest.TestCase):
 
 
 class Cooling(unittest.TestCase):
+    def test_chunked_endpoint_matches_real_full_potential(self):
+        # Vary coordinates and per-model restraint masks across chunk boundaries.
+        _, _, x = chain()
+        X = torch.from_numpy(np.stack([x * (2. + i / 10.) for i in range(17)]))
+        val = torch.ones(1, dtype=X.dtype)
+        fft = SimpleNamespace(
+            N=8, nb=SimpleNamespace(e14fac=.8, eps=1.), ron2=36., roff2=64.,
+            T=1, ti=torch.zeros(8, dtype=torch.long), A=val, B=val, A14=val, B14=val,
+            rmin2=val, rmin2_14=val, q=torch.arange(8) * .05,
+            seg=list("AAAABBBB"), excl=[(0, 1)], ff=SimpleNamespace(pairs14=np.array([[0, 3]])),
+            bonds=torch.tensor([[0, 1]]), bk=val, bb=val, angles=torch.tensor([[0, 1, 2]]),
+            ak=val, at=val, diheds=torch.tensor([[0, 1, 2, 3]]), dk=val, dn=val, dd=val,
+            imprs=torch.tensor([[4, 5, 6, 7]]), ik=val, inn=val, idd=val)
+        air = energy_module.AIR([SimpleNamespace(sel1=np.array([0]), sel2=np.array([7]),
+                                                  d=.5, dminus=.1, dplus=.1)])
+        sets = [([[0, 1, 2, 3]], [i + 1.], [10.], [5.]) for i in range(len(X))]
+        pot = bm.BP.BatchPotential(fft, air, sets, np.arange(len(X))[:, None] % 2, device="cpu")
+        pot.use_triton = False
+        sc = md._scales(md.SCH.build_schedule(parameters(sinter_rigid_init=.3))[1].cycles[0])
+        full = pot.build_pairs(X, "em", free=torch.ones_like(X[..., 0], dtype=torch.bool))
+        expected = pot.energy_forces(X, full, sc)[0]
+        pot.set_tad_subset(torch.zeros_like(X[..., 0], dtype=torch.long))
+        with patch.object(pot, "nonbonded", wraps=pot.nonbonded) as nb:
+            actual = pot.cooling_energy(X, sc)
+        self.assertEqual([len(call.args[0]) for call in nb.call_args_list], [8, 8, 1])
+        self.assertTrue(all(not call.kwargs["forces"] for call in nb.call_args_list))
+        torch.testing.assert_close(actual, expected, rtol=1e-12, atol=1e-10)
+
     def test_complete_endpoint_energy_at_each_cooling_cycle(self):
         ff, tree, x = chain()
         for steps, count in ((1, 10), (10, 10)):

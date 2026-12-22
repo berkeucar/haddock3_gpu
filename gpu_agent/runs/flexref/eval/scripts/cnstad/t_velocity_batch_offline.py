@@ -34,6 +34,8 @@ def batch(ff, p, x, seeds):
         to_static=lambda pairs, old: (pairs, False),
         energy_forces=lambda x, *args, **kwargs: (x.new_zeros(len(x)), torch.zeros_like(x)),
     )
+    pot.cooling_energy = lambda x, sc: pot.energy_forces(x, pot.build_pairs(
+        x, "em", free=torch.ones_like(x[..., 0], dtype=torch.bool)), sc)[0]
     with patch.object(bm.BP, "BatchPotential", return_value=pot):
         return bm.BatchFlexref(ff, terms(p), p, x, seeds, [], device="cpu", graphs=False,
                                log=lambda message: None)

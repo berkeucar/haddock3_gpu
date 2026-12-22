@@ -741,6 +741,24 @@ class BatchPotential:
             _scatter(F, q, tuple(-dE[..., None] * g for g in gs))
         return E, F
 
+    def cooling_energy(self, X, sc):
+        """Full potential at the CNS cycle endpoint, without force buffers.
+
+        A full neighbor list for the whole batch would coexist with the
+        static TAD list. Bound the dense distance calculation to at most
+        eight models and about 32M elements (at least one model).
+        """
+        chunk = max(1, min(8, 32_000_000 // (self.N * self.N)))
+        nonbonded = []
+        for points in X.split(chunk):
+            free = torch.ones_like(points[..., 0], dtype=torch.bool)
+            pairs = self.build_pairs_compact(points, "em", free=free)
+            nonbonded.append(self.nonbonded(points, pairs, sc.kinter, forces=False)[0])
+            del pairs
+        # The remaining terms include model-specific restraint assignments.
+        air, _ = self.bair.energy_forces(X, sc, forces=False)
+        return self.bonded(X) + self.cdih.energy(X, sc.cdih_scale) + torch.cat(nonbonded) + air
+
     def energy_forces(self, X, pairs, sc, bonded_terms=("bond", "angle", "dihe", "impr"),
                       e_const=None, energy=True, bonded_subset=False):
         """Energy (B,) (None if energy=False) and forces (B, N, 3): nonbonded

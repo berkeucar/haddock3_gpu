@@ -246,12 +246,7 @@ class BatchFlexref:
                 # CNS energy end uses all interactions at the new positions.
                 # The TAD pair list omits intra-group pairs and the RKN
                 # return value describes the beginning of the last step.
-                end = current_x()
-                free = torch.ones_like(end[..., 0], dtype=torch.bool)
-                full = self.pot.build_pairs(end, "em", free=free)
-                energy, forces = self.pot.energy_forces(end, full, hold["sc"])
-                MD.check_cooling_energy(energy)
-                del full, energy, forces
+                MD.check_cooling_energy(self.pot.cooling_energy(current_x(), hold["sc"]))
             if nst <= 0:
                 continue
             _, E, KE = info

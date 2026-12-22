@@ -282,6 +282,9 @@ class TADSystem:
         if gamma and T0 is not None:
             T = 2.0 * KE / (self.ndof * KBOLTZ)
             acc = acc - gamma * (1.0 - T0 / T)[:, None] * qd
+        bad = ~torch.isfinite(acc).all(1) | ~torch.isfinite(KE)
+        if bad.any():
+            raise FloatingPointError(f"TAD mass matrix solve failed in models {bad.nonzero().flatten().tolist()}")
         return acc, KE
 
     # -------------------------------------------- RKN state <-> velocities
