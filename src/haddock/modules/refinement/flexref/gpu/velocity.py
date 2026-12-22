@@ -1,6 +1,7 @@
-"""CPU/CNS Cartesian velocity draws for the opt-in flexref drivers.
+"""CPU/CNS restraint partitions for flexref and emref, then flexref velocities.
 
-AI-written, pending human scientific review. See VELOCITY_REFERENCE.md.
+AI-written, pending human scientific review. See PARTITION_REFERENCE.md
+and VELOCITY_REFERENCE.md.
 One stream per model, advanced in CNS command order, outside graph capture.
 """
 from functools import lru_cache
@@ -25,6 +26,50 @@ def _multipliers():
         powers[i] = state
     powers.flags.writeable = False
     return powers
+
+
+class RestraintPartition:
+    """Single ambiguous class from read_data.cns, in input record order.
+
+    Reuse the configuration across models. Each draw returns the working
+    mask and its own continuation of the same CNS stream. No stream state
+    is shared with other models or later calls for scoring.
+    """
+
+    def __init__(self, params, nrestraints):
+        self.count = index(nrestraints)
+        self.npart = int(params.get("npart", 2))
+        if self.count < 0 or self.npart < 1:
+            raise ValueError("expected a nonnegative restraint count and positive partition count")
+        self.remove = params.get("randremoval", True) and not params.get("contactairs", False)
+
+    @property
+    def reported_npart(self):
+        """print_coorheader.cns reports zero when removal is disabled."""
+        return self.npart if self.remove and self.count >= self.npart else 0
+
+    def draw(self, seed):
+        stream = VelocityStream(seed)
+        n, k = self.count, self.npart
+        active = np.ones(n, dtype=bool)
+        if self.remove and n:
+            # CNS makes at most eleven complete passes. An empty bin
+            # anywhere triggers a redraw. On exhaustion retain pass 11.
+            for _ in range(11):
+                bins = (k * stream._uniforms(n)).astype(int)
+                if n == k:
+                    # The draws are consumed, but CNS assigns by position.
+                    bins = np.arange(n)
+                    break
+                if len(set(bins)) == k:
+                    break
+            if n >= k:
+                active = bins != k - 1  # noe cv selects the last bin
+        if n < k:
+            # Both drivers request part=1 after reading NUMNOE, even
+            # when the original partition request was switched off.
+            stream._uniforms(n)
+        return active, stream
 
 
 class VelocityStream:
@@ -54,26 +99,10 @@ class VelocityStream:
             i += len(states)
         return values
 
-    @classmethod
-    def for_model(cls, seed, params, nrestraints):
-        """Account for NOE partition draws without changing the working set.
-
-        Only the ambiguous class is supported. CNS retries empty partitions
-        up to ten times, except for one restraint per partition. When there
-        are too few restraints, flexref.cns then requests one partition.
-        """
-        stream = cls(seed)
-        if params.get("randremoval", True) and nrestraints:
-            npart = int(params.get("npart", 2))
-            if npart < 1:
-                raise ValueError("expected a positive partition count")
-            for _ in range(11):
-                u = stream._uniforms(nrestraints)
-                if nrestraints == npart or len(set((npart * u).astype(int))) == npart:
-                    break
-            if nrestraints < npart:
-                stream._uniforms(nrestraints)
-        return stream
+    @staticmethod
+    def for_model(seed, params, nrestraints):
+        """Return the continuation for diagnostics that need only velocities."""
+        return RestraintPartition(params, nrestraints).draw(seed)[1]
 
     def cartesian(self, tree, masses, temperature, *, new_topology):
         """Return (N, 3) Å/ps in atom order, at the pre-decrement bath.

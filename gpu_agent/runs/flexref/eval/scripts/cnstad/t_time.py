@@ -38,7 +38,6 @@ fle = [(int(params[f"fle_sta_{k}"]), int(params[f"fle_end_{k}"]), params[f"fle_s
 sel = TT.Sel(ff.top)
 cdih = EN.CDIH([], [], [], [], device="cpu", dtype=torch.float64)
 pot = EM.MDPotential(gt.fft, gt.air, cdih, device="cpu", dtype=torch.float64)
-active = gt.active(seeds[model])
 sched = SCH.build_schedule(params, nfle=nfle)
 masses = np.full(len(ff.top.atoms.mass), MD.SAPROTOCOL_MASS)
 X = torch.as_tensor(x, dtype=torch.float64)[None]
@@ -53,7 +52,7 @@ for st in sched[:1] + sched[2:]:
     sysm = TAD.TADSystem(tree, masses, device="cpu", dtype=torch.float64)
     cyc = [c.__class__(**{**c.__dict__, "nstep": nsteps}) for c in st.cycles[:1]]
     t0 = time.time()
-    stream = MD.VelocityStream.for_model(seeds[model], params, len(active))
+    active, stream = gt.partition.draw(seeds[model])
     MD.run_stage(sysm, pot, active, X, st.t_init, cyc, MD.SAPROTOCOL_FBETA,
                  stream=stream, bonds=ff.top.bonds)
     dt = (time.time() - t0) / nsteps

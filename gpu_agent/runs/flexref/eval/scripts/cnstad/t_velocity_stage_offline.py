@@ -12,6 +12,7 @@ from t_tree_bases_offline import audit
 
 with patch.object(sys, "path", [str(GPU.parent), *sys.path]):
     from gpu import md, schedule, tad, tad_topology
+    from gpu.velocity import RestraintPartition
 
 
 class Atoms(SimpleNamespace):
@@ -48,9 +49,9 @@ def parameters(**overrides):
     return p
 
 
-def terms():
+def terms(params=None):
     return SimpleNamespace(fft=SimpleNamespace(nb=SimpleNamespace(roff=8.5)), air=None,
-                           active=lambda seed: np.ones(5, bool))
+                           partition=RestraintPartition(params or {}, 5))
 
 
 class SingleStage(unittest.TestCase):

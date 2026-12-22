@@ -80,10 +80,8 @@ def reconstruct(case):
 
 
 def implemented(cases):
-    """Run the real GPUTerms.active and VelocityStream methods on CPU.
-
-    Load the rigidbody GPU package by path so the exact local CNSRandom
-    is used without initializing HADDOCK, a device or a workflow.
+    """Run the shared selector and flexref continuation without initializing
+    HADDOCK, a device or a workflow. parity.py imports rigidbody parity.
     """
     name = "haddock.modules.sampling.rigidbody.gpu"
     package = ModuleType(name)
@@ -91,14 +89,17 @@ def implemented(cases):
     results = []
     with patch.dict(sys.modules, {name: package}):
         selector = runpy.run_path(str(GPU / "parity.py"))["GPUTerms"].active
-        stream = runpy.run_path(str(GPU / "velocity.py"))["VelocityStream"]
+        velocity = runpy.run_path(str(GPU / "velocity.py"))
         for case in cases:
             params = dict(npart=case.k, randremoval=case.remove)
-            obj = SimpleNamespace(p=params, rest=range(case.n))
-            mask = selector(obj, case.seed)
+            partition = velocity["RestraintPartition"](params, case.n)
+            mask, rng = partition.draw(case.seed)
             require(mask.shape == (case.n,) and mask.dtype == bool, "invalid active mask")
+            repeated = selector(SimpleNamespace(partition=partition), case.seed)
+            require((mask == repeated).all(), "selector disagrees with stage working set")
+            control = velocity["VelocityStream"].for_model(case.seed, params, case.n)
+            require(rng.state == control.state, "diagnostic stream differs from stage stream")
             held = tuple(i for i, use in enumerate(mask, 1) if not use)
-            rng = stream.for_model(case.seed, params, case.n)
             results.append((held, float(rng._uniforms(1)[0])))
     return results
 
@@ -229,6 +230,8 @@ def compare(label, cases, cns):
         counts["mask_diff"] += int(held != exp.held)
         counts["stream_diff"] += int(abs(following - exp.following) >= 1e-15)
     print(label, len(cases), "CNS checked" if cns else "scalar only", dict(counts))
+    require(not counts["mask_diff"] and not counts["stream_diff"],
+            f"{label} partition discrepancy needs review")
     return counts
 
 
@@ -240,6 +243,4 @@ if __name__ == "__main__":
     compare("synthetic", list(synthetic()), args.cns)
     if args.dev:
         for spec in ROSTERS:
-            counts = compare(spec[0], roster(*spec), args.cns)
-            require(not counts["mask_diff"] and not counts["stream_diff"],
-                    "development discrepancy needs review")
+            compare(spec[0], roster(*spec), args.cns)

@@ -11,7 +11,8 @@ import numpy as np
 from t_reassignment_offline import load
 
 
-Stream = load("velocity").VelocityStream
+velocity = load("velocity")
+Stream = velocity.VelocityStream
 CHAIN = SimpleNamespace(group=np.repeat(np.arange(4), [3, 1, 1, 3]))
 
 
@@ -41,6 +42,24 @@ class VelocityDraws(unittest.TestCase):
             stream = Stream.for_model(seed, {"npart": npart}, count)
             self.assertEqual(stream.state, seed * pow(16807, draws, 2147483647) % 2147483647)
         self.assertEqual(Stream.for_model(3, {"randremoval": False}, 5).state, 3)
+        self.assertEqual(Stream.for_model(3, {"randremoval": False}, 1).state, 3 * 16807)
+
+    def test_retry_and_scoring_do_not_share_continuation(self):
+        plan = velocity.RestraintPartition({"npart": 2}, 3)
+        active, first = plan.draw(3)
+        np.testing.assert_array_equal(active, [True, False, False])
+        self.assertEqual(first.state, 3 * pow(16807, 6, 2147483647) % 2147483647)
+        active[:] = False
+        first._uniforms(20)
+        plan.draw(12345)
+        again, second = plan.draw(3)
+        np.testing.assert_array_equal(again, [True, False, False])
+        self.assertAlmostEqual(second._uniforms(1)[0], 0.141133844437342, delta=1e-15)
+
+    def test_invalid_counts_are_rejected(self):
+        for n, k in ((-1, 2), (1, 0), (3, -1)):
+            with self.assertRaises(ValueError):
+                velocity.RestraintPartition({"npart": k}, n)
 
     def test_scalar_order_mass_and_multiple_blocks(self):
         n = 1519

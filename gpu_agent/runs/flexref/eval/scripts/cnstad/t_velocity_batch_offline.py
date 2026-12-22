@@ -35,7 +35,7 @@ def batch(ff, p, x, seeds):
         energy_forces=lambda x, *args, **kwargs: (x.new_zeros(len(x)), torch.zeros_like(x)),
     )
     with patch.object(bm.BP, "BatchPotential", return_value=pot):
-        return bm.BatchFlexref(ff, terms(), p, x, seeds, [], device="cpu", graphs=False,
+        return bm.BatchFlexref(ff, terms(p), p, x, seeds, [], device="cpu", graphs=False,
                                log=lambda message: None)
 
 
@@ -75,7 +75,7 @@ class BatchStage(unittest.TestCase):
         with patch.object(md.EM, "MDPotential", return_value=single), \
                 patch.object(md, "build_tree", return_value=(tree, None)):
             for i, s in enumerate(seeds):
-                expected.append(md.run_protocol(ff, terms(), p, coords[i], s)["X"])
+                expected.append(md.run_protocol(ff, terms(p), p, coords[i], s)["X"])
         with patch.dict(os.environ, {"H3GPU_TAD": "tree"}), \
                 patch.object(bm.BT, "maxwell_u_batch", side_effect=AssertionError), \
                 patch.object(md, "build_tree", return_value=(tree, None)) as build:

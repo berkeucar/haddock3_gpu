@@ -23,8 +23,9 @@ What ``emref.cns`` does (energy-minimisation section, lines 254-318):
   term.
 * AIR: the main ``noe`` block of emref.cns -- scale = ambig_scale (50),
   soft-square sqexponent 2 / soexponent 1, rswitch 0.5, asymptote 0.1,
-  msoexponent 1, mrswitch 0.5, masymptote -0.1. The working set is the
-  seed-dependent npart=2 random-removal partition (gt.active(seed)).
+  msoexponent 1, mrswitch 0.5, masymptote -0.1. Both modules use
+  the shared CNS working set (gt.active(seed)), including redraws when
+  a partition is empty. The campaign uses npart=2.
 * Fixed atoms: ``fix (not all)`` then ``fix (resn SHA)``; a molecule with no
   flexible segments (nseg = 0) also has its heavy atoms fixed. In the campaign
   there are no SHA/shape beads and both molecules use automatic semi-flexible

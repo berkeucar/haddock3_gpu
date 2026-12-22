@@ -173,6 +173,7 @@ class GPUTerms:
 
         from . import energy as E
         from . import forcefield as F
+        from .velocity import RestraintPartition
 
         self.torch = torch
         self.dt = torch.float64 if fp64 else torch.float32
@@ -194,6 +195,7 @@ class GPUTerms:
         self.fft = E.ForceFieldTorch(ff, A, B, A14, B14, ti, device=device, dtype=self.dt,
                                      nb=E.NBSettings(eps=eps, elec_mode=elec_mode))
         self.rest = cnsio.read_tbl(tbl, ff.top.atoms)
+        self.partition = RestraintPartition(params, len(self.rest))
         self.air = E.AIR(self.rest, device=device, dtype=self.dt)
         seg = np.array(ff.top.atoms.segid)
         self.seg = seg
@@ -209,13 +211,8 @@ class GPUTerms:
         self.w = {k: float(params[f"w_{k}"]) for k in ("vdw", "elec", "air", "bsa", "desolv")}
 
     def active(self, seed):
-        from haddock.modules.sampling.rigidbody.gpu.protocol_ref import CNSRandom
-
-        npart = int(self.p.get("npart", 2))
-        if not self.p.get("randremoval", True) or len(self.rest) < npart:
-            return np.ones(len(self.rest), bool)
-        rnd = CNSRandom(seed)
-        return np.array([1 + int(npart * rnd()) for _ in self.rest]) != npart
+        """Recreate the model's working set for emref or scoring."""
+        return self.partition.draw(seed)[0]
 
     def terms(self, x, seed, fast_surface=False):
         """Gate-1 terms of one model. fast_surface: surface.bsa_desolv (same

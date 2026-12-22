@@ -11,6 +11,8 @@ Full trajectories remain unverified. Each enabled stage draws Cartesian
 velocities at its initial bath and maps them onto the current tree.
 Within a stage velocities carry between cycles (reassign=FALSE).
 """
+from typing import Sequence
+
 import numpy as np
 import torch
 
@@ -43,7 +45,7 @@ def _scales(cyc):
                        air_ceiling=1000.0, cdih_scale=cyc.dihedral)
 
 
-def stage_state(system, X, bonds, streams, t_init, cycles, *, new_topology):
+def stage_state(system, X, bonds, streams: Sequence[VelocityStream], t_init, cycles, *, new_topology):
     """Set up fresh frames and apply CNS reassignment once per active stage.
 
     Use the same host float64 projection for the scalar driver and each
@@ -140,8 +142,7 @@ def run_protocol(ff, gt, params, X0, seed, nfle=0, fbeta=100.0, fle=None,
         raise NotImplementedError(f"ssdihed={params.get('ssdihed')}")
     cdih = EN.CDIH(q, k, p0, er, device=device, dtype=dtype)
     pot = EM.MDPotential(gt.fft, gt.air, cdih, device=device, dtype=dtype)
-    active = gt.active(seed)
-    stream = VelocityStream.for_model(seed, params, len(active))
+    active, stream = gt.partition.draw(seed)
 
     X = torch.as_tensor(np.asarray(X0), device=device, dtype=dtype)
     if X.ndim == 2:

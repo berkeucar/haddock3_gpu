@@ -1,7 +1,7 @@
 """Frozen numeric examples from the 3105ef38 synthetic partition probes.
 
-AI-written review checks, no calls to CNS or development inputs. Exercise
-the independent reference rule without requiring known GPU bugs to persist.
+AI-written review checks, no calls to CNS or development inputs. Check
+the shared selector and stream against the independent reference rule.
 """
 from pathlib import Path
 import runpy
@@ -46,11 +46,12 @@ class PartitionReference(unittest.TestCase):
         self.check(Case(3, 2, 1, False), (), 0, 0.000007826369026)
 
     def test_current_production_controls(self):
-        cases = [Case(3, 2, 1), Case(1, 2, 1), Case(3, 2, 1, False)]
+        cases = list(probe["synthetic"]())
+        self.assertEqual(len(cases), 80)
         for case, (held, following) in zip(cases, probe["implemented"](cases), strict=True):
             expected = probe["reconstruct"](case)
-            self.assertEqual(held, expected.held)
-            self.assertEqual(following, expected.following)
+            self.assertEqual(held, expected.held, case)
+            self.assertEqual(following, expected.following, case)
 
     def test_fail_on_broken_observation(self):
         cases = [Case(3, 2, 3)]

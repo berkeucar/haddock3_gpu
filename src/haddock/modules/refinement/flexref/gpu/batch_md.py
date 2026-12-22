@@ -65,8 +65,8 @@ class BatchFlexref:
                             float(params.get("error_dih", 10.0))) for b in range(self.B)]
         else:
             cd = [([], [], [], [])] * self.B
-        act = np.stack([gt.active(int(s)) for s in seeds])
-        self.streams = [MD.VelocityStream.for_model(s, params, act.shape[1]) for s in seeds]
+        masks, self.streams = zip(*(gt.partition.draw(s) for s in seeds))
+        act = np.stack(masks)
         self._hot_trees = None
         # TAD pair lists: cutoff list_cut, checked every `check_every` steps;
         # rebuilt when some atom moved > (list_cut - ctofnb)/4 since the build
