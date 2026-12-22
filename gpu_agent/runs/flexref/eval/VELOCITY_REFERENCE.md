@@ -521,3 +521,38 @@ environment above checks only the development archives. The explicitly
 authorized CPU checks used the same command with one option at a time.
 `--controls-cns` runs synthetic branches, `--dev-cns` runs the development
 comparisons and `--numbering-cns` reproduces the separate numbering alarm.
+
+### CNS group numbering hypothesis
+
+The earlier first-member assumption misses how CNS merges partially
+labelled groups. Inspection of the pinned binary's `getpntr_` routine
+and eight controlled comparisons support the following rule. The
+diagnostic starts with a fixed partition of the atoms into rigid groups
+and the ordered bonds after loop cuts. It ignores the partition's label
+values except to determine which bonds are internal.
+
+1. Visit atoms in ascending index order. Assign the next provisional
+   label to an atom only if it has no label yet.
+2. Visit its higher-index rigid neighbors in MTF bond record order.
+   An unlabelled neighbor inherits the current atom's label. When the
+   neighbor already has a label, every atom carrying the current label
+   adopts that neighbor's label. Use the updated label for the next bond.
+3. Compact the surviving provisional labels in increasing order. Use
+   these final numbers for base selection, including ties.
+
+In the controlled example, atoms 1 and 3 had already assigned distinct
+labels to atoms 5 and 6. Atom 4 joined these two pieces. Visiting 5 then 6
+retained the label from 3. Reversing the records retained the label from
+1. Reversing either bond's endpoints left that result unchanged. A
+separate group containing atom 2 made the difference observable.
+
+**Checks fixed before independent comparisons.** Reproduce the ten
+original interleavings and the eight record-order controls. Then use
+32 new synthetic permutations with seeds 110–141, varying path sizes,
+branches, internal cycles, record order and orientation. Check all 18
+archived development topologies and six fresh zero-step topology dumps
+for the original two development models. Require exact agreement of
+group numbers, ordered roots, physical root membership, directed joint
+endpoints and sharing coefficients. Predict from the input graph before
+comparing with the reference. Keep the previous numbering diagnostic as
+a negative control. No numerical threshold changes are involved.
