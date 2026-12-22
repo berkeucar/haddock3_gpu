@@ -1352,3 +1352,13 @@ table, matching source and [report](../runs/flexref_v2/eval/try_005/parity.md)
 were verified. The investigation ends with one of the four authorized
 allocations unused. Held-out validation remains paused for operator
 review. No earlier verdict or budget changed.
+
+## 2026-12-22 — flexref_v2 held-out validation 2 submitted
+
+The operator approved the candidate at `0374885c`. The guard and try 5
+parity evidence passed preflight. Job `9987046` requested four A6000s,
+16 CPU cores, 128 GiB host RAM and a six-hour limit on `gpuA6000`.
+The [submission](../runs/flexref_v2/validation_002_20261222-093355/cmd.sh)
+uses the frozen validation worker with the full 16-pair panel and 400
+original starts per pair. This is the second of three shared validation
+slots and closes development of this revision.
