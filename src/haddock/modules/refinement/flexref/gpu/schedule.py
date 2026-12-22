@@ -51,6 +51,7 @@ class Cycle:
     nstep: int               # dyna nstep (calcsteps)
     timestep: float          # ps
     reassign: bool           # redraw/map velocities (first cycle of a stage)
+    cooling: bool = False    # energy end and stop test after every cooling cycle
 
 
 @dataclass
@@ -107,8 +108,8 @@ def build_schedule(params, nfle=0):
     # before the cooling scripts truncate steps per cycle.
     if int(params["mdsteps_rigid"]) > 0:
         stages.append(Stage("hightemp", "fle", th, [Cycle(
-            bath=th, unambig=_floor(p("unambig_hot")), ambig=_floor(p("ambig_hot")),
-            hbond=_floor(p("hbond_hot")), asy=p("asy_hot"), masy=p("masy_hot"),
+            bath=th, unambig=p("unambig_hot"), ambig=p("ambig_hot"),
+            hbond=p("hbond_hot"), asy=p("asy_hot"), masy=p("masy_hot"),
             rsw=p("rswi_hot"), mrsw=p("mrswi_hot"), kinter=p("sinter_rigid_init"),
             dihedral=p("dihedrals_hot"), nstep=int(params["mdsteps_rigid"]),
             timestep=dt_hot, reassign=True)]))
@@ -140,6 +141,6 @@ def build_schedule(params, nfle=0):
                 masy=masy0 + i * (masy1 - masy0) / nc,
                 rsw=rsw, mrsw=mrsw,
                 kinter=ii + (i - 1) * interstep,
-                dihedral=dih, nstep=nstep, timestep=dt, reassign=(i == 1)))
+                dihedral=dih, nstep=nstep, timestep=dt, reassign=(i == 1), cooling=True))
         stages.append(Stage(name, tree, t_init, cyc))
     return stages

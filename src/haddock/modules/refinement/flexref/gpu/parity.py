@@ -9,8 +9,8 @@ WRITTEN BY AN AI AGENT AND NOT YET REVIEWED BY A HUMAN.
   model of a dev pair with ``nemsteps = 0`` and all MD step counts 0, so no
   coordinate is changed before the final-energy section; one ``noe`` statement
   is inserted before that section to restore the soft-square parameters a real
-  run has at that point (end of cool3: rswitch/mrswitch = rswi/mrswi_cool3,
-  asymptote = asy_cool3, masymptote = masy_cool3). CNS then writes its REMARKs
+  run has at that point (cool3 retains the cool2 switches and ends at the
+  cool3 asymptotes). CNS then writes its REMARKs
   (energies, AIR, BSA, desolvation, HADDOCK score) for exactly the input
   coordinates. ``coor orient`` happens after the REMARKs, so the REMARKs refer
   to the frame of the input file.
@@ -40,6 +40,7 @@ from pathlib import Path
 import numpy as np
 
 from haddock.modules.sampling.rigidbody.gpu import parity as rbp
+from . import schedule
 
 REF_HADDOCK = rbp.REF_HADDOCK
 REF_MODULE = REF_HADDOCK / "modules" / "refinement" / "flexref" / "cns"
@@ -97,6 +98,43 @@ def setup(pair, work):
     return params, dict(tbl=tbl, psf=psf), seeds
 
 
+def _reference_noe(params):
+    """Restore the last enabled CNS script's settings on fixed coordinates.
+
+    Derive these independently of the GPU schedule. With no MD, leave
+    read_data.cns untouched. Only cool3 can mutate a zero cool3 scale.
+    """
+    for stage, switch, asym in (("cool3", "cool2", "cool3"), ("cool2", "cool1", "cool2"),
+                                ("cool1", "hot", "cool1"), ("rigid", "hot", "hot")):
+        if int(params[f"mdsteps_{stage}"]) > 0:
+            break
+    else:
+        return ""
+    lines = []
+    if stage == "cool3":
+        for kind in ("ambig", "unambig", "hbond"):
+            if float(params[f"{kind}_cool3"]) == 0:
+                lines.append(f"evaluate ($Data.{kind}_cool3 = 0.000001)")
+    lines.append("noe")
+    for cls in ("ambi", "dist", "hbon"):
+        for key, suffix, cmd in (("rswi", switch, "rswitch"), ("mrswi", switch, "mrswitch"),
+                                 ("asy", asym, "asym"), ("masy", asym, "masym")):
+            lines.append(f"    {cmd} {cls} {params[key + '_' + suffix]}")
+    return "\n".join([*lines, "end", ""])
+
+
+def _scoring_air(params):
+    """flexref.cns resets class scales only, retaining the NOE potential."""
+    stages = schedule.build_schedule(params)
+    scale = float(params["ambig_cool3"])
+    if not stages:
+        return scale, 1., 2., 1., -0.1
+    if stages[-1].name == "cool3" and scale == 0:
+        scale = schedule.KFLOOR
+    last = stages[-1].cycles[-1]
+    return scale, last.rsw, last.asy, last.mrsw, last.masy
+
+
 def make_input(params, names, model, seed):
     from haddock.libs.libcns import load_workflow_params, prepare_multiple_input, write_eval_line
 
@@ -111,12 +149,7 @@ def make_input(params, names, model, seed):
     s += write_eval_line("prot_segid_1", "A") + write_eval_line("prot_segid_2", "B")
     recipe = (REF_MODULE / "flexref.cns").read_text()
     i = recipe.index(FINAL_KEY)
-    noe = ("noe\n"
-           + "".join(f"    rswitch {c} {params['rswi_cool3']}\n    mrswitch {c} {params['mrswi_cool3']}\n"
-                     f"    asym {c} {params['asy_cool3']}\n    masym {c} {params['masy_cool3']}\n"
-                     for c in ("ambi", "dist", "hbon"))
-           + "end\n")
-    return s + recipe[:i] + noe + recipe[i:]
+    return s + recipe[:i] + _reference_noe(params) + recipe[i:]
 
 
 def run_cns(d, model):
@@ -242,10 +275,9 @@ class GPUTerms:
                                 device=self.dev).to(self.dt)
         vdw, elec = self.fft.nonbonded(X, pairs, inter, inter)
         act = torch.as_tensor(self.active(seed)[None], device=self.dev)
-        p = self.p
-        air = self.air.energy(X, act, float(p["ambig_cool3"]), rsw=float(p["rswi_cool3"]),
-                              asym=float(p["asy_cool3"]), mrsw=float(p["mrswi_cool3"]),
-                              masym=float(p["masy_cool3"]), ceiling=1000.0)
+        scale, rsw, asym, mrsw, masym = _scoring_air(self.p)
+        air = self.air.energy(X, act, scale, rsw=rsw, asym=asym, mrsw=mrsw,
+                              masym=masym, ceiling=1000.0)
         if fast_surface:
             from .surface import bsa_desolv
             bsa, desolv = bsa_desolv(self.surf, X[0], self.chains)

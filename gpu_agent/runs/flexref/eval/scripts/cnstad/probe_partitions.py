@@ -87,8 +87,9 @@ def implemented(cases):
     package = ModuleType(name)
     package.__path__ = [str(MODULES / "sampling/rigidbody/gpu")]
     results = []
-    with patch.dict(sys.modules, {name: package}):
-        selector = runpy.run_path(str(GPU / "parity.py"))["GPUTerms"].active
+    with patch.dict(sys.modules, {name: package}), patch.object(sys, "path", [str(GPU.parent), *sys.path]):
+        from gpu.parity import GPUTerms
+        selector = GPUTerms.active
         velocity = runpy.run_path(str(GPU / "velocity.py"))
         for case in cases:
             params = dict(npart=case.k, randremoval=case.remove)

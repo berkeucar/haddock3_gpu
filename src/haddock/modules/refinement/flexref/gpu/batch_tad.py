@@ -43,6 +43,10 @@ class TADBatch:
         self.nb, self.nj = nbm, njm
         D = 6 * nbm + njm
         self.ndof_total = D
+        # This storage must survive every graph replay. An intermediate
+        # failure cannot be cleared by a later successful factorization.
+        self.solve_failed = torch.zeros(B, dtype=torch.bool, device=self.dev)
+        self._identity = torch.eye(D, device=self.dev, dtype=dtype)
         m = np.asarray(masses, float)
         self.m = torch.as_tensor(m, **f)
 
@@ -237,6 +241,12 @@ class TADBatch:
         Ms = P * self.descs
         return Ms + Ms.transpose(1, 2) + P * self.same + self.pad_eye
 
+    def check_solves(self):
+        """Check outside capture, including immediately after each replay."""
+        if self.solve_failed.any():
+            rows = self.solve_failed.nonzero().flatten().tolist()
+            raise FloatingPointError(f"TAD mass matrix solve failed in models {rows}")
+
     def accelerations(self, x, S, qd, Ig, F_atoms, gamma=0.0, T0=None):
         B, G = self.B, self.G
         qd = qd * self.vmask
@@ -257,16 +267,22 @@ class TADBatch:
             M, L = self._mval              # same positions as the previous call
         else:
             M = self.mass_matrix(Ig, S)
-            # cholesky_ex: no host sync on the error flag (CUDA-graph
-            # capturable); M is a mass matrix (SPD) -- a failure shows up as
-            # NaN coordinates, which the driver checks after every stage
-            L, _ = torch.linalg.cholesky_ex(M)
+            L, info = torch.linalg.cholesky_ex(M)
+            self.solve_failed.logical_or_((info != 0) | ~torch.isfinite(L).all((1, 2)))
+            # A graph must finish before the host can read the error.
+            # Never feed a failed factor to the solver. Failed rows get
+            # a dummy solve and the whole step is rejected on replay.
+            L = torch.where(self.solve_failed[:, None, None], self._identity, L)
             self._mkey, self._mval = Ig, (M, L)
+        tau = tau.masked_fill(self.solve_failed[:, None], 0.)
         acc = torch.cholesky_solve(tau[..., None], L)[..., 0] * self.vmask
         KE = 0.5 * (qd[:, None, :] @ M @ qd[..., None])[:, 0, 0] / KCAL
         if gamma and T0 is not None:
             T = 2.0 * KE / (self.ndof * KBOLTZ)
             acc = acc - gamma * (1.0 - T0 / T)[:, None] * qd
+        self.solve_failed.logical_or_(~torch.isfinite(acc).all(1) | ~torch.isfinite(KE))
+        if self.dev.type != "cuda" or not torch.cuda.is_current_stream_capturing():
+            self.check_solves()
         return acc, KE
 
     def temperature(self, KE):

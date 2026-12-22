@@ -63,6 +63,14 @@ def stage_state(system, X, bonds, streams: Sequence[VelocityStream], t_init, cyc
     x, mass, points, axes = (v.detach().cpu().double().numpy() for v in (X, system.m, a, u))
     rates = []
     for i, (tree, stream) in enumerate(zip(trees, streams)):
+        # A free base without descendants needs three noncollinear
+        # points. Roundoff can make a singular inertia appear positive.
+        for base in tree.bases:
+            if not np.any(np.asarray(tree.parent) == base):
+                coords = x[i, np.asarray(tree.group) == base]
+                if (not np.isfinite(coords).all() or len(coords) < 3
+                        or np.linalg.matrix_rank(coords - coords[0]) < 2):
+                    raise ValueError(f"degenerate isolated base {base} in model {i}")
         plan = TAD.reassign_plan(tree, bonds)
         v = stream.cartesian(tree, mass, t_init, new_topology=new_topology)
         rates.append(TAD.cns_reassign(system, plan, x[i], v, points[i], axes[i],
@@ -72,6 +80,13 @@ def stage_state(system, X, bonds, streams: Sequence[VelocityStream], t_init, cyc
     if not all(torch.isfinite(v).all() for v in (com, dq, dc, dth)):
         raise FloatingPointError("non-finite state after CNS velocity reassignment")
     return TAD.TADState(quat.clone(), com.clone(), theta.clone(), dq, dc, dth)
+
+
+def check_cooling_energy(energy):
+    """CNS sa_ltad_cool{1,2,3}.cns stops above this total potential."""
+    bad = (~torch.isfinite(energy) | (energy > 99_999_999)).reshape(len(energy), -1).any(1)
+    if bad.any():
+        raise FloatingPointError(f"invalid cooling energy in models {bad.nonzero().flatten().tolist()}")
 
 
 def run_stage(sysm, pot, active, X0, t_init, cycles, fbeta, rebuild_every=8,
@@ -103,6 +118,11 @@ def run_stage(sysm, pot, active, X0, t_init, cycles, fbeta, rebuild_every=8,
             info = TAD.rkn4_step(sysm, state, cyc.timestep, force_fn,
                                  gamma=fbeta, T0=cyc.bath)
             cache["step"] += 1
+        if cyc.cooling:
+            R, t, _, _ = sysm.frames(*state.y)
+            end = sysm.coords(R, t)
+            pairs, intra = pot.pairs_for(end[0])
+            check_cooling_energy(pot.energy(end, pairs, intra, active, cache["sc"]))
         if record is not None and cyc.nstep > 0:
             xx, E, KE = info
             T = 2.0 * float(KE[0]) / (sysm.ndof * TAD.KBOLTZ)
@@ -198,7 +218,4 @@ def run_protocol(ff, gt, params, X0, seed, nfle=0, fbeta=100.0, fle=None,
 def final_em_scales(sched, initial):
     if not sched:
         return initial
-    last = sched[-1].cycles[-1]
-    return EM.EMScales(kinter=1.0, air_scale=last.ambig, air_rsw=last.rsw,
-                       air_asym=last.asy, air_mrsw=last.mrsw, air_masym=last.masy,
-                       air_ceiling=1000.0, cdih_scale=last.dihedral)
+    return _scales(sched[-1].cycles[-1])

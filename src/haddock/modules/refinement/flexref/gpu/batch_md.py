@@ -207,8 +207,6 @@ class BatchFlexref:
             hold["sc"] = MD._scales(cyc)
             pot.pot.nb_prm(hold["sc"].kinter)        # outside any graph capture
             nst = cyc.nstep if nstep_override is None else min(cyc.nstep, nstep_override)
-            if nst <= 0:
-                continue  # no integration or temperature observation this cycle
             stepper = None
             for _ in range(nst):
                 if nsteps and nsteps % self.check_every == 0:
@@ -229,17 +227,33 @@ class BatchFlexref:
                             self.stats["graph_captures"] = self.stats.get("graph_captures", 0) + 1
                             self.stats["graph_capture_s"] = (self.stats.get("graph_capture_s", 0.0)
                                                              + time.time() - tc)
+                        except FloatingPointError:
+                            raise
                         except Exception as exc:          # pragma: no cover (GPU only)
+                            sysb.check_solves()
                             self.graphs = False
                             self.log(f"CUDA graph capture failed ({type(exc).__name__}: "
                                      f"{exc}); continuing eagerly")
                     if stepper is not None:
                         info = stepper.step()
+                        sysb.check_solves()
                         nsteps += 1
                         continue
                 info = rkn4_step(sysb, state, cyc.timestep, force_fn, gamma=MD.SAPROTOCOL_FBETA,
                                  T0=cyc.bath)
                 nsteps += 1
+            if cyc.cooling:
+                # CNS energy end uses all interactions at the new positions.
+                # The TAD pair list omits intra-group pairs and the RKN
+                # return value describes the beginning of the last step.
+                end = current_x()
+                free = torch.ones_like(end[..., 0], dtype=torch.bool)
+                full = self.pot.build_pairs(end, "em", free=free)
+                energy, forces = self.pot.energy_forces(end, full, hold["sc"])
+                MD.check_cooling_energy(energy)
+                del full, energy, forces
+            if nst <= 0:
+                continue
             _, E, KE = info
             T = sysb.temperature(KE)
             rec.append((cyc.bath, float(T.mean()), float(T.min()), float(T.max())))

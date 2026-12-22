@@ -145,7 +145,8 @@ class SingleStage(unittest.TestCase):
             builds.append(args[-1])
             return tree, None
 
-        with patch.object(md.EM, "MDPotential"), patch.object(md, "build_tree", build), \
+        pot = SimpleNamespace(pairs_for=lambda x: ([], []), energy=lambda x, *args: x.new_zeros(1))
+        with patch.object(md.EM, "MDPotential", return_value=pot), patch.object(md, "build_tree", build), \
                 patch.object(tad, "rkn4_step", step), patch.object(md.VelocityStream, "cartesian", sample):
             md.run_protocol(ff, terms(), parameters(), x, 12345)
             self.assertEqual(builds, ["fle", "side", "back"])
