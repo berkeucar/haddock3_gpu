@@ -50,8 +50,14 @@ TERMS = ("bonds", "angles", "improper", "dihe", "vdw", "elec", "air", "desolv", 
 FINAL_KEY = "{* ======================= calculate free molecules internal energy *}"
 
 
-def read_remarks(path):
+def read_remarks(path, *, expected=None):
     out = {}
+
+    def put(key, value):
+        if key in out:
+            raise ValueError(f"{path}: duplicate {key} remark")
+        out[key] = value
+
     op = gzip.open if str(path).endswith(".gz") else open
     with op(path, "rt") as fh:
         for line in fh:
@@ -59,15 +65,17 @@ def read_remarks(path):
                 f = [float(v) for v in line.split(":", 1)[1].split(",")]
                 for k, i in (("total", 0), ("bonds", 1), ("angles", 2), ("improper", 3),
                              ("dihe", 4), ("vdw", 5), ("elec", 6), ("air", 7), ("cdih", 8)):
-                    out[k] = f[i]
+                    put(k, f[i])
             elif line.startswith("REMARK Desolvation energy:"):
-                out["desolv"] = float(line.split(":")[1])
+                put("desolv", float(line.split(":")[1]))
             elif line.startswith("REMARK buried surface area:"):
-                out["bsa"] = float(line.split(":")[1])
+                put("bsa", float(line.split(":")[1]))
             elif line.startswith("REMARK HADDOCK score:"):
-                out["score"] = float(line.split(":")[1])
+                put("score", float(line.split(":")[1]))
             elif line.startswith("REMARK initial structure"):
-                out["start"] = line.split("-")[-1].strip()
+                put("start", line.split("-", 1)[1].strip())
+    if expected is not None and out.get("start") != expected:
+        raise ValueError(f"{path}: CNS output does not match parity input {expected}")
     return out
 
 
@@ -303,9 +311,7 @@ def cmd_gpu(a):
     t0 = time.time()
     for m in models:
         f = d / f"flexref_{m}.pdb"
-        if not f.exists():
-            continue
-        cns = read_remarks(f)
+        cns = read_remarks(f, expected=f"in_{m}.pdb")
         x = cnsio.read_pdb_coords(d / f"in_{m}.pdb", gt.ff.top.atoms)
         g = gt.terms(x, seeds[m])
         for t in TERMS:

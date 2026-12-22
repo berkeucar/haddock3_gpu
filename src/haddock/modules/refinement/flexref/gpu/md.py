@@ -84,7 +84,8 @@ def stage_state(system, X, bonds, streams: Sequence[VelocityStream], t_init, cyc
 
 def check_cooling_energy(energy):
     """CNS sa_ltad_cool{1,2,3}.cns stops above this total potential."""
-    bad = (~torch.isfinite(energy) | (energy > 99_999_999)).reshape(len(energy), -1).any(1)
+    # Float32 rounds the integer limit up to 100,000,000.
+    bad = (~torch.isfinite(energy) | (energy.double() > 99_999_999)).reshape(len(energy), -1).any(1)
     if bad.any():
         raise FloatingPointError(f"invalid cooling energy in models {bad.nonzero().flatten().tolist()}")
 

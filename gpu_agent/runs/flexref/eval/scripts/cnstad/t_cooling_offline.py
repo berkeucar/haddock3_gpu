@@ -156,6 +156,8 @@ class Cooling(unittest.TestCase):
             torch.testing.assert_close(checked[-1], final, atol=0., rtol=0.)
 
     def test_high_and_nonfinite_energy_stops_both_paths(self):
+        with self.assertRaises(FloatingPointError):
+            md.check_cooling_energy(torch.tensor([100_000_000.], dtype=torch.float32))
         ff, tree, x = chain()
         p = parameters(mdsteps_rigid=0, mdsteps_cool1=10, mdsteps_cool2=0, mdsteps_cool3=0)
         for bad in (100_000_000., float("inf"), -float("inf"), float("nan")):

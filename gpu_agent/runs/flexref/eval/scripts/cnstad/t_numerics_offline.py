@@ -2,6 +2,7 @@
 from pathlib import Path
 import runpy
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -49,6 +50,19 @@ class Minimization(unittest.TestCase):
 
 
 class Inputs(unittest.TestCase):
+    def test_parity_reference_requires_unique_remarks_and_matching_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "model.pdb"
+            start = "REMARK initial structure 1 - in_1.pdb\n"
+            score = "REMARK HADDOCK score: 10\n"
+            path.write_text(start + score)
+            self.assertEqual(parity.read_remarks(path, expected="in_1.pdb")["score"], 10.)
+            for text in (score, start.replace("in_1", "in_2") + score, start * 2 + score,
+                         start + score * 2, start + score + score.replace("10", "11")):
+                path.write_text(text)
+                with self.assertRaises(ValueError):
+                    parity.read_remarks(path, expected="in_1.pdb")
+
     def test_unmatched_assignment_is_not_an_empty_class(self):
         ff, _, _ = chain()
         ff.top.atoms.name = ["X"] * 8

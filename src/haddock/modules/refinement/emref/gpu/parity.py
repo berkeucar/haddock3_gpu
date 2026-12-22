@@ -166,9 +166,7 @@ def cmd_gpu(a):
     t0 = time.time()
     for i in idxs:
         f = d / f"emref_{i}.pdb"
-        if not f.exists():
-            continue
-        cns = read_remarks(f)
+        cns = read_remarks(f, expected=f"in_{i}.pdb")
         x = cnsio.read_pdb_coords(d / f"in_{i}.pdb", gt.ff.top.atoms)
         g = emref_terms(gt, x, inputs[i][1], fast_surface=not a.exact_surface)
         for t in TERMS:
