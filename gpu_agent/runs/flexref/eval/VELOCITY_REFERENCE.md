@@ -723,3 +723,45 @@ archived evidence and synthetic inputs. No new CNS or GPU runs were made.
 The stage drivers still draw generalized velocities. Enabling Cartesian
 reassignment in those drivers remains a separate change. CPU/CNS remains
 the default and the historical Gate 3 failure and block stand.
+
+## Cartesian velocity stream
+
+`gpu/velocity.py` follows the local `3105ef38` Linux binary for the
+campaign's ambiguous-only inputs. Each model has its own stream. The CPU
+scripts set the seed immediately before `read_data.cns`. A random NOE
+partition consumes one uniform per restraint per pass. Empty partitions
+can cause up to ten additional passes. The equal-count case takes one
+pass. If there are too few restraints the subsequent `part=1` also
+consumes a pass. With random removal off there is no partition draw.
+These offsets affect the velocity stream only. The existing working-set
+selection in `GPUTerms.active` is unchanged. Its single-pass implementation
+has no retry logic, so the mask itself is unverified in those edge cases.
+
+The numerical reconstruction uses the binary's `ggubfs` multiplier,
+modulus and rounded scale. `gauss` sums twelve consecutive uniforms in
+order and subtracts six. `xrmaxw` scales by
+`sqrt(0.001987191 * temperature / mass) * 20.45482949774598` in Å/ps.
+Use double precision on the host. The three component passes consume
+36 uniforms per atom. Additional draws were measured by reading the
+next `random()` on inert, synthetic chains. Each singleton group costs
+three uniforms on topology creation and three more on reassignment.
+A carried cycle and a topology reset alone consumed none.
+
+The fixed values in `t_velocity_stream_offline.py` come from a serial
+eight-point chain with group sizes 3, 1, 1, 3. The setup was
+`probe_bases.topology_commands` with seed 12345 set just before the
+first topology and five synthetic assignments (point i to i+2) split
+into two partitions. All masses were 100. The four draw temperatures
+were 2000, 1500, 1000 and 500 K. The second stage reused the first
+topology. Each later stage reset and rebuilt it. Each draw was followed
+by two force-free one-step calls at timestep 1e-7, first with
+reassignment and then without. The test checks vx of point 1, vy of
+point 4, vz of point 8 and the next uniform after 1,199 draws.
+
+The archived 127-point R1 input has 32 singletons. Starting from its
+seed 12345 with no partition, the 381 components agree with the
+12-decimal CNS input dump to a maximum absolute error of 4.994e-13.
+The maximum error against its one-step output was 3.280e-12 Å/ps.
+`audit_reassignment.py` repeats both comparisons. This isolates the
+draws and projection. Full trajectories, other random consumers and
+GPU execution remain unverified.

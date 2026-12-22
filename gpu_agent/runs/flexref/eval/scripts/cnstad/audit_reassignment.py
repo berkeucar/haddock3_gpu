@@ -256,6 +256,15 @@ def run():
     x = vectors(small / "R1_x0.txt", n)
     inputs = [vectors(small / "R1_v0.txt", n)]
     expected = [vectors(small / "R1_v1.txt", n)]
+    require((small / "R1.inp").read_text().splitlines().count("set seed 12345 end") == 1,
+            "unexpected velocity seed")
+    stream = FIXTURE["load"]("velocity").VelocityStream(12345)
+    drawn = stream.cartesian(ref, np.full(n, 100.), 2000., new_topology=True)
+    draw_error = np.abs(drawn - inputs[0]).max()
+    require(draw_error <= 0.5e-12 + 8 * np.spacing(np.abs(drawn).max()),
+            "Cartesian draws differ beyond the precision of the R1 dump")
+    step_error = np.abs(replay(ref, bonds, x, [drawn])[0] - expected[0]).max()
+    print(f"From seed: max draw error {draw_error:.6g}, one-step error {step_error:.6g}")
     for i in range(n):
         for j, c in enumerate("xyz"):
             check_input(small / "reas" / f"p_{c}{i+1}.inp", (c, i+1))
