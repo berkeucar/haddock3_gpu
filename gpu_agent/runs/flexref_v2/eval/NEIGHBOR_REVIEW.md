@@ -1,9 +1,9 @@
 # Flexref v2 development review of neighbor lists
 
-## Try 3 confirmed a missing interaction
+## Try 3 confirmed a missing in-cutoff pair
 
 At step 4 of the final cooling stage, one PeNi4 model was missing both
-directions of one active pair at the k4 force evaluation. Its largest
+directions of one pair inside the cutoff at the k4 force evaluation. Its largest
 atomic displacement from the last list build was 1.381812 Å. This
 establishes a coverage error in this run. We cannot infer which
 interactions were present in earlier runs or explain the historical
@@ -46,6 +46,44 @@ digests identify the records.
 | Try 3 `dynamics.json` | `47e88a1bdc755cf94d4236f1885d7a608b69e8670d53b00eed53695f87287a70` |
 | PeNi4 `run/log` | `3b00420d1da0007ed8cb74a72a84070bdf75a90933f3473ffa0e4a9131b00285` |
 | LoGi1 `run/log` | `3517c722503494c0a7a10626b49582df20d6cb2316f1951708c7ef6703e38e4f` |
+
+## Correction and CPU reference
+
+At `3105ef38`, the all-atom settings in
+[read_param.cns](../../../../src/haddock/modules/refinement/flexref/cns/read_param.cns)
+specify a 9.5 Å list, an 8.5 Å interaction cutoff and a 0.5 Å tolerance.
+The exact internal CNS rebuild schedule is unknown. The batch GPU
+implementation retains its existing 10.5 Å candidate radius and the
+physical cutoff. If each atom moves at most 0.5 Å from its list build,
+an interacting pair could have been at most 9.5 Å apart at that build.
+This leaves 1 Å of additional search margin. The search uses centered
+FP64 coordinates and direct differences at extreme coordinate spreads.
+The force precision, exclusions, scaling, seeds and temperature schedule
+are unchanged. List rebuilds can change floating-point reduction order
+and subsequent trajectories.
+
+The [batch driver](../../../../src/haddock/modules/refinement/flexref/gpu/batch_md.py)
+measures the three force positions inside each CUDA graph replay against
+the active list's build coordinates. A replay changes only a trial copy
+of positions and velocities. If any displacement exceeds 0.5 Å, the
+driver discards the proposal and recomputes the step from the original
+state, rebuilding before each force that needs it. This consumes no
+additional velocity draws or integration steps. The scalar GPU module
+driver and eager fallback also check each position. The CPU/CNS default,
+energy minimizations and emref path are unchanged.
+
+`list_violations` retains the old periodic boundary diagnostic.
+`over_skin_trials` counts discarded proposals exceeding 1 Å. Only
+`max_accepted_disp` refers to force positions used in completed dynamics
+steps. `force_evals` counts accepted TAD evaluations and minimization
+evaluations, excluding graph warm-ups and discarded proposals.
+
+The 107 CPU-only offline tests passed. Synthetic cases cover a transient
+lost interaction, a harmless translation, the tolerance boundary,
+extreme coordinate offsets, missing and nonfinite samples, graph buffer
+growth and reuse, and recovery of positions and velocities through
+rejection and subsequent acceptance. A separate Codex reviewer checked
+the code. Human scientific review is still required.
 
 ## For human review
 

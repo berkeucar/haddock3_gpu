@@ -9,9 +9,9 @@ on the GPU for many models at once and (b) evaluates the nonbonded forces
 analytically (dE/dr2 written out) instead of by autograd, to keep memory flat.
 Checked against em.MDPotential model by model (scripts/cnstad/t_batch_pot.py).
 
-Pair lists (``build_pairs``), cutoff ``cutnb`` (9.5 A, CNS's list cutoff with
-1 A buffer over ctofnb 8.5; energies use ctofnb exactly, so a list is valid
-until some atom moved > (cutnb-ctofnb)/2 = 0.5 A, CNS's TOLErance):
+Pair lists (``build_pairs``) default to CNS's 9.5 A list cutoff and 8.5 A
+interaction cutoff. BatchFlexref requests a wider 10.5 A list, retaining
+the 0.5 A CNS tolerance at each accepted TAD force position.
 * mode "tad": pairs of atoms in DIFFERENT rigid groups only -- pairs inside a
   rigid group exert equal and opposite forces on one rigid body, which have
   zero generalized force (and constant energy); dropping them is exact for the
@@ -330,6 +330,21 @@ class BatchPotential:
         self.bair.use_triton = bool(on)
 
     # ------------------------------------------------------------ pair lists
+    def _search_points(self, X, mode):
+        """Choose search precision independently of the force kernels."""
+        mm = "use_mm_for_euclid_dist_if_necessary"
+        if mode != "tad":
+            return X.detach().to(self.pdt), mm
+        # A large common translation can round away a close pair in FP32.
+        # Center each model and use FP64 for the candidate search only.
+        # For extreme spreads, avoid cancellation in |x|²+|y|²-2x.y
+        # altogether by subtracting the original coordinates directly.
+        points = X.detach().double()
+        local = points - points[:, :1]
+        if float(local.abs().amax()) > 1.e6:
+            return points, "donot_use_mm_for_euclid_dist"
+        return local, mm
+
     def build_pairs(self, X, mode, group=None, free=None, max_elems=1.5e8):
         """Pair list for all B models: dict(b, i, j, is14, intra) tensors.
 
@@ -357,12 +372,12 @@ class BatchPotential:
         smask = torch.arange(S, device=dev)[None, :] < ns[:, None]
         out = []
         bc = max(1, int(max_elems // max(1, S * N)))
-        Xp = X.detach().to(self.pdt)
+        Xp, search = self._search_points(X, mode)
         for b0 in range(0, B, bc):
             b1 = min(B, b0 + bc)
             sidx = order[b0:b1]
             Xs = torch.gather(Xp[b0:b1], 1, sidx[..., None].expand(-1, -1, 3))
-            D2 = torch.cdist(Xs, Xp[b0:b1]).square_()
+            D2 = torch.cdist(Xs, Xp[b0:b1], compute_mode=search).square_()
             ok = (D2 < self.cutnb2) & smask[b0:b1, :, None]
             jj = torch.arange(N, device=dev)
             ok &= sidx[..., None] != jj[None, None, :]
@@ -432,13 +447,13 @@ class BatchPotential:
         idt = torch.int32 if self._use_triton else torch.long
         outs, counts = [], []
         bc = max(1, int(max_elems // max(1, S * N)))
-        Xp = X.detach().to(self.pdt)
+        Xp, search = self._search_points(X, mode)
         jj = torch.arange(N, device=dev)
         for b0 in range(0, B, bc):
             b1 = min(B, b0 + bc)
             sidx = order[b0:b1]
             Xs = torch.gather(Xp[b0:b1], 1, sidx[..., None].expand(-1, -1, 3))
-            D2 = torch.cdist(Xs, Xp[b0:b1]).square_()
+            D2 = torch.cdist(Xs, Xp[b0:b1], compute_mode=search).square_()
             ok = (D2 < self.cutnb2) & smask[b0:b1, :, None]
             del D2
             ok &= sidx[..., None] != jj[None, None, :]

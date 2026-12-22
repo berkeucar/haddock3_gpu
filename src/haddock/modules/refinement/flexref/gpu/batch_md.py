@@ -31,6 +31,38 @@ from .tad import TADState, rkn4_step
 TAD_DEFAULT = "tree"
 
 
+def _copy_state(dst, src):
+    for old, new in zip(dst.y + dst.yd, src.y + src.yd):
+        old.copy_(new)
+
+
+class _ForceCoverage:
+    """Persistent device storage for all three RKN4 force positions.
+
+    A graph replays the writes, not the Python that assigned each slot.
+    The graph's reference address must survive in-place pair-list refills.
+    """
+
+    def __init__(self, x):
+        self.reference = torch.empty_like(x)
+        self.squared = x.new_empty(3)
+        self.slot = 0
+
+    def begin(self):
+        self.squared.fill_(float("nan"))
+        self.slot = 0
+
+    def measure(self, x):
+        self.squared[self.slot].copy_((x - self.reference).square().sum(-1).amax())
+        self.slot = (self.slot + 1) % 3
+
+    def peak(self):
+        value = float(self.squared.amax().sqrt())
+        if not np.isfinite(value):
+            raise FloatingPointError("missing or nonfinite RKN force position")
+        return value
+
+
 def initial_em_scales(params):
     """Initial EM (flexref.cns stage 0): read_data.cns soft-square defaults,
     class scale ambig_hot, kinter 1, CDIH scale 200 (see md.run_protocol)."""
@@ -68,15 +100,16 @@ class BatchFlexref:
         masks, self.streams = zip(*(gt.partition.draw(s) for s in seeds))
         act = np.stack(masks)
         self._hot_trees = None
-        # TAD pair lists: cutoff list_cut, checked every `check_every` steps;
-        # rebuilt when some atom moved > (list_cut - ctofnb)/4 since the build
-        # (half the CNS-style validity radius (list_cut - ctofnb)/2, leaving
-        # the other half for the motion between checks); a check that finds
-        # a displacement beyond the validity radius is counted as a violation
+        # Retain the 10.5 Å candidate list and the 8.5 Å physical cutoff.
+        # Use CNS's 0.5 Å tolerance at *every* TAD force position, leaving
+        # extra room for rounding in the GPU candidate search.
         self.pot = BP.BatchPotential(gt.fft, gt.air, cd, act, device=device, dtype=dtype,
                                      pair_dtype=pair_dtype, cutnb=list_cut)
         self.valid_tol = (list_cut - gt.fft.nb.roff) / 2.0
         self.check_every = int(check_every)
+        if not np.isfinite(self.valid_tol) or self.valid_tol <= 0 or self.check_every < 1:
+            raise ValueError("invalid neighbor-list settings")
+        self.tad_tol = min(MD.LIST_TOLERANCE, self.valid_tol / 2.)
         self.fast = fast
         # CUDA graphs: one captured RKN4 step per cycle (scales are constants
         # of the graph); default on for CUDA, falls back to eager on failure
@@ -86,7 +119,9 @@ class BatchFlexref:
         self.sched = SCH.build_schedule(params, nfle=self.nfle)
         self.records = {}
         self.stats = {"pair_builds": 0, "force_evals": 0, "list_violations": 0,
-                      "max_disp_at_check": 0.0}
+                      "max_disp_at_check": 0.0, "discarded_steps": 0,
+                      "max_trial_disp": 0.0, "over_skin_trials": 0,
+                      "max_accepted_disp": 0.0, "tad_force_sites": 0}
 
     # ------------------------------------------------------------------ EM
     def _store5(self, X, mode):
@@ -168,10 +203,7 @@ class BatchFlexref:
                                st.t_init, st.cycles, new_topology=new_topology)
         pot = self
         hold = {"static": None, "sc": None}
-        # Optional development observer. Its device copies replay inside
-        # the graph. Compare only after a real step, never during warm-up.
-        factory = getattr(type(self), "neighbor_probe", None)
-        probe = factory(self, st.name, group) if factory else None
+        coverage = _ForceCoverage(self.X)
 
         def current_x():
             R_, t_, _, _ = sysb.frames(*state.y)
@@ -184,15 +216,13 @@ class BatchFlexref:
             pr = pot.pot.build_pairs(x, "tad", group=group)
             pot.stats["pair_builds"] += 1
             hold["static"], realloc = pot.pot.to_static(pr, hold["static"])
+            coverage.reference.copy_(x)
             _sync(pot.dev)
             pot.stats["rebuild_s"] = pot.stats.get("rebuild_s", 0.0) + time.time() - tr
             pot.stats["npairs_max"] = max(pot.stats.get("npairs_max", 0), int(pr["n"]))
             return realloc
 
         def force_fn(x):
-            if probe:
-                probe.position(x)
-            pot.stats["force_evals"] += 1
             # TAD needs forces only; bonded terms restricted to those not
             # internal to a rigid group in some model (set_tad_subset)
             E, F = pot.pot.energy_forces(x, hold["static"], hold["sc"],
@@ -200,9 +230,25 @@ class BatchFlexref:
                                          energy=False, bonded_subset=True)
             return F, E
 
+        def trial_force(x):
+            coverage.measure(x)
+            return force_fn(x)
+
+        def checked_force(x):
+            nonlocal stepper
+            displacement = float((x - coverage.reference).square().sum(-1).amax().sqrt())
+            if not np.isfinite(displacement):
+                raise FloatingPointError("nonfinite RKN force position")
+            if displacement > self.tad_tol:
+                if rebuild(x):
+                    stepper = None
+            coverage.measure(x)
+            return force_fn(x)
+
         if self.dev.type == "cuda":
             torch.cuda.reset_peak_memory_stats(self.dev)
-        st0 = {k: self.stats.get(k, 0) for k in ("pair_builds", "graph_captures", "rebuild_s")}
+        st0 = {k: self.stats.get(k, 0) for k in
+               ("pair_builds", "graph_captures", "rebuild_s", "discarded_steps", "over_skin_trials")}
         rebuild(current_x())
         cap0 = self.stats.get("graph_capture_s", 0.0)
         rec = []
@@ -215,19 +261,24 @@ class BatchFlexref:
             nst = cyc.nstep if nstep_override is None else min(cyc.nstep, nstep_override)
             stepper = None
             for _ in range(nst):
+                # Retain the old periodic check as a prefetch and diagnostic.
+                # Safety does not rely on the step-boundary check.
                 if nsteps and nsteps % self.check_every == 0:
                     x = current_x()
                     md = float((x - hold["static"]["X0"]).square().sum(-1).max().sqrt())
                     self.stats["max_disp_at_check"] = max(self.stats["max_disp_at_check"], md)
                     if md > self.valid_tol:
                         self.stats["list_violations"] += 1
-                    if md > self.valid_tol / 2.0 and rebuild(x):
+                    if md > self.tad_tol and rebuild(x):
                         stepper = None
                 if self.graphs:
                     if stepper is None:
                         try:
                             tc = time.time()
-                            stepper = GraphStepper(sysb, state, cyc.timestep, force_fn,
+                            # The graph writes a proposal, never the live state.
+                            trial = TADState(*(v.clone() for v in state.y + state.yd))
+                            coverage.begin()
+                            stepper = GraphStepper(sysb, trial, cyc.timestep, trial_force,
                                                    MD.SAPROTOCOL_FBETA, cyc.bath)
                             _sync(self.dev)
                             self.stats["graph_captures"] = self.stats.get("graph_captures", 0) + 1
@@ -238,21 +289,36 @@ class BatchFlexref:
                         except Exception as exc:          # pragma: no cover (GPU only)
                             sysb.check_solves()
                             self.graphs = False
-                            if probe:
-                                probe.slot = 0
                             self.log(f"CUDA graph capture failed ({type(exc).__name__}: "
                                      f"{exc}); continuing eagerly")
+                accepted = False
+                if stepper is not None:
+                    coverage.begin()
+                    info = stepper.step()
+                    sysb.check_solves()
+                    peak = coverage.peak()
+                    self.stats["max_trial_disp"] = max(self.stats["max_trial_disp"], peak)
+                    if peak <= self.tad_tol:
+                        _copy_state(state, trial)
+                        accepted = True
+                    else:
+                        self.stats["discarded_steps"] += 1
+                        self.stats["over_skin_trials"] += int(peak > self.valid_tol)
+                if not accepted:
+                    # Recompute from the pre-step position AND velocity,
+                    # without repeating stage setup or drawing new velocities.
+                    coverage.begin()
+                    info = rkn4_step(sysb, state, cyc.timestep, checked_force,
+                                     gamma=MD.SAPROTOCOL_FBETA, T0=cyc.bath)
+                    sysb.check_solves()
+                    peak = coverage.peak()
+                    if peak > self.tad_tol:
+                        raise RuntimeError("unsafe neighbor list in checked RKN step")
                     if stepper is not None:
-                        info = stepper.step()
-                        sysb.check_solves()
-                        if probe:
-                            probe.inspect(hold["static"], hold["sc"].kinter)
-                        nsteps += 1
-                        continue
-                info = rkn4_step(sysb, state, cyc.timestep, force_fn, gamma=MD.SAPROTOCOL_FBETA,
-                                 T0=cyc.bath)
-                if probe:
-                    probe.inspect(hold["static"], hold["sc"].kinter)
+                        _copy_state(trial, state)
+                self.stats["max_accepted_disp"] = max(self.stats["max_accepted_disp"], peak)
+                self.stats["tad_force_sites"] += 3
+                self.stats["force_evals"] += 3
                 nsteps += 1
             if cyc.cooling:
                 # CNS energy end uses all interactions at the new positions.
@@ -265,8 +331,6 @@ class BatchFlexref:
             T = sysb.temperature(KE)
             rec.append((cyc.bath, float(T.mean()), float(T.min()), float(T.max())))
             del stepper
-        if probe:
-            probe.finish(nsteps)
         R, t, _, _ = sysb.frames(*state.y)
         self.X = sysb.coords(R, t)
         _sync(self.dev)
@@ -353,7 +417,7 @@ def _sync(dev):
 class GraphStepper:
     """One RKN4 step of a TADBatch captured as a CUDA graph.
 
-    The live TADState tensors are the graph's static inputs: the captured step
+    The trial TADState tensors are the graph's static inputs: the captured step
     computes the new positions/velocities and copies them back into those same
     tensors, so after every replay ``state`` is current. The pair list lives in
     fixed-capacity buffers (BatchPotential.to_static) that are refilled in

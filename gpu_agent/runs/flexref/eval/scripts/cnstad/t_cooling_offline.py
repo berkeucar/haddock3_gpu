@@ -81,15 +81,16 @@ class SolveChecks(unittest.TestCase):
             bf.graphs = True
             calls = []
 
-            def capture(system, *args):
+            def capture(system, trial, h, force, gamma, bath):
                 if mode == "warmup":
                     raise FloatingPointError("mass matrix during warmup")
 
                 def replay():
                     calls.append(1)
+                    result = tad.rkn4_step(system, trial, h, force, gamma=gamma, T0=bath)
                     if len(calls) == 2:
                         system.solve_failed[0] = True
-                    return None, None, torch.ones(1)
+                    return result
                 return SimpleNamespace(step=replay)
 
             with patch.object(md, "build_tree", return_value=(tree, None)), \

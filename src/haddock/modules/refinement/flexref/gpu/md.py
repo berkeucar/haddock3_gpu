@@ -26,6 +26,7 @@ from .velocity import VelocityStream
 
 SAPROTOCOL_MASS = 100.0   # flexref.cns $Saprotocol.mass (all atoms)
 SAPROTOCOL_FBETA = 100.0  # flexref.cns $Saprotocol.fbeta (all atoms)
+LIST_TOLERANCE = 0.5     # read_param.cns, all-atom nbonds tolerance in Å
 
 
 def build_tree(ff, sel, x, segids, fle, mode):
@@ -100,13 +101,17 @@ def run_stage(sysm, pot, active, X0, t_init, cycles, fbeta, rebuild_every=8,
     """
     state = stage_state(sysm, X0, bonds, [stream], t_init, cycles, new_topology=new_topology)
 
-    cache = {"pairs": None, "intra": None, "sc": None, "active": active, "step": 0}
+    cache = {"pairs": None, "intra": None, "sc": None, "active": active, "step": 0,
+             "reference": None}
 
     def force_fn(x):
-        # pairs held fixed within a TAD step (all 4 RKN evals), rebuilt every
-        # `rebuild_every` steps from the step's current coordinates
-        if cache["pairs"] is None or (cache["step"] % rebuild_every == 0):
+        # Keep the periodic rebuild, but check intermediate positions too.
+        if not torch.isfinite(x).all():
+            raise FloatingPointError("nonfinite RKN force position")
+        if (cache["pairs"] is None or cache["step"] % rebuild_every == 0 or
+                (x - cache["reference"]).square().sum(-1).amax() > LIST_TOLERANCE ** 2):
             cache["pairs"], cache["intra"] = pot.pairs_for(x[0])
+            cache["reference"] = x.detach().clone()
         xr = x.detach().clone().requires_grad_(True)
         e = pot.energy(xr, cache["pairs"], cache["intra"], cache["active"], cache["sc"])
         (g,) = torch.autograd.grad(e.sum(), xr)
