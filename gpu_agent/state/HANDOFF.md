@@ -1,5 +1,14 @@
 # Handoff
 
+## 2026-12-22 — try 4 checks the corrected dynamics
+
+Job `9986771` uses `3466b1cc` on the two development pairs, in
+`runs/flexref_v2/try_004_20261222-002128/`. Reconcile terminal Slurm
+accounting. Verify outputs, matching starts and seeds, 36,000 accepted
+TAD force evaluations per batch, graph captures, displacement at most
+0.5 Å, and GPU telemetry. Require a fresh parity try on the corrected
+source before requesting any validation. No held-out work.
+
 ## 2026-12-22 — try 3 reproduced the neighbor-list defect
 
 Job `9986711` completed and its accounting is reconciled. See the

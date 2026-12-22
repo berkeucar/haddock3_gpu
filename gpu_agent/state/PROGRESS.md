@@ -1321,3 +1321,11 @@ Job `9986711` completed with 128/128 verified outputs. The force-position
 audit found two missing directed entries at k4 of PeNi4 cool3 step 4.
 The ledger records execution success only. The four-try authorization
 has three remaining allocations. [Evidence](../runs/flexref_v2/eval/NEIGHBOR_REVIEW.md).
+
+## 2026-12-22 — flexref_v2 try 4 submitted
+
+Job `9986771` tests the correction at `3466b1cc` with the unchanged
+development schedule and original 64 starts per pair. The offline
+suite passed 107 tests. A separate Codex review found no blocker to
+development testing. See the [correction](../runs/flexref_v2/eval/NEIGHBOR_REVIEW.md).
+This is allocation two of at most four for this investigation.
