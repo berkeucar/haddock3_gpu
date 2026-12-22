@@ -21,6 +21,7 @@ Rules:
 4. groups = connected components of the atom graph after deleting joint bonds;
 5. a joint that would close a loop is cut (the bond stays an energy term).
 6. number the final groups in CNS surviving-label order before rooting.
+7. choose each base across the entire remaining forest in that numbering.
 """
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
@@ -153,7 +154,7 @@ class Tree:
     j_in[g]        atom of the PARENT group on the joint bond (axis start)
     j_out[g]       atom of group g on the joint bond (axis end)
     order          groups in breadth-first order (parents before children)
-    bases          base group of each tree
+    bases          roots in selection order (CNS order by default)
     cut            joint bonds removed to open closed loops
     """
     group: np.ndarray
@@ -220,9 +221,63 @@ def _number_groups(partition, neighbors, cutset):
     return np.array([compact[survivor(label)] for label in labels], dtype=int)
 
 
+def _cns_base(remaining, size, degree):
+    """Choose one root across all remaining trees in CNS group order.
+
+    The last eligible group seeds the scan. Replacement requires both
+    size and degree to be at least as large, so a later exact tie wins.
+    See the CPU graph controls in VELOCITY_REFERENCE.md.
+    """
+    base = next((g for g in reversed(remaining) if degree[g] and size[g] >= 3), None)
+    if base is None:
+        base = next((g for g in reversed(remaining) if not degree[g]), None)
+    if base is None:
+        base = next((g for g in reversed(remaining) if size[g] >= 2), None)
+    if base is None:
+        raise ValueError("no suitable CNS base")
+    for g in remaining:
+        if size[g] >= size[base] and degree[g] >= degree[base]:
+            base = g
+    return base
+
+
+def _ordered_bases(size, adj, base_pref):
+    """Remove the winning component after each selection, preserving ID order."""
+    remaining = list(range(len(size)))
+    degree = [len(adj[g]) for g in remaining]
+    if any(not degree[g] and size[g] == 1 for g in remaining):
+        raise ValueError("isolated singleton outside the CNS reference cases")
+    bases = []
+    while remaining:
+        # Explicit callbacks keep the historical per-component interface.
+        start = (_cns_base(remaining, size, degree) if base_pref is None
+                 else remaining[0])
+        component = []
+        seen = {start}
+        queue = deque([start])
+        while queue:
+            g = queue.popleft()
+            component.append(g)
+            for h, _, _ in adj[g]:
+                if h not in seen:
+                    seen.add(h)
+                    queue.append(h)
+        if sum(degree[g] for g in component) != 2 * (len(component) - 1):
+            raise ValueError("expected a forest after loop cuts")
+        base = start if base_pref is None else index(base_pref(component))
+        if base not in seen:
+            raise ValueError("base outside its component")
+        bases.append(base)
+        remaining = [g for g in remaining if g not in seen]
+    return bases
+
+
 def build_tree(ff, fixlab, kdihmax=23.0, base_pref=None):
-    """Groups, joints and trees from the force field topology and the fix
-    group labels of torsiontop_groups."""
+    """Construct torsion trees with CNS numbering and ordered base selection.
+
+    An explicit base_pref picks one root per component in minimum-ID
+    component order for diagnostic comparisons.
+    """
     top = ff.top
     n = len(top)
     if not n:
@@ -366,44 +421,22 @@ def build_tree(ff, fixlab, kdihmax=23.0, base_pref=None):
     parent = np.full(G, -2)
     j_in = np.full(G, -1)
     j_out = np.full(G, -1)
-    order, bases, cut = [], [], list(loop_cut)
-    seen_edge = set()
-    # bases: largest group of each connected component (or base_pref)
-    comps = []
-    unvisited = set(range(G))
-    while unvisited:
-        start = next(iter(unvisited))
-        comp, dq = [], deque([start])
-        unvisited.discard(start)
-        while dq:
-            g = dq.popleft()
-            comp.append(g)
-            for h, _, _ in adj[g]:
-                if h in unvisited:
-                    unvisited.discard(h)
-                    dq.append(h)
-        comps.append(comp)
-    for comp in sorted(comps, key=min):
-        base = max(comp, key=lambda g: (size[g], -g)) if base_pref is None else base_pref(comp)
-        bases.append(base)
+    order = []
+    bases = _ordered_bases(size, adj, base_pref)
+    for base in bases:
         parent[base] = -1
         dq = deque([base])
         order.append(base)
         while dq:
             g = dq.popleft()
             for h, a, b in sorted(adj[g], key=lambda t: (t[1], t[2])):
-                e = (min(a, b), max(a, b))
-                if e in seen_edge:
-                    continue
-                seen_edge.add(e)
-                if parent[h] != -2:
-                    cut.append(e)      # closes a loop
+                if h == parent[g]:
                     continue
                 parent[h] = g
                 j_in[h], j_out[h] = a, b
                 order.append(h)
                 dq.append(h)
-    return Tree(group, parent, j_in, j_out, np.array(order), bases, cut)
+    return Tree(group, parent, j_in, j_out, np.array(order), bases, loop_cut)
 
 
 # --------------------------------------------------------------------------

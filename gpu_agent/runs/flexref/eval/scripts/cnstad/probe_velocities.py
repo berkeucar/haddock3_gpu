@@ -8,7 +8,6 @@ from pathlib import Path
 import re
 import runpy
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
 
 import numpy as np
 
@@ -173,10 +172,8 @@ def alarm(row):
 
 
 def negative_control(audit, group, bonds, x, v, projected, proposed):
-    ff = SimpleNamespace(top=audit["FixedGroups"](len(group), bonds), dihe_k=(), impr_k=())
-    default = audit["topology"].build_tree(ff, group)
-    require(not default.cut and np.array_equal(default.group + 1, group), "control graph changed")
-    _, velocity = candidate(audit, default, bonds, x, v, 0.)
+    control = audit["largest_tree"](group, bonds)
+    _, velocity = candidate(audit, control, bonds, x, v, 0.)
     change = np.max(np.abs(velocity - proposed))
     require(np.isfinite(change) and change > 1e-8, "wrong-base control was insensitive")
     return np.max(np.abs(velocity - projected)), change
@@ -252,7 +249,7 @@ def compare(audit, graph, x, stage, diagnose):
         a, b = candidate(audit, tree, bonds, x0, v0, dt)
         if dt == 0 and stage == 0:
             distance, change = negative_control(audit, group, bonds, x0, v0, v1, b)
-            print("  default base max dv vs CNS", distance, "vs candidate", change)
+            print("  largest-group base max dv vs CNS", distance, "vs candidate", change)
         if diagnose:
             plan = audit["tad"].reassign_plan(tree, [(i-1, j-1) for i, j in bonds])
             errors_by_group, branches = localize(tree, plan, x0, v0, v1, b)

@@ -47,9 +47,22 @@ class TreeNumbering(unittest.TestCase):
                 live = sorted(set(labels))
                 expected = [live.index(x) for x in labels]
                 ff = graph(n, [(a+1, b+1) for a, b in links])
+                # Preserve numbering coverage even on unsupported forests.
+                neighbors = [[] for _ in range(n)]
+                for a, b in links:
+                    neighbors[a].append(b)
+                    neighbors[b].append(a)
+                numbered = audit["topology"]._number_groups(labels, neighbors, set())
+                self.assertEqual(numbered.tolist(), expected, (n, links))
+                sizes = np.bincount(expected)
+                if 1 in sizes:
+                    with self.assertRaisesRegex(ValueError, "isolated singleton"):
+                        build(ff, [123] * n)
+                    continue
                 tree = build(ff, [123] * n)
                 self.assertEqual(tree.group.tolist(), expected, (n, links))
-                self.assertEqual(tree.bases, list(range(len(live))))
+                self.assertEqual(tree.bases, sorted(range(len(live)),
+                                                    key=lambda g: (sizes[g], g), reverse=True))
                 self.assertEqual(tree.njoints, 0)
 
     def test_native_ids_before_default_base_tie_and_traversal(self):
@@ -58,14 +71,14 @@ class TreeNumbering(unittest.TestCase):
             tree = build(graph(len(group), bonds), group)
             # Swapping records changes the winning physical group. Flipping
             # the endpoints of either bond leaves the result unchanged.
-            root, other = (0, 1) if flags[0] else (1, 0)
-            expected = np.where(group == group[root], 0, np.where(group == 3, 2, 1))
+            root, other = (1, 0) if flags[0] else (0, 1)
+            expected = np.where(group == group[root], 1, np.where(group == 3, 2, 0))
             np.testing.assert_array_equal(tree.group, expected)
-            self.assertEqual(tree.bases, [0])
-            np.testing.assert_array_equal(tree.parent, [-1, 2, 0])
-            np.testing.assert_array_equal(tree.order, [0, 2, 1])
-            np.testing.assert_array_equal(tree.j_in, [-1, 10, root])
-            np.testing.assert_array_equal(tree.j_out, [-1, other, 10])
+            self.assertEqual(tree.bases, [1])
+            np.testing.assert_array_equal(tree.parent, [2, -1, 1])
+            np.testing.assert_array_equal(tree.order, [1, 2, 0])
+            np.testing.assert_array_equal(tree.j_in, [10, -1, root])
+            np.testing.assert_array_equal(tree.j_out, [other, -1, 10])
 
     def test_pinned_graphs_and_first_member_negative_controls(self):
         cases = [
@@ -81,10 +94,10 @@ class TreeNumbering(unittest.TestCase):
                 tree = build(graph(len(partition), bonds), partition)
                 np.testing.assert_array_equal(tree.group + 1, expected)
                 self.assertFalse(tree.cut)
-                self.assertEqual(tree.bases, [np.argmax(np.bincount(tree.group))])
-                roots, directed = audit["predicted_tree"](partition, bonds)
-                np.testing.assert_array_equal(directed.group, tree.group)
-                self.assertEqual(roots, [directed.bases[0] + 1])
+                roots = audit["predicted_roots"](expected, bonds)
+                self.assertEqual(roots, [g + 1 for g in tree.bases])
+                largest = audit["largest_tree"](partition, bonds)
+                self.assertEqual(largest.bases, [np.argmax(np.bincount(tree.group))])
                 labels = {}
                 old = np.array([labels.setdefault(g, len(labels) + 1) for g in partition])
                 old_roots = audit["predicted_roots"](old, bonds)
@@ -111,9 +124,9 @@ class TreeNumbering(unittest.TestCase):
             self.assertEqual(tree.cut, [(0, 1)])
             self.assertEqual(tree.njoints, 2)
         # A single input label can also split into multiple components.
-        tree = build(graph(5, [(1, 5), (2, 4)]), np.full(5, 7))
-        np.testing.assert_array_equal(tree.group, [0, 1, 2, 1, 0])
-        self.assertEqual(tree.bases, [0, 1, 2])
+        tree = build(graph(6, [(1, 5), (2, 4), (3, 6)]), np.full(6, 7))
+        np.testing.assert_array_equal(tree.group, [0, 1, 2, 1, 0, 2])
+        self.assertEqual(tree.bases, [2, 1, 0])
 
     def test_invalid_graphs(self):
         for bonds in ([(1, 1)], [(0, 2)], [(1, 3)], [(2, 1), (1, 2)]):

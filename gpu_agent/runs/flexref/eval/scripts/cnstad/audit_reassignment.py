@@ -2,7 +2,8 @@
 
 AI-written diagnostic for human review. Run with python3 -IB. The private
 archive is intentionally absent from Git. This script cannot issue a verdict.
-It compares predicted and default roots on the same fixed group graph.
+It compares native CNS selection and the former largest-group policy
+on the same fixed group graph.
 It cannot establish that production grouping is correct.
 """
 from collections import Counter
@@ -135,25 +136,34 @@ def predicted_roots(group, bonds):
 
 
 def predicted_tree(group, bonds):
-    """Check native builder IDs against the pinned rule without relabelling."""
+    """Check native IDs and ordered roots with no override or relabelling."""
     expected = number_groups(group, bonds)
-    roots = predicted_roots(expected, bonds)
     ff = SimpleNamespace(top=FixedGroups(len(group), bonds), dihe_k=(), impr_k=())
-
-    def predicted_root(component):
-        hits = [g for g in component if g + 1 in roots]
-        require(len(hits) == 1, "expected one predicted root per component")
-        return hits[0]
-
-    tree = topology.build_tree(ff, group, base_pref=predicted_root)
+    tree = topology.build_tree(ff, group)
     require(not tree.cut and np.array_equal(tree.group + 1, expected), "group mismatch")
-    # The builder emits components by minimum group ID, unlike CNS.
-    require(sorted(g + 1 for g in tree.bases) == sorted(roots),
-            "predicted root lost in tree builder")
+    roots = [g + 1 for g in tree.bases]
+    require(roots == predicted_roots(expected, bonds), "ordered base mismatch")
     return roots, tree
 
 
+def largest_tree(group, bonds):
+    """Keep the former default as an explicit negative control."""
+    expected = number_groups(group, bonds)
+    size = np.bincount(expected)[1:]
+
+    def largest(component):
+        return max(component, key=lambda g: (size[g], -g))
+
+    ff = SimpleNamespace(top=FixedGroups(len(group), bonds), dihe_k=(), impr_k=())
+    tree = topology.build_tree(ff, group, base_pref=largest)
+    require(not tree.cut and np.array_equal(tree.group + 1, expected), "control graph changed")
+    return tree
+
+
 def check_prediction(roots, tree, bases, edges):
+    require([g + 1 for g in tree.bases] == roots and
+            [g + 1 for g in tree.order if tree.parent[g] < 0] == roots,
+            "inconsistent ordered roots")
     require(roots == bases, f"predicted bases {roots}, CNS bases {bases}")
     actual = {(tree.parent[g] + 1, g + 1, tree.j_in[g] + 1, tree.j_out[g] + 1)
               for g in tree.order if tree.parent[g] >= 0}
@@ -165,12 +175,14 @@ def compare_trees(n, bonds, bases, edges):
     group = grouped(n, bonds, bases, edges)
     roots, ref = predicted_tree(group, bonds)
     check_prediction(roots, ref, bases, edges)
-    ff = SimpleNamespace(top=FixedGroups(n, bonds), dihe_k=(), impr_k=())
-    other = topology.build_tree(ff, group)
-    require(not other.cut and np.array_equal(other.group + 1, group), "default group mismatch")
+    other = largest_tree(group, bonds)
     sizes = Counter(group)
-    for a, b in zip(ref.bases, other.bases):
-        print(f"CNS root {a+1} ({sizes[a+1]} atoms)  default {b+1} ({sizes[b+1]} atoms)")
+    for a in ref.bases:
+        # Match components by membership even when root order differs.
+        b = a
+        while other.parent[b] >= 0:
+            b = other.parent[b]
+        print(f"CNS root {a+1} ({sizes[a+1]} atoms)  largest {b+1} ({sizes[b+1]} atoms)")
     return ref, other
 
 
