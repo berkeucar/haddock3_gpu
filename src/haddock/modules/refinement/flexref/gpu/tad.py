@@ -314,12 +314,8 @@ def maxwell_u(sysm, Ig, S, T, generator=None):
     """Maxwell-Boltzmann generalized velocities u (B, D) at temperature T for
     the current configuration (mass matrix M(q) from Ig, S).
 
-    CNS draws Cartesian Maxwell velocities at the bath temperature and maps
-    them to torsion space with ``cns_reassign``; for the GPU production path
-    the equivalent is to draw u directly from the correct generalized
-    distribution u ~ N(0, k_B T M^-1), which gives <1/2 u^T M u> = 1/2 ndof
-    k_B T (equipartition) exactly. (cns_reassign is only needed for a
-    deterministic CNS-vs-GPU trajectory check, not production -- TAD_NOTES.)
+    Historical diagnostic for equipartition. Flexref stage entry uses
+    Cartesian draws and ``cns_reassign`` instead.
 
     Sampling: M = L L^T; w ~ N(0, k_B T KCAL); u = L^-T w, so u^T M u = w^T w
     and the instantaneous T = 2 KE/(ndof k_B) has mean T.
@@ -467,12 +463,19 @@ def _omega_fit(x, v, w):
     return np.linalg.pinv(I) @ L
 
 
-def cns_reassign(sysm, plan, x, v, a, u):
+def cns_reassign(sysm, plan, x, v, a, u, *, model=None):
     """Generalized velocities (D,) for ONE model: x, v (N,3) numpy at the
-    current coordinates; a, u (nj,3) joint axis points / unit vectors."""
-    tree = sysm.tree
+    current coordinates, a, u (nj,3) joint axis points / unit vectors.
+
+    For a TADBatch row, retain the system's padded base and joint slots.
+    Only the real groups participate in the fit, in TAD setup order.
+    """
+    tree = sysm.tree if model is None else sysm.trees[model]
     pts, wts = plan
-    qd = np.zeros(sysm.ndof)
+    qd = np.zeros(6 * sysm.nb + sysm.nj)
+    if not (np.isfinite(x).all() and np.isfinite(v).all()
+            and np.isfinite(u[:tree.njoints]).all()):
+        raise FloatingPointError("non-finite CNS reassignment input or joint axis")
     om = np.zeros((tree.ngroups, 3))
     for bi, b in enumerate(tree.bases):
         idx = pts[b]
@@ -485,9 +488,8 @@ def cns_reassign(sysm, plan, x, v, a, u):
         sol = np.linalg.lstsq(A, v[idx].reshape(-1), rcond=None)[0]
         qd[6 * bi:6 * bi + 6] = sol
         om[b] = sol[:3]
-    jg = sysm.jg.cpu().numpy()
-    for k in range(sysm.nj):
-        g = jg[k]
+    joints = (g for g in tree.order if tree.parent[g] >= 0)
+    for k, g in enumerate(joints):
         p = tree.parent[g]
         idx = pts[g]
         th = 0.0
@@ -495,4 +497,6 @@ def cns_reassign(sysm, plan, x, v, a, u):
             th = float(np.dot(_omega_fit(x[idx], v[idx], wts[g]) - om[p], u[k]))
         qd[6 * sysm.nb + k] = th
         om[g] = om[p] + u[k] * th
+    if not np.isfinite(qd).all():
+        raise FloatingPointError("non-finite CNS reassigned rates")
     return qd

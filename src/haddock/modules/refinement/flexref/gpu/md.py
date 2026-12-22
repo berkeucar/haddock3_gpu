@@ -6,18 +6,10 @@ trees (tad_topology.py) and the EM minimiser (em.py).
 WRITTEN BY AN AI AGENT AND NOT YET REVIEWED BY A HUMAN. This is the docking
 refinement protocol itself (AI-POLICY.md): the order of operations, which
 energy/restraint scales act in each stage, the per-stage tree rebuilds, and
-the velocity handling. Each constituent piece is validated on its own
-(em.py / tad.maxwell_u+tcoupling / schedule.py -- see the scripts/cnstad
-checks and TAD_NOTES); THIS wiring and the end-to-end trajectory are NOT yet
-checked against CNS (needs a CNS run; deferred until the baseline frees the
-hpce705 cores). A human must review.
-
-Velocity handling (production path): at each stage start CNS redraws Maxwell
-velocities at the stage bath (``do (v=maxwell(bath))`` + ``reassign``); the GPU
-equivalent is ``tad.maxwell_u`` at the stage ``t_init`` for the stage's tree.
-Within a stage velocities carry between cycles (reassign=FALSE). CNS's
-``cns_reassign`` (Cartesian->torsion map) is therefore NOT needed here -- it is
-only for a deterministic CNS-vs-GPU trajectory check (TAD_NOTES).
+the velocity handling. See VELOCITY_REFERENCE.md for the CPU checks.
+Full trajectories remain unverified. Each enabled stage draws Cartesian
+velocities at its initial bath and maps them onto the current tree.
+Within a stage velocities carry between cycles (reassign=FALSE).
 """
 import numpy as np
 import torch
@@ -28,6 +20,7 @@ from . import schedule as SCH
 from . import ssdihed as SSD
 from . import tad as TAD
 from . import tad_topology as TT
+from .velocity import VelocityStream
 
 SAPROTOCOL_MASS = 100.0   # flexref.cns $Saprotocol.mass (all atoms)
 SAPROTOCOL_FBETA = 100.0  # flexref.cns $Saprotocol.fbeta (all atoms)
@@ -50,21 +43,44 @@ def _scales(cyc):
                        air_ceiling=1000.0, cdih_scale=cyc.dihedral)
 
 
+def stage_state(system, X, bonds, streams, t_init, cycles, *, new_topology):
+    """Set up fresh frames and apply CNS reassignment once per active stage.
+
+    Use the same host float64 projection for the scalar driver and each
+    real batch row. Only the resulting generalized rates go into the
+    integrator. No draws or stage setup occur inside a CUDA graph.
+    """
+    if not cycles or not cycles[0].reassign or any(c.reassign for c in cycles[1:]):
+        raise ValueError("expected reassignment on the first cycle only")
+    batched = hasattr(system, "trees")
+    trees = system.trees if batched else [system.tree]
+    if len(streams) != len(trees) or len(X) != len(trees):
+        raise ValueError("expected one velocity stream and tree per model")
+    quat, com, theta = system.setup(X)
+    _, _, a, u = system.frames(quat, com, theta)
+    x, mass, points, axes = (v.detach().cpu().double().numpy() for v in (X, system.m, a, u))
+    rates = []
+    for i, (tree, stream) in enumerate(zip(trees, streams)):
+        plan = TAD.reassign_plan(tree, bonds)
+        v = stream.cartesian(tree, mass, t_init, new_topology=new_topology)
+        rates.append(TAD.cns_reassign(system, plan, x[i], v, points[i], axes[i],
+                                      model=i if batched else None))
+    uu = torch.as_tensor(np.stack(rates), device=X.device, dtype=X.dtype)
+    dq, dc, dth = system.ydot_from_u(quat, com, uu)
+    if not all(torch.isfinite(v).all() for v in (com, dq, dc, dth)):
+        raise FloatingPointError("non-finite state after CNS velocity reassignment")
+    return TAD.TADState(quat.clone(), com.clone(), theta.clone(), dq, dc, dth)
+
+
 def run_stage(sysm, pot, active, X0, t_init, cycles, fbeta, rebuild_every=8,
-              generator=None, record=None):
+              *, stream, bonds, new_topology=True, record=None):
     """Run one SA stage (list of Cycle) with the TAD integrator + tcoupling.
 
     sysm: TADSystem for this stage's tree. X0 (1,N,3): starting coordinates.
     Returns final coordinates (1,N,3). Velocities are drawn Maxwell at t_init
     for the first cycle and carried across cycles.
     """
-    quat, com, theta = sysm.setup(X0)
-    R, t, a, u = sysm.frames(quat, com, theta)
-    S = sysm.motion_subspace(a, u)
-    Ig = sysm.inertias(sysm.coords(R, t))
-    uu = TAD.maxwell_u(sysm, Ig, S, t_init, generator=generator)
-    dq, dc, dth = sysm.ydot_from_u(quat, com, uu)
-    state = TAD.TADState(quat.clone(), com.clone(), theta.clone(), dq, dc, dth)
+    state = stage_state(sysm, X0, bonds, [stream], t_init, cycles, new_topology=new_topology)
 
     cache = {"pairs": None, "intra": None, "sc": None, "active": active, "step": 0}
 
@@ -85,17 +101,20 @@ def run_stage(sysm, pot, active, X0, t_init, cycles, fbeta, rebuild_every=8,
             info = TAD.rkn4_step(sysm, state, cyc.timestep, force_fn,
                                  gamma=fbeta, T0=cyc.bath)
             cache["step"] += 1
-        if record is not None:
+        if record is not None and cyc.nstep > 0:
             xx, E, KE = info
             T = 2.0 * float(KE[0]) / (sysm.ndof * TAD.KBOLTZ)
             record.append((cyc.bath, float(E[0]), T))
     R, t, a, u = sysm.frames(*state.y)
-    return sysm.coords(R, t)
+    X = sysm.coords(R, t)
+    if not torch.isfinite(X).all():
+        raise FloatingPointError("non-finite coordinates after flexref stage")
+    return X
 
 
 def run_protocol(ff, gt, params, X0, seed, nfle=0, fbeta=100.0, fle=None,
                  segids=("A", "B"), masses=None, device="cpu",
-                 dtype=torch.float64, nem=None, seed_rng=0, record=None):
+                 dtype=torch.float64, nem=None, record=None):
     """Full flexref protocol for ONE model. X0 (N,3) numpy/tensor start coords
     (rigidbody output). gt: a parity.GPUTerms (provides fft, air, seg). Returns
     dict with 'X' final coordinates and per-stage energy/T records.
@@ -122,7 +141,7 @@ def run_protocol(ff, gt, params, X0, seed, nfle=0, fbeta=100.0, fle=None,
     cdih = EN.CDIH(q, k, p0, er, device=device, dtype=dtype)
     pot = EM.MDPotential(gt.fft, gt.air, cdih, device=device, dtype=dtype)
     active = gt.active(seed)
-    g = torch.Generator().manual_seed(seed_rng)
+    stream = VelocityStream.for_model(seed, params, len(active))
 
     X = torch.as_tensor(np.asarray(X0), device=device, dtype=dtype)
     if X.ndim == 2:
@@ -137,39 +156,48 @@ def run_protocol(ff, gt, params, X0, seed, nfle=0, fbeta=100.0, fle=None,
     # still read_data.cns's defaults (rswitch 1.0, asymptote 2.0, masymptote
     # -0.1, mrswitch 1.0, ceiling 1000); only the class scale was set (to
     # ambig_hot) just before. The CDIH scale is the ss script's 200.
-    _, store5 = build_tree(ff, sel, X[0].cpu().numpy(), list(segids), fle, "back")
-    free = EM.free_atom_mask(ff.top.atoms, store5)
     sc_em = EM.EMScales(kinter=1.0, air_scale=float(params["ambig_hot"]),
                         air_rsw=1.0, air_asym=2.0, air_mrsw=1.0, air_masym=-0.1,
                         air_ceiling=1000.0, cdih_scale=SSD.SS_SCALE)
     if nemsteps > 0:
+        store5 = TT.store5(sel, X[0].cpu().numpy(), list(segids), fle, "back")
+        free = EM.free_atom_mask(ff.top.atoms, store5)
         X, out["em_initial"] = EM.zxcgr_minimize(pot, X[0], free, sc_em, active,
                                                   nstep=nemsteps, drop=10.0)
         X = X[None]
 
     # ---- hightemp + cool1 + cool2 + cool3 -----------------------------------
+    tree = None
     for st in sched:
         rec = [] if record is not None else None
-        tree, _ = build_tree(ff, sel, X[0].cpu().numpy(), list(segids), fle, st.tree)
+        new_topology = st.name != "cool1" or tree is None
+        if new_topology:
+            tree, _ = build_tree(ff, sel, X[0].cpu().numpy(), list(segids), fle, st.tree)
         sysm = TAD.TADSystem(tree, masses, device=device, dtype=dtype)
         cyc = [c.__class__(**{**c.__dict__, "nstep": min(c.nstep, nem)})
                for c in st.cycles] if nem is not None else st.cycles
         X = run_stage(sysm, pot, active, X, st.t_init, cyc, fbeta,
-                      generator=g, record=rec)
+                      stream=stream, bonds=ff.top.bonds, new_topology=new_topology, record=rec)
         if record is not None:
             out["records"][st.name] = rec
 
-    # ---- final EM: flex_segment_back again, cool3 scales, kinter=1 ----------
-    last = sched[-1].cycles[-1]
-    _, store5 = build_tree(ff, sel, X[0].cpu().numpy(), list(segids), fle, "back")
-    free = EM.free_atom_mask(ff.top.atoms, store5)
-    sc_fin = EM.EMScales(kinter=1.0, air_scale=last.ambig, air_rsw=last.rsw,
-                         air_asym=last.asy, air_mrsw=last.mrsw, air_masym=last.masy,
-                         air_ceiling=1000.0, cdih_scale=last.dihedral)
+    # ---- final EM: retain the last active scales, or initial if no MD --------
     if nemsteps > 0:
+        store5 = TT.store5(sel, X[0].cpu().numpy(), list(segids), fle, "back")
+        free = EM.free_atom_mask(ff.top.atoms, store5)
+        sc_fin = final_em_scales(sched, sc_em)
         X, out["em_final"] = EM.zxcgr_minimize(pot, X[0], free, sc_fin, active,
                                                 nstep=nemsteps, drop=10.0)
         X = X[None]
 
     out["X"] = X[0]
     return out
+
+
+def final_em_scales(sched, initial):
+    if not sched:
+        return initial
+    last = sched[-1].cycles[-1]
+    return EM.EMScales(kinter=1.0, air_scale=last.ambig, air_rsw=last.rsw,
+                       air_asym=last.asy, air_mrsw=last.mrsw, air_masym=last.masy,
+                       air_ceiling=1000.0, cdih_scale=last.dihedral)

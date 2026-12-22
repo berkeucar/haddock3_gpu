@@ -4,8 +4,8 @@ to CNS's own flexref output for the same start (original seed) and the
 start->result L-RMSD of both. Written by an AI agent; diagnostic (not a gate):
 one trajectory each, so only gross disagreements are meaningful.
 
-  t_full.py WORK MODEL [PAIR] [threads] [seed_rng]
-writes WORK/gpu_full_<model>_r<seed_rng>.npz and prints a table.
+  t_full.py WORK MODEL [PAIR] [threads]
+writes WORK/gpu_full_<model>_cns<seed>.npz and prints a table.
 """
 import json
 import sys
@@ -26,7 +26,8 @@ import collect_metrics as CM  # noqa: E402  (frozen; read-only use of lrmsd)
 work, model = Path(sys.argv[1]), int(sys.argv[2])
 pair = sys.argv[3] if len(sys.argv) > 3 else "PeNi4_vs_ompC_ATCC_25922"
 torch.set_num_threads(int(sys.argv[4]) if len(sys.argv) > 4 else 2)
-seed_rng = int(sys.argv[5]) if len(sys.argv) > 5 else 0
+if len(sys.argv) > 5:
+    raise SystemExit("Velocity draws now follow the model's CNS seed")
 params, names, seeds = PAR.setup(pair, work)
 d = work / "inputs"
 gt = PAR.GPUTerms([d / n for n in names["psf"]], d / names["tbl"], params,
@@ -39,7 +40,7 @@ fle = [(int(params[f"fle_sta_{k}"]), int(params[f"fle_end_{k}"]), params[f"fle_s
 t0 = time.time()
 rec = []
 out = MD.run_protocol(ff, gt, params, x0, seeds[model], nfle=nfle, fle=fle,
-                      record=rec, seed_rng=seed_rng)
+                      record=rec)
 el = time.time() - t0
 X = out["X"].cpu().numpy()
 g = gt.terms(X, seeds[model])
@@ -61,7 +62,7 @@ def lr(a, b):
 
 rows = {t: (c.get(t, np.nan), g[t]) for t in PAR.TERMS}
 print(f"{pair} model {model}: GPU-path full protocol on CPU in {el/60:.1f} min "
-      f"(seed_rng {seed_rng})")
+      f"(CNS seed {seeds[model]})")
 print(f"initial EM {out['em_initial']['E0']:.1f} -> {out['em_initial']['Efinal']:.1f}; "
       f"final EM {out['em_final']['E0']:.1f} -> {out['em_final']['Efinal']:.1f}")
 for name, r in out["records"].items():
@@ -71,5 +72,5 @@ for t, (a, b) in rows.items():
     print(f"  {t:9s} {a:12.3f} {b:12.3f}")
 print(f"L-RMSD start->CNS {lr(x0, xc):.2f} A, start->GPU {lr(x0, X):.2f} A, "
       f"CNS<->GPU {lr(xc, X):.2f} A")
-np.savez(work / f"gpu_full_{model}_r{seed_rng}.npz", X=X, x0=x0,
+np.savez(work / f"gpu_full_{model}_cns{seeds[model]}.npz", X=X, x0=x0,
          terms=json.dumps(g), records=json.dumps(out["records"]), elapsed=el)

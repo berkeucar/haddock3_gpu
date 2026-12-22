@@ -149,7 +149,7 @@ def cmd_run(a):
     for Bt in sizes:
         t0 = time.time()
         bf = BM.BatchFlexref(gt.ff, gt, params, X0[:Bt], sd[:Bt], fle, device=a.device,
-                             pair_dtype=pdt, seed_rng=12345, log=log)
+                             pair_dtype=pdt, log=log)
         t1 = time.time()
         _, sh = bf.run(nstep_override=nshort, nem=nemshort)
         tm = sh["timing"]
@@ -174,7 +174,7 @@ def cmd_run(a):
         from torch.profiler import ProfilerActivity, profile
         Bt = sizes[0]
         bf = BM.BatchFlexref(gt.ff, gt, params, X0[:Bt], sd[:Bt], fle, device=a.device,
-                             pair_dtype=pdt, seed_rng=1, log=lambda *x: None)
+                             pair_dtype=pdt, log=lambda *x: None)
         st = bf.sched[-1]
         bf.stage(st, nstep_override=2)               # warm-up (also moves X)
         with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA]) as prof:
@@ -213,7 +213,7 @@ def cmd_run(a):
         torch.cuda.reset_peak_memory_stats()
     t3 = time.time()
     bf = BM.BatchFlexref(gt.ff, gt, params, X0[:B], sd[:B], fle, device=a.device,
-                         pair_dtype=pdt, seed_rng=2026, log=log)
+                         pair_dtype=pdt, log=log)
     X, info = bf.run(nstep_override=a.test_nstep or None, nem=a.test_nem or None)
     if a.device == "cuda":
         torch.cuda.synchronize()

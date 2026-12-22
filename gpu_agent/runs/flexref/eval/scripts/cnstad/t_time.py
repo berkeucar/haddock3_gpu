@@ -53,7 +53,9 @@ for st in sched[:1] + sched[2:]:
     sysm = TAD.TADSystem(tree, masses, device="cpu", dtype=torch.float64)
     cyc = [c.__class__(**{**c.__dict__, "nstep": nsteps}) for c in st.cycles[:1]]
     t0 = time.time()
-    MD.run_stage(sysm, pot, active, X, st.t_init, cyc, MD.SAPROTOCOL_FBETA)
+    stream = MD.VelocityStream.for_model(seeds[model], params, len(active))
+    MD.run_stage(sysm, pot, active, X, st.t_init, cyc, MD.SAPROTOCOL_FBETA,
+                 stream=stream, bonds=ff.top.bonds)
     dt = (time.time() - t0) / nsteps
     print(f"{st.name:9s} tree {st.tree:4s} ngroups {tree.ngroups:4d} ndof {sysm.ndof}: "
           f"{dt:.3f} s/step -> {dt*tot_steps[st.tree]/len([s for s in sched if s.tree==st.tree]):.0f} s/stage")

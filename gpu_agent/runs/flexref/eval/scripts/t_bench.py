@@ -48,7 +48,7 @@ def main():
     print(f"{a.pair}: B={B} on {torch.cuda.get_device_name(0)}", flush=True)
     t0 = time.time()
     bf = BM.BatchFlexref(gt.ff, gt, params, X0[:B], sd, fle, device="cuda",
-                         pair_dtype=torch.float32, seed_rng=7, log=print)
+                         pair_dtype=torch.float32, log=print)
     torch.cuda.synchronize()
     print(f"init {time.time() - t0:.1f} s", flush=True)
     Xs = bf.X.clone()

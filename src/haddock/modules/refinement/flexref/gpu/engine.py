@@ -35,9 +35,8 @@ coordinates):
   - Eint(free) + elec + vdw (print_coorheader.cns)
   desolvation, buried surface area: rigidbody GPU surface code (Gate 1).
 
-Velocities are drawn from the torch generator of each batch (not CNS's RNG):
-trajectories cannot match CNS model by model; the AIR random-removal partition
-does (CNS RNG seeded with the model's seed).
+Each model's CNS seed determines its Cartesian draws independently of
+batch size and ordering. Full trajectory agreement remains unverified.
 
 Only the configuration used by the campaign is supported (two molecules,
 segids A/B, ambiguous restraints, optional fully flexible segments, ssdihed
@@ -290,7 +289,7 @@ def finish_batch(bf, gt, Xfin, seeds, params, log=print):
     pot = bf.pot
     B = Xfin.shape[0]
     X = Xfin.detach().to(torch.float64)
-    fin = BM.final_em_scales(bf.sched)
+    fin = BM.final_em_scales(bf.sched, params)
     # Gate-1 terms (vdw/elec intermolecular, bonded, air at cool3-end, bsa, desolv)
     Xn = X.cpu().numpy()
     terms = [gt.terms(Xn[b], int(seeds[b]), fast_surface=True) for b in range(B)]
@@ -377,8 +376,8 @@ def run_flexref_gpu(module, models, sampling_factor, ambig_fnames):
             raise RuntimeError("an input model lacks coordinates for some topology atom")
         seeds = [int(m.seed) for m in chunk]
         t1 = time.time()
-        bf = BM.BatchFlexref(gt.ff, gt, params, X0, seeds, fle, device=dev, pair_dtype=pdt,
-                             seed_rng=seeds[0] * 7919 + len(chunk), log=log)
+        bf = BM.BatchFlexref(gt.ff, gt, params, X0, seeds, fle, device=dev,
+                             pair_dtype=pdt, log=log)
         Xf, info = bf.run()
         t2 = time.time()
         log(f"[gpu] models {idxs[0]}-{idxs[-1]}: protocol {t2 - t1:.0f}s; stats {info['stats']}")

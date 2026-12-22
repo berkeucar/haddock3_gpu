@@ -6,7 +6,7 @@ WRITTEN BY AN AI AGENT AND NOT YET REVIEWED BY A HUMAN. Docking-refinement
 protocol (AI-POLICY.md). Same order of operations, scales and velocity
 handling as md.run_protocol (see its docstring and TAD_NOTES); every model
 keeps its own seed (AIR partition, ssdihed set from its own start, own
-flexible segments/trees, own Maxwell draws from a per-run generator). The
+flexible segments/trees, own CNS Cartesian velocity stream). The
 single-model driver stays the readable reference; t_batch_md.py compares the
 two.
 """
@@ -39,19 +39,16 @@ def initial_em_scales(params):
                        cdih_scale=SSD.SS_SCALE)
 
 
-def final_em_scales(sched):
-    last = sched[-1].cycles[-1]
-    return EM.EMScales(kinter=1.0, air_scale=last.ambig, air_rsw=last.rsw, air_asym=last.asy,
-                       air_mrsw=last.mrsw, air_masym=last.masy, air_ceiling=1000.0,
-                       cdih_scale=last.dihedral)
+def final_em_scales(sched, params):
+    return MD.final_em_scales(sched, initial_em_scales(params))
 
 
 class BatchFlexref:
     def __init__(self, ff, gt, params, X0, seeds, fle, segids=("A", "B"), device="cuda",
-                 dtype=torch.float64, pair_dtype=None, seed_rng=0, log=print,
+                 dtype=torch.float64, pair_dtype=None, log=print,
                  list_cut=10.5, check_every=4, fast=True, graphs=None):
         """X0 (B, N, 3) numpy start coordinates (the seletop models), seeds (B,)
-        the models' CNS seeds (AIR partition), gt a parity.GPUTerms."""
+        the models' CNS seeds (AIR partition and velocities), gt a parity.GPUTerms."""
         self.ff, self.gt, self.p = ff, gt, params
         self.dev, self.dt = torch.device(device), dtype
         self.fle, self.segids = list(fle), list(segids)
@@ -59,6 +56,8 @@ class BatchFlexref:
         self.log = log
         X0 = np.asarray(X0, float)
         self.B, self.N = X0.shape[0], X0.shape[1]
+        if len(seeds) != self.B:
+            raise ValueError("expected one CNS seed per flexref model")
         self.sel = TT.Sel(ff.top)
         self.masses = np.full(self.N, MD.SAPROTOCOL_MASS)
         if str(params.get("ssdihed", "none")) == "alphabeta":
@@ -67,6 +66,8 @@ class BatchFlexref:
         else:
             cd = [([], [], [], [])] * self.B
         act = np.stack([gt.active(int(s)) for s in seeds])
+        self.streams = [MD.VelocityStream.for_model(s, params, act.shape[1]) for s in seeds]
+        self._hot_trees = None
         # TAD pair lists: cutoff list_cut, checked every `check_every` steps;
         # rebuilt when some atom moved > (list_cut - ctofnb)/4 since the build
         # (half the CNS-style validity radius (list_cut - ctofnb)/2, leaving
@@ -82,7 +83,6 @@ class BatchFlexref:
         self.graphs = (self.dev.type == "cuda") if graphs is None else bool(graphs)
         self.timing = {}
         self.X = torch.as_tensor(X0, device=self.dev, dtype=dtype)
-        self.gen = torch.Generator(device=self.dev).manual_seed(int(seed_rng))
         self.sched = SCH.build_schedule(params, nfle=self.nfle)
         self.records = {}
         self.stats = {"pair_builds": 0, "force_evals": 0, "list_violations": 0,
@@ -150,12 +150,14 @@ class BatchFlexref:
     def stage(self, st, nstep_override=None):
         _sync(self.dev)
         t_setup = time.time()
-        Xn = self.X.detach().cpu().numpy()
-        trees = []
-        for b in range(self.B):
-            s5 = TT.store5(self.sel, Xn[b], self.segids, self.fle, st.tree)
-            lab = TT.torsiontop_groups(self.ff.top, s5, self.segids)
-            trees.append(TT.build_tree(self.ff, lab))
+        # Only cool1 immediately following hightemp retains its topology.
+        # Always rebuild frames at the actual coordinates of this stage.
+        trees = self._hot_trees if st.name == "cool1" else None
+        self._hot_trees = None
+        new_topology = trees is None
+        if new_topology:
+            trees = [MD.build_tree(self.ff, self.sel, x, self.segids, self.fle, st.tree)[0]
+                     for x in self.X.detach().cpu().numpy()]
         # TAD bookkeeping: "tree" (prefix-sum tree sums, TADBatchTree),
         # "fast" (dense 0/1 ancestor products, TADBatchFast) or the plain
         # TADBatch; H3GPU_TAD overrides the default
@@ -165,13 +167,8 @@ class BatchFlexref:
         sysb = cls(trees, self.masses, device=self.dev, dtype=self.dt)
         group = sysb.group
         self.pot.set_tad_subset(group)
-        quat, com, theta = sysb.setup(self.X)
-        R, t, a, u = sysb.frames(quat, com, theta)
-        S = sysb.motion_subspace(a, u)
-        Ig = sysb.inertias(sysb.coords(R, t))
-        uu = BT.maxwell_u_batch(sysb, Ig, S, st.t_init, generator=self.gen)
-        dq, dc, dth = sysb.ydot_from_u(quat, com, uu)
-        state = TADState(quat.clone(), com.clone(), theta.clone(), dq, dc, dth)
+        state = MD.stage_state(sysb, self.X, self.ff.top.bonds, self.streams,
+                               st.t_init, st.cycles, new_topology=new_topology)
         pot = self
         hold = {"static": None, "sc": None}
 
@@ -213,6 +210,8 @@ class BatchFlexref:
             hold["sc"] = MD._scales(cyc)
             pot.pot.nb_prm(hold["sc"].kinter)        # outside any graph capture
             nst = cyc.nstep if nstep_override is None else min(cyc.nstep, nstep_override)
+            if nst <= 0:
+                continue  # no integration or temperature observation this cycle
             stepper = None
             for _ in range(nst):
                 if nsteps and nsteps % self.check_every == 0:
@@ -264,10 +263,13 @@ class BatchFlexref:
         if bad.any():
             raise FloatingPointError(f"non-finite coordinates after {st.name} in models "
                                      f"{torch.nonzero(bad).ravel().tolist()[:10]}")
+        if st.name == "hightemp":
+            self._hot_trees = trees
         return rec
 
     # ------------------------------------------------------------- protocol
     def run(self, nstep_override=None, nem=None):
+        self._hot_trees = None
         p = self.p
         nemsteps = int(p.get("nemsteps", 200)) if nem is None else nem
         out = {}
@@ -284,6 +286,9 @@ class BatchFlexref:
                      f"{np.mean(out['em_initial']['Efinal']):.1f}")
         for st in self.sched:
             rec = self.stage(st, nstep_override)
+            if not rec:
+                self.log(f"{st.name}: zero integration steps per cycle")
+                continue
             self.log(f"{st.name}: last cycle bath {rec[-1][0]:.0f} K, T mean "
                      f"{rec[-1][1]:.0f} [{rec[-1][2]:.0f}, {rec[-1][3]:.0f}]; "
                      + timing_summary({st.name: self.timing[st.name]}))
@@ -291,7 +296,7 @@ class BatchFlexref:
             t0 = time.time()
             if self.dev.type == "cuda":
                 torch.cuda.reset_peak_memory_stats(self.dev)
-            out["em_final"] = self.em(final_em_scales(self.sched), nemsteps)
+            out["em_final"] = self.em(final_em_scales(self.sched, p), nemsteps)
             _sync(self.dev)
             self.timing["em_final"] = dict(s=time.time() - t0, calls=nemsteps)
             if self.dev.type == "cuda":

@@ -13,9 +13,8 @@ is at `1d60d334`. Its velocity code matches the failed run's revision
 and `parity.py` changed in the meantime. Compare implementations on the
 same revision with identical inputs when isolating a velocity effect.
 The score difference remains unexplained. The earlier checkpoints below
-describe their respective revisions. See [CNS base selection](#integration-of-cns-base-selection)
-and [reference atoms and weights](#integration-of-reference-atoms-and-weights)
-for the current implementation.
+describe their respective revisions. See [stage driver integration](#stage-driver-integration)
+for the current implementation and remaining review items.
 
 ## What the reference scripts specify
 
@@ -45,7 +44,7 @@ timestep factors, temperature coupling and restraint ramps. The transient
 effective temperatures recorded in old runs are observations. Never use
 them as target temperatures or introduce a fitted rescaling factor.
 
-## What the GPU code does today
+## Velocity handling at the original checkpoint
 
 - `gpu/md.py::run_stage` and `gpu/batch_md.py::BatchFlexref.stage` initialize
   generalized velocities directly through `maxwell_u` and `maxwell_u_batch`.
@@ -720,8 +719,8 @@ Review the child priority, record order and sharing in `reassign_plan`.
 The `probe_velocities.py` CLI preserves the historical negative control.
 `probe_references.py` checks the integrated rule. This integration reused
 archived evidence and synthetic inputs. No new CNS or GPU runs were made.
-The stage drivers still draw generalized velocities. Enabling Cartesian
-reassignment in those drivers remains a separate change. CPU/CNS remains
+At that checkpoint the stage drivers still drew generalized velocities.
+The subsequent integration is described below. CPU/CNS remains
 the default and the historical Gate 3 failure and block stand.
 
 ## Cartesian velocity stream
@@ -735,7 +734,7 @@ pass. If there are too few restraints the subsequent `part=1` also
 consumes a pass. With random removal off there is no partition draw.
 These offsets affect the velocity stream only. The existing working-set
 selection in `GPUTerms.active` is unchanged. Its single-pass implementation
-has no retry logic, so the mask itself is unverified in those edge cases.
+has no retry logic. See the separate finding below.
 
 The numerical reconstruction uses the binary's `ggubfs` multiplier,
 modulus and rounded scale. `gauss` sums twelve consecutive uniforms in
@@ -765,3 +764,79 @@ The maximum error against its one-step output was 3.280e-12 Å/ps.
 `audit_reassignment.py` repeats both comparisons. This isolates the
 draws and projection. Full trajectories, other random consumers and
 GPU execution remain unverified.
+
+## Stage driver integration
+
+The opt-in single and batched flexref paths now use `md.stage_state`.
+It constructs fresh frames at the current coordinates and calls
+`tad.reassign_plan` with the original bond order. Each model draws its
+own Cartesian velocities, then `tad.cns_reassign` fits the base motions
+and projects real joints in tree order. Host float64 arithmetic keeps
+the verified scalar fit in both drivers. Batched joint rates start after
+all padded base slots. Unused rates stay zero. Only the initialized state
+enters the integrator. The extra host transfers and fitting cost remain
+unmeasured on GPU.
+
+Each enabled stage draws once at its initial bath. A zero raw step count
+skips the whole stage. A positive count that truncates to zero per cycle
+still initializes the stage and produces no temperature samples. With
+all MD disabled the final minimization retains the initial scales. Hot
+and cool1 share a topology when both run. Later stages rebuild it.
+Subsequent cycles carry the state. No fitted scale or generalized Maxwell
+fallback was introduced. The former chunk seed and diagnostic `seed_rng`
+overrides were removed. The single-model diagnostic now labels its
+output with the model's CNS seed.
+
+### CPU verification
+
+From this directory, with CUDA hidden and BLAS and OpenMP set to one
+thread, the following offline checks passed.
+
+```sh
+cd scripts/cnstad
+python3 -IB -m unittest discover -s . -p 't_*_offline.py'
+python3 -IB probe_numbering.py
+python3 -IB probe_references.py
+python3 -IB probe_bases.py
+python3 -IB audit_reassignment.py
+```
+
+- 68 synthetic tests passed, including 15 velocity stream and driver
+  tests. The checks exercise all 16 enabled-stage combinations, missing
+  joints, non-finite inputs, degenerate axes, mixed forests, all three
+  batch layouts, reordering and separate chunks. The coupled zero-force
+  scalar and batched drivers agreed on final coordinates within 1e-11 Å
+  over 41 cycles. A CPU stand-in exercised the capture and replay control
+  flow. Actual CUDA graphs remain untested.
+- The eight-point synthetic chain above also served as an independent
+  CPU/CNS check. With seed 7243 for the three coordinate passes and
+  seed 12345 for dynamics, the one-step check used no partition and
+  timestep 1e-7. The four-stage check used five synthetic restraints,
+  one step per cycle, 1, 10, 10 and 20 cycles and timesteps 8e-7, 8e-7,
+  1e-7 and 1e-7. Both controls disabled forces and temperature coupling.
+  Across all 24 velocity components the maximum absolute errors after
+  the four stages were 2.95e-13, 1.37e-13, 9.42e-14 and 6.51e-14 Å/ps.
+  The regression keeps three components per stage and all 24 for the
+  separate single step. Test tolerances apply only to these synthetic
+  arithmetic checks.
+- The archived checks still matched 18 graphs, 1,965 groups, 36 bases
+  and 1,929 directed joints and their coefficients. R1 and the 381
+  unit-input errors remained unchanged.
+
+### Separate restraint partition finding
+
+With seed 3, three synthetic restraints and two partitions, CNS reported
+counts (3, 0), retried and reported (1, 2). With test set 2 it held out
+two restraints. The existing `GPUTerms.active` uses only the first draw
+per restraint and keeps all three. The velocity stream advances by all
+six draws in this example. Changing which restraints act on the system
+needs separate human review. The occurrence and impact in real models
+are unknown. This synthetic result does not explain the historical
+Gate 3 failure.
+
+### For human review of activation
+
+Review the stream offsets, topology reuse, current-coordinate projection,
+padding and restraint finding before any validation. CPU/CNS remains the
+default. This change leaves the campaign paused, the recorded failure
+and block intact and the validation panels and budgets untouched.

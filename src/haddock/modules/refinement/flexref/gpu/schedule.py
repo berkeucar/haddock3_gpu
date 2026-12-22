@@ -103,15 +103,20 @@ def build_schedule(params, nfle=0):
     # ---- hightemp: a single dyna at tadhigh_t, all scales at *_hot ----------
     dt_hot = ts * _tadfactor("cap4", tadf, nfle)
     th = p("temp_high")
-    stages.append(Stage("hightemp", "fle", th, [Cycle(
-        bath=th, unambig=_floor(p("unambig_hot")), ambig=_floor(p("ambig_hot")),
-        hbond=_floor(p("hbond_hot")), asy=p("asy_hot"), masy=p("masy_hot"),
-        rsw=p("rswi_hot"), mrsw=p("mrswi_hot"), kinter=p("sinter_rigid_init"),
-        dihedral=p("dihedrals_hot"), nstep=int(params["mdsteps_rigid"]),
-        timestep=dt_hot, reassign=True)]))
+    # flexref.cns gates topology creation and all draws on the raw count,
+    # before the cooling scripts truncate steps per cycle.
+    if int(params["mdsteps_rigid"]) > 0:
+        stages.append(Stage("hightemp", "fle", th, [Cycle(
+            bath=th, unambig=_floor(p("unambig_hot")), ambig=_floor(p("ambig_hot")),
+            hbond=_floor(p("hbond_hot")), asy=p("asy_hot"), masy=p("masy_hot"),
+            rsw=p("rswi_hot"), mrsw=p("mrswi_hot"), kinter=p("sinter_rigid_init"),
+            dihedral=p("dihedrals_hot"), nstep=int(params["mdsteps_rigid"]),
+            timestep=dt_hot, reassign=True)]))
 
     # ---- cooling stages -----------------------------------------------------
     for (name, tree, nc, tik, tfk, stepk, iik, ifk, s0, s1, rswk, tmode) in _COOL:
+        if int(params[stepk]) <= 0:
+            continue
         dt = ts * _tadfactor(tmode, tadf, nfle)
         t_init, t_final = p(tik), p(tfk)
         tempstep = (t_init - t_final) / nc

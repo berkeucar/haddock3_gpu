@@ -27,8 +27,9 @@ with the [CPU evidence and integration checks](VELOCITY_REFERENCE.md#integration
 The largest-group rule below remains a diagnostic control.
 
 Review `tad.reassign_plan` against the [reference-atom and weight checks](VELOCITY_REFERENCE.md#integration-of-reference-atoms-and-weights).
-The change affects point selection and weighting for the scalar projection.
-The stage drivers still initialize generalized velocities directly.
+Review [stage driver integration](VELOCITY_REFERENCE.md#stage-driver-integration)
+for the current single and batched paths. Both use CNS Cartesian draws
+and the scalar projection. The generalized sampler below is historical.
 
 | function | behaviour | test |
 |---|---|---|
@@ -48,8 +49,9 @@ The stage drivers still initialize generalized velocities directly.
 | Gate 1 parity | GPU vs CNS energies on the same coordinates | 240 models, 2 dev pairs, every term within tolerance, r = 1.000 (`parity.md`) |
 
 ## 4. Known limitations
-- Trajectories cannot match CNS model by model (different velocity RNG); the
-  AIR random-removal partition does match (CNS RNG with the model's seed).
+- Full trajectory fidelity and GPU graph execution remain unverified.
+  Review the [empty-partition retry finding](VELOCITY_REFERENCE.md#separate-restraint-partition-finding)
+  before validation. The existing AIR mask can differ on a retry.
 - Only the campaign's configuration is supported (two molecules, ambiguous
   restraints, ssdihed none|alphabeta, rdie, default protocol switches); other
   parameters raise NotImplementedError before any work.

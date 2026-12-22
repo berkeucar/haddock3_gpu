@@ -70,7 +70,7 @@ def main():
     gt, models, X0, fle, st = TD.load(a, PAR, work, params, names)
     B = min(a.B, len(models))
     bf = BM.BatchFlexref(gt.ff, gt, params, X0[:B], [seeds[k] for k in models[:B]], fle,
-                         device="cuda", pair_dtype=torch.float32, seed_rng=7, log=print)
+                         device="cuda", pair_dtype=torch.float32, log=print)
     pot = bf.pot
     X = bf.X
     Xn = X.detach().cpu().numpy()
