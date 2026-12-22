@@ -50,8 +50,9 @@ and the scalar projection. The generalized sampler below is historical.
 
 ## 4. Known limitations
 - Full trajectory fidelity and GPU graph execution remain unverified.
-  Review the [empty-partition retry finding](VELOCITY_REFERENCE.md#separate-restraint-partition-finding)
-  before validation. The existing AIR mask can differ on a retry.
+  Review the [CPU partition investigation](PARTITION_REFERENCE.md)
+  before validation. It covers working-set membership, the next velocity
+  draw and reporting when random removal is disabled.
 - Only the campaign's configuration is supported (two molecules, ambiguous
   restraints, ssdihed none|alphabeta, rdie, default protocol switches); other
   parameters raise NotImplementedError before any work.
