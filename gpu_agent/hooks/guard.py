@@ -44,7 +44,7 @@ SAFE_SINKS = {"/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"}
 REQUIRED = {
     "AGENT_BRIEF.md", "STATS_PLAN.md", "PRIORITY.md", "README.md", "config.env",
     "analysis/collect_metrics.py", "analysis/evaluate.py", "analysis/stage_timing.py",
-    "analysis/validation_attempt.py",
+    "analysis/validation_attempt.py", "analysis/flexref_revision.py",
     "analysis/out/per_run_stage_seconds.csv",
     "runs/emref/eval/scripts/em_validation.sh", "runs/emref/eval/scripts/em_val_post.sh",
     "runs/emref/eval/scripts/em_attempt.py",
@@ -60,7 +60,7 @@ REQUIRED = {
 CONTROL_DIRS = ("bin", "hooks", "panels", "claude", "codex")
 PROJECT_RULES = ("CLAUDE.md", "AI-POLICY.md")
 FROZEN_GLOBS = sorted(REQUIRED) + [f"{d}/*" for d in CONTROL_DIRS] + [
-    "STOP", "state/approvals.json", "state/ledger.json", "state/ledger.lock",
+    "STOP", "state/approvals.json", "state/ledger.json", "state/ledger.lock", "state/submit.lock",
     "state/DECISIONS.md", "state/token_usage.json", "state/codex_usage.json",
 ]
 SEP = {";", "&&", "||", "|", "&", "(", ")", "|&", ";;", "\n"}

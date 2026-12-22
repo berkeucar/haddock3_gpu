@@ -50,6 +50,10 @@ case $kind in
     # false test would make `set -e` kill this check without a word.)
     files=()
     for w in "${argv[@]}"; do
+      case $w in
+        *fr_validation.sh*|*em_validation.sh*|*validation_pairs.txt*)
+          echo "refused: held-out validation inputs in a development try" >&2; exit 2;;
+      esac
       if [[ -f $w ]]; then files+=("$w"); fi
       if [[ $w != /* && -f $AGENT_ROOT/$w ]]; then files+=("$AGENT_ROOT/$w"); fi
     done
@@ -70,6 +74,12 @@ case $kind in
       fi
     done < "$GA/panels/validation_pairs.txt";;
   validation)
+    if [[ $stage == flexref_v2 ]]; then
+      worker=$GA/runs/flexref/eval/scripts/fr_validation.sh
+      if [[ $# != 2 || $1 != bash || $2 != "$worker" || ! $gpus =~ ^[1-9][0-9]*$ ]]; then
+        echo "revised validation requires a GPU and bash $worker" >&2; exit 2
+      fi
+    fi
     in_list "$part" $VALIDATION_PARTITIONS || { echo "validation partitions: $VALIDATION_PARTITIONS" >&2; exit 2; }
     h=${hours:-$VALIDATION_HOURS}; (( h <= VALIDATION_HOURS )) || { echo "max $VALIDATION_HOURS h" >&2; exit 2; }
     time="$(printf %02d "$h"):00:00";;
@@ -85,6 +95,9 @@ if [ "$part" = "$BASELINE_HOST" ]; then
   (( cpus >= 1 && cpus <= MAX_CONCURRENT_CPU_CORES )) || { echo "--cpus 1..$MAX_CONCURRENT_CPU_CORES" >&2; exit 2; }
 fi
 
+# Serialize the last budget slot through scheduler submission and recording.
+exec 9>"$GA/state/submit.lock"
+flock -n 9 || { echo "another campaign submission or transition is in progress" >&2; exit 2; }
 ledger can-submit "$stage" "$kind" >/dev/null
 
 # Run a shell snippet on BASELINE_HOST (here if this is that host).
@@ -110,8 +123,11 @@ else
     echo "refused: $ngpu agent GPU jobs already queued/running (cap $MAX_CONCURRENT_GPU_JOBS)" >&2; exit 3; fi
 fi
 
-n=$(ledger can-submit "$stage" "$kind" | awk '{split($2,a,"/"); print a[1]}')
+budget=$(ledger can-submit "$stage" "$kind")
+read -r _ slot source_tree <<< "$budget"
+n=${slot%/*}
 run_dir=$GA/runs/$stage/${kind}_$(printf %03d "$n")_$(date +%Y%m%d-%H%M%S)
+[[ ! -L $GA/runs/$stage ]] || { echo "refused linked stage directory" >&2; exit 2; }
 mkdir -p "$GA/runs/$stage"
 mkdir "$run_dir"  # An attempt must never inherit an existing directory.
 mkdir "$run_dir/tmp"
@@ -122,6 +138,26 @@ name="h3gpu-${stage}-${kind}${n}"
   printf 'cd -- %q\n' "$AGENT_ROOT"
   printf 'if [[ -x %q ]]; then export PATH=%q:"$PATH"; fi\n' "$AGENT_ENV/bin/python" "$AGENT_ENV/bin"
   printf 'export H3GPU_RUN_DIR=%q\n' "$run_dir"
+  if [[ $stage == flexref_v2 ]]; then
+    printf 'export H3GPU_SOURCE_TREE=%q\n' "$source_tree"
+    # An allocation can start before sbatch has returned its ID to the wrapper.
+    cat <<'WAIT_FOR_RECORD'
+for i in {1..60}; do
+  [[ -s $H3GPU_RUN_DIR/jobid ]] && break
+  sleep 1
+done
+[[ -s $H3GPU_RUN_DIR/jobid && $(cat "$H3GPU_RUN_DIR/jobid") == "${SLURM_JOB_ID:?}" ]]
+python3 -IB gpu_agent/hooks/guard.py --check
+[[ $(git rev-parse HEAD:src) == "$H3GPU_SOURCE_TREE" ]]
+WAIT_FOR_RECORD
+    if [[ $kind == try ]]; then
+      cat <<'DEV_SOURCE'
+mkdir "$H3GPU_RUN_DIR/src_snapshot"
+git archive "$H3GPU_SOURCE_TREE" haddock | tar -C "$H3GPU_RUN_DIR/src_snapshot" -xf -
+export PYTHONPATH="$H3GPU_RUN_DIR/src_snapshot" H3GPU_GA="$PWD/gpu_agent"
+DEV_SOURCE
+    fi
+  fi
   printf 'set --'
   printf ' %q' "${argv[@]}"
   printf '\n"$@"\n'
@@ -194,6 +230,6 @@ out=$(timeout 60 ssh -o BatchMode=yes "$SLURM_HOST" \
   || { echo "could not reach $SLURM_HOST / sbatch failed: $out" >&2; exit 1; }
 jobid=${out%%;*}
 [[ $jobid =~ ^[0-9]+$ ]] || { echo "sbatch failed: $out" >&2; exit 1; }
-H3GPU_RUN_DIR="$run_dir" ledger record-job "$stage" "$kind" "$jobid" "$part" "$description"
+H3GPU_SOURCE_TREE="$source_tree" H3GPU_RUN_DIR="$run_dir" ledger record-job "$stage" "$kind" "$jobid" "$part" "$description"
 echo "$jobid" > "$run_dir/jobid"
 echo "JOBID $jobid RUN_DIR $run_dir"

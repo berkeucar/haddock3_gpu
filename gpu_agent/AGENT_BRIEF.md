@@ -74,6 +74,12 @@ Per stage you have **12 debugging tries of 30 minutes each** and
 to exceed them. A try is a *submitted job*, whether or not it taught you
 anything — so think before you submit, and read `slurm.out` before you resubmit.
 
+Phase 1B-E provides a single operator-controlled `flexref_v2` revision.
+It has 12 separate development tries and shares the original three validation
+slots with blocked flexref. Preserve the original verdict and first charge.
+Follow the numbered reports, submission and evidence rules in `README.md`
+for this revision. The operator alone controls activation and resumption.
+
 When the budget runs out, or a gate fails and you have no try left:
 ```
 bin/notify.sh failure "<stage>: not accepted after N tries" <report-file>

@@ -13,6 +13,7 @@ import sys
 GA = Path(os.path.abspath(__file__)).parents[1]
 sys.path.insert(0, str(GA / "hooks"))
 import guard
+from flexref_revision import parity_pass
 
 MODULE = {"emref": "emref", "flexref_v2": "flexref"}
 ORIGINAL_STEP = {"emref": "05_emref", "flexref": "03_flexref"}
@@ -45,7 +46,7 @@ def panel():
     return {p: index[p] for p in pairs}
 
 
-def plan(root, index):
+def plan(root, index, development=None):
     jid = os.environ["SLURM_JOB_ID"]
     require(jid.isdecimal(), "invalid allocation ID")
     devices = os.environ["CUDA_VISIBLE_DEVICES"].split(",")
@@ -63,7 +64,10 @@ def plan(root, index):
     for name in [*index, "src_snapshot", "metrics", "perf_input.csv", "complete.json",
                  "validated_inputs.json", ".collecting"]:
         require(not os.path.lexists(root / name), f"stale attempt output: {name}")
-    save(root / "attempt.json", dict(job=jid, directory=str(root), devices=assigned))
+    attempt = dict(job=jid, directory=str(root), devices=assigned)
+    if development:
+        attempt["development_input"] = development
+    save(root / "attempt.json", attempt)
     with (root / "lanes.txt").open("x") as f:
         for i, pairs in enumerate(lanes):
             print(i, *pairs, file=f)
@@ -132,24 +136,33 @@ def matching_job(root, jid):
                     and not other.get("refunded") and other["n"] >= job["n"]
                     for key, other in ledger["jobs"].items() if key != jid),
             "superseded or ambiguous validation attempt")
+    if stage == "flexref_v2":
+        development = parity_pass(ledger)
+        require(job["source_tree"] == development["source_tree"], "different source from Gate 1")
+        job["development_input"] = development
     return job
 
 
-def confirmed_job(root, attempt):
+def confirmed_job(root, attempt, target=None):
     jid = attempt["job"]
     job = matching_job(root, jid)
     require(job.get("result") != "fail" and job.get("acct_state") == "COMPLETED" and
             job.get("acct_exit") == "0:0", "unconfirmed validation attempt, reconcile first")
+    if root.parent.name == "flexref_v2":
+        require(attempt["development_input"] == job["development_input"], "changed Gate 1 input")
+        require(target is None or job.get("result") == "success", "record execution success first")
     return jid, job["n"]
 
 
 def verify(root, attempt, target=None):
-    jid, number = confirmed_job(root, attempt)
+    jid, number = confirmed_job(root, attempt, target)
     evidence = json.loads(fresh(root / "validated_inputs.json", 0).read_text())
     require(evidence["job"] == jid and evidence["number"] == number, "wrong input provenance")
     module = MODULE[root.parent.name]
     if module == "flexref":
-        require(evidence.get("revision") == root.parent.name, "wrong flexref revision")
+        require(evidence.get("revision") == root.parent.name and
+                evidence.get("development_input") == attempt["development_input"],
+                "wrong flexref revision")
     for name in ("perf_input.csv", f"metrics/pairs_{module}.csv"):
         path = root / name
         require(path.resolve() == path and hashlib.sha256(path.read_bytes()).hexdigest()
@@ -157,7 +170,9 @@ def verify(root, attempt, target=None):
     # The same ordered checks guard both gate execution and stage completion.
     if target is not None:
         base = root.parent / "eval"
-        for gate in ("parity", "perf", "stats"):
+        # Revised flexref already checked the numbered parity report in matching_job.
+        gates = ("perf", "stats") if module == "flexref" else ("parity", "perf", "stats")
+        for gate in gates:
             if gate == target:
                 break
             directory = base if gate == "parity" else base / f"validation_{number:03d}"
@@ -212,6 +227,7 @@ def post(root, index, attempt, steps, jobs):
     evidence = dict(job=jid, number=number, hashes=hashes)
     if module == "flexref":
         evidence["revision"] = root.parent.name
+        evidence["development_input"] = attempt["development_input"]
     save(root / "validated_inputs.json", evidence)
 
 
@@ -223,14 +239,17 @@ def main(stage):
     require(root.resolve() == root and root.parent == GA / "runs" / stage
             and root.name.startswith("validation_") and root.is_dir(),
             "expected a validation directory in this checkout")
+    development = None
     if mode == "plan" and stage == "flexref_v2":
         job = matching_job(root, os.environ["SLURM_JOB_ID"])
         require(job.get("result") is None and not job.get("acct_state")
+                and job["source_tree"] == os.environ["H3GPU_SOURCE_TREE"]
                 and root.name.startswith(f"validation_{job['n']:03d}_"),
                 "wrong or finalized validation allocation")
+        development = job["development_input"]
     index = panel()
     if mode == "plan":
-        plan(root, index)
+        plan(root, index, development)
         return
     attempt = json.loads(fresh(root / "attempt.json", 0).read_text())
     require(attempt["directory"] == str(root), "wrong attempt directory")

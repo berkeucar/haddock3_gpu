@@ -245,20 +245,25 @@ class Validation(unittest.TestCase):
         self.assertEqual(old.read_text(), "historical evidence")
         self.assertFalse((self.root / "stats.md").exists())
 
-    def test_published_attempt_to_real_evaluator(self):
+    def gate_fixture(self, module):
         # Run the generated shell job in an isolated checkout with fake workers,
         # and feed known tables through the real preflight and both gate CLIs.
         fixture = load(GA / "tests/test_takeover.py").Takeover()
         self.addCleanup(fixture.doCleanups)
         fixture.setUp()
         fixture.env.update(OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
-        attempt = fixture.validation_fixture()
+        attempt = fixture.validation_fixture(module, before_parity=True)
         analysis = fixture.ga / "analysis"
         shutil.copy(GA / "analysis/evaluate.py", analysis)
         names = dict(zip(PAIRS, [f"pair{i:02d}" for i in range(16)]))
-        self.perf.replace({"pair": names}).to_csv(fixture.root / "perf.csv", index=False)
-        statistics(True).replace({"pair": names}).to_csv(fixture.root / "pairs.csv", index=False)
-        pd.read_csv(self.cpu).replace({"run": names}).to_csv(
+        peak = 45776 if module == "flexref" else 23000
+        self.perf.assign(module=module, mem_peak_mib=peak).replace({"pair": names}).to_csv(
+            fixture.root / "perf.csv", index=False)
+        pairs = statistics(True).replace({"pair": names})
+        if module == "flexref":
+            pairs.metric = pairs.metric.str.replace("em_", "fr_", regex=False)
+        pairs.to_csv(fixture.root / "pairs.csv", index=False)
+        pd.read_csv(self.cpu).assign(module=module).replace({"run": names}).to_csv(
             analysis / "out/per_run_stage_seconds.csv", index=False)
         (analysis / "collect_metrics.py").write_text("""import shutil, sys
 from pathlib import Path
@@ -270,11 +275,14 @@ elif not out.exists():
     shutil.copyfile(root / (sys.argv[1] + ".csv"), out)
 """)
         fixture.fixture_manifest()
+        return fixture, attempt, [sys.executable, "-IB", analysis / "evaluate.py", "--stage", module]
+
+    def test_published_attempt_to_real_evaluator(self):
+        fixture, attempt, cli = self.gate_fixture("emref")
         fixture.call("bash", attempt / "job.sbatch")
         fixture.ledger("reconcile")
         fixture.call("bash", fixture.scripts / "em_val_post.sh", attempt)
         out = fixture.ga / "runs/emref/eval/validation_001"
-        cli = [sys.executable, "-IB", analysis / "evaluate.py", "--stage", "emref"]
         perf = attempt / "perf_input.csv"
         pairs = attempt / "metrics/pairs_emref.csv"
         gate2 = [*cli, "perf", "--perf", perf, "--out"]
@@ -324,6 +332,92 @@ elif not out.exists():
         pairs.write_bytes(data)
         fixture.ledger("finish", "emref", "passed", "synthetic gates")
         self.assertEqual(json.loads(ledger.read_bytes())["stages"]["emref"]["status"], "passed")
+
+    def parity_table(self):
+        return pd.DataFrame(dict(pair=pair, model=i, term=term, cns=i, gpu=i)
+                            for pair in ("dev_a", "dev_b") for i in range(1, 101)
+                            for term in self.e.PARITY_TERMS["flexref"])
+
+    def test_parity_rejects_substituted_pairs_and_term_specific_models(self):
+        (self.root / "panels/dev_pairs.txt").write_text("dev_a\ndev_b\n")
+        good = self.parity_table()
+        swapped = good.copy()
+        swapped.loc[0, "model"] = 101  # Each term still has 200 records.
+        for frame in (swapped, good.replace("dev_b", "unregistered"),
+                      good.replace("dev_b", PAIRS[0]), good.iloc[1:],
+                      pd.concat([good, good.iloc[:1]]), good.assign(cns=np.inf)):
+            path = self.root / "parity.csv"
+            frame.to_csv(path, index=False)
+            out = Path(tempfile.mkdtemp(dir=self.root))
+            args = ["evaluate", "parity", "--stage", "flexref",
+                    "--parity", str(path), "--out", str(out)]
+            with patch.object(sys, "argv", args), patch.object(self.e, "verify_attempt"), \
+                    contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as result:
+                self.e.main()
+            self.assertEqual(result.exception.code, 1)
+            self.assertEqual(json.loads((out / "parity.json").read_text())["verdict"], "FAIL")
+
+    def test_flexref_revision_requires_its_own_three_gates(self):
+        fixture, dev, cli = self.gate_fixture("flexref")
+        ledger = fixture.state / "ledger.json"
+        old = json.loads(ledger.read_bytes())
+        prior = fixture.ga / "runs/flexref/eval"
+        (prior / "parity.json").write_text('{"stage":"flexref","mode":"parity","verdict":"PASS"}')
+        (prior / "stats.json").write_text('{"verdict":"FAIL"}')
+        parity = dev / "parity.csv"
+        self.parity_table().to_csv(parity, index=False)
+        out = dev.parent / "eval/try_001"
+        gate1 = [*cli, "parity", "--parity", parity, "--out"]
+        can_validate = ["can-submit", "flexref_v2", "validation"]
+        self.assertIn("missing flexref parity", fixture.ledger(*can_validate, code=1))
+        fixture.call(*gate1, prior, code=1)
+        fixture.call(*gate1, out)
+        fixture.call(*gate1, out, code=1)
+        saved = parity.read_bytes()
+        parity.write_bytes(saved + b"\n")
+        self.assertIn("matching PASS", fixture.ledger(*can_validate, code=1))
+        parity.write_bytes(saved)
+        (fixture.root / "src/sample").write_text("dirty")
+        self.assertIn("uncommitted", fixture.ledger(*can_validate, code=1))
+        (fixture.root / "src/sample").write_text("before")
+        self.assertIn("validation 2/3", fixture.ledger(*can_validate))
+        attempt = fixture.submit_validation("flexref")
+        self.assertTrue(attempt.name.startswith("validation_002_"))
+        fixture.call("bash", attempt / "job.sbatch")
+        fixture.ledger("reconcile")
+        fixture.call("bash", fixture.scripts / "fr_val_post.sh", attempt)
+        gate2 = [*cli, "perf", "--perf", attempt / "perf_input.csv", "--out"]
+        gate3 = [*cli, "stats", "--pairs", attempt / "metrics/pairs_flexref.csv", "--out"]
+        out = dev.parent / "eval/validation_002"
+        self.assertIn("execution success first", fixture.call(*gate2, out, code=1))
+        fixture.ledger("job-result", "321", "success")
+        fixture.ledger(*can_validate, code=1)
+        fixture.call(*gate2, prior, code=1)
+        self.assertIn("missing flexref perf", fixture.call(*gate3, out, code=1))
+        self.assertFalse(out.exists())
+        fixture.call(*gate2, out)
+        perf = json.loads((out / "perf.json").read_text())
+        self.assertEqual(perf["memory_limit_mib"] * 2**20, 48_000_000_000)
+        self.assertEqual(perf["validation_inputs"]["development_input"]["job"], "320")
+        finish = ["finish", "flexref_v2", "passed"]
+        fixture.ledger(*finish, code=1)
+        fixture.call(*gate3, out)
+        self.assertIn("refusing to repeat", fixture.call(*gate3, out, code=1))
+        report = out / "stats.json"
+        original = report.read_bytes()
+        for change in (dict(verdict="FAIL"), dict(verdict="REVIEW"), dict(validation_inputs={})):
+            report.write_text(json.dumps({**json.loads(original), **change}))
+            before = ledger.read_bytes()
+            self.assertIn("matching PASS", fixture.ledger(*finish, code=1))
+            self.assertEqual(ledger.read_bytes(), before)
+        report.write_bytes(original)
+        fixture.ledger(*finish)
+        after = json.loads(ledger.read_bytes())
+        self.assertEqual(after["stages"]["flexref_v2"]["status"], "passed")
+        self.assertEqual(after["stages"]["emref"]["status"], "paused")
+        self.assertEqual(after["stages"]["flexref"], old["stages"]["flexref"])
+        self.assertEqual({k: after["jobs"][k] for k in old["jobs"]}, old["jobs"])
+        self.assertEqual((prior / "stats.json").read_text(), '{"verdict":"FAIL"}')
 
     def test_collector_requires_one_window_and_complete_device_samples(self):
         log = self.root / "log"

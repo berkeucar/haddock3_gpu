@@ -9,8 +9,9 @@ cluster work, provider fallback, or automatic publication is enabled.
 The Claude driver exited normally on December 17, 2026. Its last source
 revision is `4e3bf5d5` and its handoff commit is `5ff72e57`. All 35 jobs had
 recorded results. The previous usage file has a small post-commit update.
-Leave it intact. The CPU baseline, reference version `3105ef38`, compute
-budgets, statistical thresholds and existing verdicts are unchanged.
+Leave it intact. Preserve the CPU baseline, reference version `3105ef38`,
+historical budgets and verdicts. Phase 1B-E adds a separate flexref
+development budget and a revision-specific memory limit described below.
 
 The operator's STOP is still present. It was already tracked by Git at the
 handoff. A fresh checkout of that commit is paused too. Reapproving a
@@ -58,12 +59,13 @@ evaluator. They do not exercise live login, billing, the scheduler or GPU work.
   metric family mapping as well. The earlier substring lookup mistook
   `paired_dscore` for AIR energy because `paired` contains `air`. Paired
   score differences now use the score tolerance and noise alarm in §4.
-  All numerical thresholds are unchanged. Historical verdicts stand.
+  The statistical thresholds are unchanged. Historical verdicts stand.
 - Only the operator may run `gpu_agent/bin/approve_plan.sh "reason for approval"`
   after reviewing the exact changes. The inventory in `hooks/guard.py` requires
   the root `AGENTS.md`, this guide, campaign rules, timing inputs, evaluation
   scripts, panels, wrappers, hooks, both providers' instruction files, and
-  the emref validation scripts, their attempt checks and the shared
+  the flexref and emref validation scripts, their attempt and revision
+  checks and the shared
   `runs/stage0_baseline/eval/scripts/prep_arm.py` preparation script.
   Missing files, symlinks and unexpected files in the protected control
   directories prevent renewal. Update the explicit inventory when intentionally
@@ -87,17 +89,53 @@ are final. Never restart or replace an earlier stage to record a new decision.
 In particular, rigidbody stays failed and flexref stays blocked.
 
 While STOP is present or approval is pending, the ledger refuses `start`,
-`finish` and `can-submit`. The operator can still reconcile submitted work.
+`start-revision`, `resume`, `finish` and `can-submit`. The operator can still
+reconcile submitted work.
 A job ID and its execution result can each be recorded only once. Both success
 and failure require terminal accounting. Conflicting start and elapsed times
 leave the job unresolved and cannot restore a budget slot.
 Job success never promotes a stage. If a ledger or stage record is missing,
 recover the original history before proceeding.
 
+## Phase 1B-E flexref revision
+
+This infrastructure is dormant. Keep STOP in place pending independent
+scientific review, operator review of the frozen files, manifest renewal and
+explicit authorization to resume. Development and held-out validation each
+need their own operator authorization. Never tune on held-out data.
+
+- Only after resumption may the operator use `ledger.py start-revision flexref_v2`.
+  It requires the blocked predecessor, active emref and no unresolved jobs.
+  This one-time transition pauses emref and creates a separate ledger row.
+  Closing the revision leaves emref paused. Only an explicit operator
+  `ledger.py resume emref` after closure returns it to active.
+- Use `flexref_v2` for the ledger, submission wrapper and run directories.
+  Use `flexref` for the scientific module, collector and evaluator. Keep
+  all prior evidence under `runs/flexref/` intact. The revision gets 12 new
+  development tries of 30 minutes each. The predecessor's 10 spent and
+  2 unused tries remain with it. Both revisions share three validation
+  slots. Slot 1 was spent. The next validation would use slot 2.
+- Resolve each revision job before submitting another. The last development
+  try must produce one fresh `parity.csv` in its own run directory for both
+  development pairs. Use the committed source recorded for that try.
+  The evaluator writes Gate 1 once to `runs/flexref_v2/eval/try_NNN/`.
+  A matching PASS, unchanged table and clean matching Git source tree
+  are required before submission and throughout validation.
+- For a separately authorized validation, pass `bash` and the absolute path
+  to `runs/flexref/eval/scripts/fr_validation.sh` as the two job arguments.
+  The worker extracts the recorded Git source tree. The first charged
+  validation closes development. A failed execution can only be retried
+  with separate authorization, the same candidate and an available slot.
+  A successful execution closes submissions even if Gate 2 or 3 fails.
+- The revision's Gate 2 peak memory ceiling is 48 decimal GB per device
+  (45,776 whole MiB). Choose a device with sufficient headroom. The gate
+  checks sampled usage and does not change the allocator, Slurm host RAM,
+  GPU selection, speedup, utilization or scientific thresholds.
+
 ## Validation evidence after authorization
 
 1. The submission wrapper creates a new run directory and records it with
-   the job ID. The emref validation workers report individual exit codes.
+   the job ID. Both validation workers report individual exit codes.
    Each of the 16 pairs must have 400 distinct prepared inputs and matching
    fresh outputs before `complete.json` can be written. The collector checks
    all three arms before taking their common starts. Keep partial runs for
@@ -107,8 +145,9 @@ recover the original history before proceeding.
    1 for failure, 2 for unknown status and 3 for a job still in progress.
    Missing or conflicting records need investigation. Never infer success
    or a refund from an unavailable scheduler.
-3. For an authorized emref validation, the operator uses `bash em_val_post.sh`
-   in `runs/emref/eval/scripts/` with the absolute run directory. It requires
+3. The operator uses `bash em_val_post.sh` in `runs/emref/eval/scripts/`
+   or `bash fr_val_post.sh` in `runs/flexref/eval/scripts/` with the absolute
+   run directory after authorization. Post-processing requires
    the latest matching allocation and reconciled completion. Collection uses
    a fresh `.collecting/` directory. For 1 Hz monitoring, reject duplicate
    windows, invalid samples or gaps of two seconds or more in the module
@@ -117,12 +156,13 @@ recover the original history before proceeding.
    verified inputs. Do not reuse or overwrite an old attempt.
 4. `validated_inputs.json` binds both table hashes to the job and attempt
    number. The ledger checks this evidence before recording execution success.
-   The evaluator checks it again before each authorized emref gate. Use
-   `perf_input.csv` and `metrics/pairs_emref.csv` from that run in gate order.
+   Record execution success before evaluating revised flexref. The evaluator
+   checks the evidence again before each authorized gate. Use
+   `perf_input.csv` and `metrics/pairs_<module>.csv` from that run in gate order.
    A parity PASS is required before performance. Statistics requires a
    performance PASS for the same inputs. Each gate writes once to the numbered
-   directory under `runs/emref/eval/`, for example `validation_002/` for
-   attempt 2. Recording emref as passed requires the existing parity PASS
+   directory under `runs/emref/eval/` or `runs/flexref_v2/eval/`, for example
+   `validation_002/` for attempt 2. Recording a pass requires the parity PASS
    and matching PASS reports for both gates from the latest successful
    execution. Never repeat a gate to obtain a different verdict. A REVIEW
    outcome requires a human decision.

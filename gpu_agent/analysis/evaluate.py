@@ -9,7 +9,7 @@ constants below and must match STATS_PLAN.md.
     evaluate.py stats  --stage S --pairs pairs.csv --out DIR
     evaluate.py check-inputs --stage S --pairs pairs.csv --perf perf.csv
 
-For emref, perf and stats require a verified current validation attempt.
+For emref and revised flexref, perf and stats require a verified current attempt.
 The check-inputs mode validates tables without computing a verdict.
 
 Exit 0 = PASS, 1 = FAIL, 2 = REVIEW (otherwise passing with a primary noise
@@ -24,6 +24,7 @@ import argparse
 import hashlib
 import io
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -32,7 +33,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-GA = Path(__file__).resolve().parent.parent
+GA = Path(os.path.abspath(__file__)).parent.parent
 
 # ---- thresholds (must match STATS_PLAN.md) ---------------------------------
 ALPHA = 0.05            # all tests
@@ -271,6 +272,14 @@ def cmd_parity(a):
     held = set(panel("validation_pairs.txt")) & set(df.pair)
     if held:
         write(a.out, "parity", "FAIL", [], dict(reason=f"uses held-out pairs {sorted(held)}"))
+    if a.stage == "flexref":
+        dev = panel("dev_pairs.txt")
+        terms = set(PARITY_TERMS["flexref"])
+        if len(dev) != 2 or len(set(dev)) != 2 or set(df.pair) != set(dev):
+            raise ValueError("parity requires both development pairs exclusively")
+        if (set(df.term) != terms or
+                not df.groupby(["pair", "model"]).size().eq(len(terms)).all()):
+            raise ValueError("each development model needs all parity terms")
     rows = []
     for term in PARITY_TERMS[a.stage]:
         g = df[df.term == term].dropna(subset=["cns", "gpu"])
@@ -284,7 +293,8 @@ def cmd_parity(a):
         rows.append(dict(term=term, n=len(g), frac_within_tol=frac, pearson_r=r,
                          median_abs_err=float(np.median(np.abs(g.gpu - g.cns))), pass_=ok))
     verdict = "PASS" if all(r["pass_"] for r in rows) and df.pair.nunique() >= 2 else "FAIL"
-    write(a.out, "parity", verdict, rows, dict(stage=a.stage, n_pairs=df.pair.nunique()))
+    write(a.out, "parity", verdict, rows, dict(stage=a.stage, n_pairs=df.pair.nunique(),
+                                              **getattr(a, "evidence", {})))
 
 
 def perf_input(path, stage):
@@ -335,24 +345,47 @@ def cmd_perf(a):
                memory_limit_mib=limit, **evidence))
 
 
+def verify_flexref_parity(a):
+    sys.path.insert(0, str(GA / "hooks"))
+    sys.path.insert(0, str(GA / "analysis"))
+    import guard
+    from flexref_revision import parity_input
+
+    try:
+        problems = guard.blockers()
+        if problems:
+            sys.exit("\n".join(problems))
+        data = json.loads((GA / "state/ledger.json").read_text())
+        path, payload, evidence, out = parity_input(data)
+    except (KeyError, ValueError, OSError, subprocess.SubprocessError) as exc:
+        sys.exit(f"cannot verify flexref development input: {exc}")
+    if Path(a.parity).absolute() != path or Path(a.out).absolute() != out:
+        sys.exit(f"expected {path} and reports in {out}")
+    a.parity = io.BytesIO(payload)
+    a.evidence = {"development_input": evidence}
+
+
 def verify_attempt(a):
-    """Only published, current-attempt tables can enter the emref campaign gates."""
-    if a.stage != "emref" or a.mode not in ("perf", "stats"):
+    """Only published, current-attempt tables can enter the campaign gates."""
+    if a.stage == "flexref" and a.mode == "parity":
+        return verify_flexref_parity(a)
+    if a.stage not in ("emref", "flexref") or a.mode not in ("perf", "stats"):
         return
     path = Path(a.perf if a.mode == "perf" else a.pairs).absolute()
     root = path.parent if a.mode == "perf" else path.parent.parent
-    expected = "perf_input.csv" if a.mode == "perf" else "metrics/pairs_emref.csv"
+    expected = "perf_input.csv" if a.mode == "perf" else f"metrics/pairs_{a.stage}.csv"
     if path != root / expected:
         sys.exit(f"expected the published {expected} from a validation attempt")
-    helper = GA / "runs/emref/eval/scripts/em_attempt.py"
+    stage, prefix = ("emref", "em") if a.stage == "emref" else ("flexref_v2", "fr")
+    helper = GA / "runs" / a.stage / "eval/scripts" / f"{prefix}_attempt.py"
     result = subprocess.run([sys.executable, "-IB", helper, "verify", root, a.mode],
                             stdout=subprocess.PIPE, text=True)
     if result.returncode:
-        sys.exit("unverified emref inputs, no verdict issued")
+        sys.exit(f"unverified {a.stage} inputs, no verdict issued")
     evidence = json.loads(result.stdout)
-    out = GA / "runs/emref/eval" / f"validation_{evidence['number']:03d}"
+    out = GA / "runs" / stage / "eval" / f"validation_{evidence['number']:03d}"
     if Path(a.out).absolute() != out or out.resolve() != out:
-        sys.exit(f"emref reports must use {out}")
+        sys.exit(f"{a.stage} reports must use {out}")
     if any((out / f"{a.mode}.{ext}").exists() for ext in ("md", "json")):
         sys.exit(f"refusing to repeat {a.mode} for this attempt")
     # Parse precisely the bytes checked here, even if the CSV later changes.

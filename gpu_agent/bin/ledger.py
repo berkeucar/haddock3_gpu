@@ -12,6 +12,8 @@ Job results describe execution. Scientific acceptance belongs to the operator.
     ledger.py status                     # human/agent summary
     ledger.py current                    # name of the stage to work on
     ledger.py start <stage>
+    ledger.py start-revision flexref_v2  # operator only, pauses emref
+    ledger.py resume emref               # operator only, after revision closes
     ledger.py finish <stage> passed|failed|blocked|skipped "<note>"
     ledger.py can-submit <stage> <kind>  # exit 0 if within budget
     ledger.py record-job <stage> <kind> <jobid> <partition> "<desc>"
@@ -62,6 +64,9 @@ if __name__ == "__main__":
         print(e, file=sys.stderr)
         sys.exit(2)
 
+sys.path.insert(0, str(GA / "analysis"))
+from flexref_revision import REVISION, check_predecessor, parity_pass, source_tree
+
 CFG = load_config()
 STAGES = CFG["STAGES"].split()
 LIMITS = {"try": int(CFG["MAX_TRIES"]), "validation": int(CFG["MAX_VALIDATIONS"]),
@@ -83,8 +88,24 @@ def read_ledger():
     if not isinstance(data, dict) or not all(isinstance(data.get(key), dict)
                                              for key in ("stages", "jobs")):
         die("invalid campaign ledger, operator review required")
+    revision = data["stages"].get(REVISION)
+    if REVISION in STAGES:
+        die("flexref_v2 is a separate revision, not a campaign stage")
+    if REVISION in data["stages"]:
+        require_predecessor(data)
+        if (not isinstance(revision, dict) or revision.get("parent") != "flexref"
+                or revision.get("status") not in ("active", *TERMINAL)):
+            die("invalid flexref revision history, operator review required")
+        if revision["status"] == "active":
+            active = [s for s, st in data["stages"].items() if st.get("status") == "active"]
+            if active != [REVISION] or data["stages"].get("emref", {}).get("status") != "paused":
+                die("expected only the flexref revision to be active")
+    elif any(j["stage"] == REVISION for j in data["jobs"].values()):
+        die("missing flexref revision history, operator review required")
     for stage in STAGES:
         row = data["stages"].get(stage)
+        if stage == "emref" and revision and isinstance(row, dict) and row.get("status") == "paused":
+            continue
         if not isinstance(row, dict) or row.get("status") not in ("pending", "active", *TERMINAL):
             die(f"missing or invalid status for {stage}, operator review required")
     return data
@@ -106,8 +127,17 @@ def edit_ledger():
 
 
 def used(d, stage, kind):
+    stages = {stage}
+    if stage == REVISION and kind == "validation":
+        stages.add("flexref")
     return sum(1 for j in d["jobs"].values()
-               if j["stage"] == stage and j["kind"] == kind and not j.get("refunded"))
+               if j["stage"] in stages and j["kind"] == kind and not j.get("refunded"))
+
+
+def limit(stage, kind):
+    if stage == REVISION and kind == "try":
+        return int(CFG["FLEXREF_V2_TRIES"])
+    return LIMITS[kind]
 
 
 def die(msg, code=1):
@@ -117,10 +147,12 @@ def die(msg, code=1):
 
 def cmd_status(_):
     d = read_ledger()
-    for s in STAGES:
+    stages = STAGES + ([REVISION] if REVISION in d["stages"] else [])
+    for s in stages:
         st = d["stages"][s]
-        print(f"{s:16s} {st['status']:8s} tries {used(d, s, 'try')}/{LIMITS['try']}"
+        print(f"{s:16s} {st['status']:8s} tries {used(d, s, 'try')}/{limit(s, 'try')}"
               f"  validations {used(d, s, 'validation')}/{LIMITS['validation']}"
+              f"{' shared with flexref' if s == REVISION else ''}"
               f"  {st.get('note', '')}")
     running = [f"{k}({v['stage']}/{v['kind']})" for k, v in d["jobs"].items()
                if v.get("result") is None and not v.get("refunded")]
@@ -128,6 +160,8 @@ def cmd_status(_):
 
 
 def current(d):
+    if d["stages"].get(REVISION, {}).get("status") == "active":
+        return REVISION
     for s in STAGES:
         if d["stages"][s]["status"] not in TERMINAL:
             return s
@@ -139,7 +173,7 @@ def cmd_current(_):
 
 
 def require_stage(d, s, expected):
-    if s not in STAGES:
+    if s not in STAGES and (s != REVISION or s not in d["stages"]):
         die(f"unknown stage {s}")
     stage = d["stages"][s]
     if stage["status"] != expected:
@@ -156,28 +190,64 @@ def cmd_start(a):
         stage.update(status="active", started=now())
 
 
+def require_predecessor(d):
+    try:
+        check_predecessor(d)
+    except (ValueError, KeyError, TypeError) as exc:
+        die(f"invalid flexref history: {exc}")
+
+
+def cmd_start_revision(a):
+    if a != [REVISION]:
+        die("only the approved flexref_v2 revision can be started separately")
+    with edit_ledger() as d:
+        require_stage(d, "flexref", "blocked")
+        require_predecessor(d)
+        emref = require_stage(d, "emref", "active")
+        if (REVISION in d["stages"] or current(d) != "emref"
+                or any(s != "emref" and st["status"] == "active" for s, st in d["stages"].items())):
+            die("cannot restart a revision or interrupt another stage")
+        if any(not j.get("refunded") and (not j.get("result") or j.get("acct_state") not in TERMINAL_JOBS)
+               for j in d["jobs"].values()):
+            die("resolve all outstanding jobs before starting a revision")
+        emref["status"] = "paused"
+        d["stages"][REVISION] = dict(status="active", parent="flexref", started=now())
+
+
+def cmd_resume(a):
+    with edit_ledger() as d:
+        if (a != ["emref"] or d["stages"].get(REVISION, {}).get("status") not in TERMINAL
+                or any(st["status"] == "active" for st in d["stages"].values())):
+            die("only paused emref can resume after the revision closes")
+        require_stage(d, "emref", "paused")["status"] = "active"
+
+
+VALIDATORS = {"emref": "emref/eval/scripts/em_attempt.py",
+              REVISION: "flexref/eval/scripts/fr_attempt.py"}
+
+
 def validation_inputs(jid, job, *target):
-    helper = GA / "runs/emref/eval/scripts/em_attempt.py"
+    helper = GA / "runs" / VALIDATORS[job["stage"]]
     if not job.get("run_dir"):
         die("missing validation directory")
     result = subprocess.run([sys.executable, "-IB", helper, "verify", job["run_dir"], *target],
                             stdout=subprocess.PIPE, text=True)
     if result.returncode:
-        die("unverified emref validation outputs")
+        die(f"unverified {job['stage']} validation outputs")
     evidence = json.loads(result.stdout)
     if evidence["job"] != jid or evidence["number"] != job["n"]:
-        die("emref validation job or attempt mismatch")
+        die("validation job or attempt mismatch")
 
 
-def require_emref_pass(d):
+def require_validation_pass(d, stage):
     # Computational success cannot substitute for the evaluator's reports.
     attempts = [(j["n"], jid, j) for jid, j in d["jobs"].items()
-                if j["stage"] == "emref" and j["kind"] == "validation" and not j.get("refunded")]
+                if j["stage"] == stage and j["kind"] == "validation" and not j.get("refunded")]
     if not attempts:
-        die("no emref validation attempt")
+        die(f"no {stage} validation attempt")
     _, jid, job = max(attempts)
     if job.get("result") != "success":
-        die("latest emref validation did not succeed")
+        die(f"latest {stage} validation did not succeed")
     validation_inputs(jid, job, "passed")
 
 
@@ -191,8 +261,8 @@ def cmd_finish(a):
                (not j.get("result") or j.get("acct_state") not in TERMINAL_JOBS)
                for j in d["jobs"].values()):
             die(f"{s} has jobs without confirmed terminal results")
-        if s == "emref" and status == "passed":
-            require_emref_pass(d)
+        if s in VALIDATORS and status == "passed":
+            require_validation_pass(d, s)
         stage.update(status=status, finished=now(), note=note[:300])
 
 
@@ -203,15 +273,31 @@ def next_job_number(d, s, kind):
     if kind == "baseline" and s != "stage0_baseline":
         die("baseline jobs belong to stage0_baseline")
     n = used(d, s, kind)
-    if n >= LIMITS[kind]:
-        die(f"{s}: {kind} budget exhausted ({n}/{LIMITS[kind]})")
+    if n >= limit(s, kind):
+        die(f"{s}: {kind} budget exhausted ({n}/{limit(s, kind)})")
+    if s == REVISION:
+        for job in d["jobs"].values():
+            if job["stage"] != REVISION or job.get("refunded"):
+                continue
+            if not job.get("result") or job.get("acct_state") not in TERMINAL_JOBS:
+                die("resolve the outstanding revision job first")
+            if job["kind"] == "validation" and (kind == "try" or job["result"] == "success"):
+                die("development closes at validation, only failed execution can be retried")
     return n + 1
 
 
 def cmd_can_submit(a):
     s, kind = a
-    n = next_job_number(read_ledger(), s, kind)
-    print(f"{kind} {n}/{LIMITS[kind] if kind != 'baseline' else 'inf'}")
+    d = read_ledger()
+    n = next_job_number(d, s, kind)
+    if s == REVISION:
+        try:
+            tree = parity_pass(d)["source_tree"] if kind == "validation" else source_tree()
+        except (ValueError, KeyError, OSError, subprocess.SubprocessError) as exc:
+            die(f"revision preflight failed: {exc}")
+        print(f"{kind} {n}/{limit(s, kind)} {tree}")
+        return
+    print(f"{kind} {n}/{limit(s, kind) if kind != 'baseline' else 'inf'}")
 
 
 def cmd_record_job(a):
@@ -224,6 +310,8 @@ def cmd_record_job(a):
                                 submitted=now(), n=n, result=None)
         if os.environ.get("H3GPU_RUN_DIR"):
             d["jobs"][jobid]["run_dir"] = os.environ["H3GPU_RUN_DIR"]
+        if s == REVISION:
+            d["jobs"][jobid]["source_tree"] = os.environ.get("H3GPU_SOURCE_TREE")
 
 
 def cmd_job_result(a):
@@ -243,7 +331,7 @@ def cmd_job_result(a):
         if res == "success" and (job.get("acct_state") != "COMPLETED"
                                  or job.get("acct_exit") != "0:0"):
             die("success requires confirmed zero-exit accounting, reconcile first")
-        if res == "success" and job["stage"] == "emref" and job["kind"] == "validation":
+        if res == "success" and job["stage"] in VALIDATORS and job["kind"] == "validation":
             validation_inputs(jobid, job)
         job.update(result=res, note=note[:300], recorded=now())
 
@@ -355,6 +443,7 @@ def cmd_reconcile(_):
 
 
 CMDS = {"status": cmd_status, "current": cmd_current, "start": cmd_start,
+        "start-revision": cmd_start_revision, "resume": cmd_resume,
         "finish": cmd_finish, "can-submit": cmd_can_submit,
         "record-job": cmd_record_job, "job-result": cmd_job_result,
         "owns-job": cmd_owns_job, "reconcile": cmd_reconcile,
@@ -364,8 +453,15 @@ if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in CMDS:
         die(__doc__)
     # Preserve the ability to account for already submitted work during a pause.
-    if sys.argv[1] in ("start", "finish", "can-submit"):
+    if sys.argv[1] in ("start", "finish", "can-submit", "start-revision", "resume"):
         problems = blockers()
         if problems:
             die("\n".join(problems), 2)
-    CMDS[sys.argv[1]](sys.argv[2:])
+    # Do not switch stages between the wrapper's budget check and recording
+    # the allocation. record-job itself runs under the wrapper's submit lock.
+    if sys.argv[1] in ("start", "finish", "start-revision", "resume"):
+        with (GA / "state/submit.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            CMDS[sys.argv[1]](sys.argv[2:])
+    else:
+        CMDS[sys.argv[1]](sys.argv[2:])

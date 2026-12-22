@@ -40,13 +40,17 @@ class Takeover(unittest.TestCase):
             (self.ga / path).write_text(f"fixture {path}\n")
         (self.ga / "panels/validation_pairs.txt").write_text("HELD_OUT\n")
         shutil.copy(GA / "analysis/validation_attempt.py", self.ga / "analysis")
+        shutil.copy(GA / "analysis/flexref_revision.py", self.ga / "analysis")
         (self.root / "src").mkdir()
         (self.root / "src/sample").write_text("before")
+        (self.root / "src/haddock").mkdir()
+        (self.root / "src/haddock/fixture").write_text("tracked fixture")
         (self.ga / "config.env").write_text(
             f"AGENT_ROOT={self.root}\nGA=$AGENT_ROOT/gpu_agent\nAGENT_ENV=$GA/env\n"
             "GIT_BRANCH=gpu-dev\nGIT_REMOTE=origin\nSLURM_HOST=fake\nBASELINE_HOST=local\n"
             "TRY_PARTITIONS=mock\nTRY_MINUTES=30\nMAX_CONCURRENT_GPU_JOBS=2\n"
             "MAX_TRIES=12\nMAX_VALIDATIONS=3\nSTAGES=sample\nTOKEN_BUDGET_TOTAL=0\n"
+            "FLEXREF_V2_TRIES=12\n"
         )
         (self.state / "ledger.json").write_text(
             '{"stages":{"sample":{"status":"active"}},"jobs":{}}'
@@ -359,7 +363,8 @@ if sys.argv[-1].startswith("sacct "):
                      "panels/validation_pairs.txt", "panels/pair_index.csv",
                      "runs/emref/eval/scripts/em_validation.sh", "runs/emref/eval/scripts/em_val_post.sh",
                      "runs/emref/eval/scripts/em_attempt.py",
-                     "analysis/validation_attempt.py", "runs/flexref/eval/scripts/fr_attempt.py",
+                     "analysis/validation_attempt.py", "analysis/flexref_revision.py",
+                     "runs/flexref/eval/scripts/fr_attempt.py",
                      "runs/flexref/eval/scripts/fr_validation.sh", "runs/flexref/eval/scripts/fr_val_post.sh",
                      "runs/stage0_baseline/eval/scripts/prep_arm.py",
                      "bin/submit_job.sh", "bin/codex_driver.py", "codex/stage_prompt.md"):
@@ -425,7 +430,103 @@ elif not sys.argv[-1].startswith("squeue "):
         self.assertEqual(shlex.split(job["desc"])[:4],
                          [sys.executable, script.name, "PAIR_A PAIR_B", "8"])
 
-    def validation_fixture(self, module="emref"):
+    def revision_history(self):
+        stages = {"rigidbody": dict(status="failed"), "flexref": dict(status="blocked", note="Gate 3"),
+                  "emref": dict(status="active", started="earlier"), "integration": dict(status="pending")}
+        jobs = {str(i): dict(stage="flexref", kind="try", n=i, result="success", acct_state="COMPLETED")
+                for i in range(1, 11)}
+        jobs["11"] = dict(stage="flexref", kind="validation", n=1, result="success",
+                          acct_state="COMPLETED", acct_exit="0:0")
+        jobs["12"] = dict(stage="emref", kind="validation", n=1, result="fail", acct_state="COMPLETED")
+        self.seed_ledger(stages, jobs)
+        return stages, jobs
+
+    def test_revision_start_and_resume_keep_terminal_records_and_history(self):
+        stages, jobs = self.revision_history()
+        path = self.state / "ledger.json"
+        before = path.read_bytes()
+        start = ["start-revision", "flexref_v2"]
+        self.ledger("start", "flexref_v2", code=1)
+        self.ledger("start-revision", "rigidbody", code=1)
+        (self.ga / "STOP").touch()
+        self.assertIn("STOP", self.ledger(*start, code=2))
+        (self.ga / "STOP").unlink()  # Dummy checkout only.
+        (self.ga / "README.md").write_text("unapproved")
+        self.assertIn("approval", self.ledger(*start, code=2))
+        self.fixture_manifest()
+        self.assertEqual(before, path.read_bytes())
+        d = json.loads(before)
+        d["jobs"]["12"]["result"] = None
+        path.write_text(json.dumps(d))
+        self.assertIn("outstanding", self.ledger(*start, code=1))
+        del d["jobs"]["11"]
+        path.write_text(json.dumps(d))
+        self.assertIn("predecessor budget", self.ledger(*start, code=1))
+        path.write_bytes(before)
+        self.ledger(*start)
+        self.assertEqual(self.ledger("current").strip(), "flexref_v2")
+        self.assertIn("try 1/12", self.ledger("can-submit", "flexref_v2", "try"))
+        self.ledger("resume", "emref", code=1)
+        self.ledger("can-submit", "emref", "try", code=1)
+        self.ledger("finish", "emref", "failed", code=1)
+        self.ledger("finish", "flexref", "passed", code=1)
+        self.ledger("finish", "flexref_v2", "passed", code=1)
+        self.ledger("finish", "flexref_v2", "blocked")
+        self.ledger("start", "integration", code=1)
+        self.ledger("can-submit", "emref", "try", code=1)
+        self.ledger("resume", "emref")
+        self.ledger(*start, code=1)
+        self.ledger("finish", "flexref_v2", "passed", code=1)
+        after = json.loads(path.read_bytes())
+        self.assertEqual(after["jobs"], jobs)
+        self.assertEqual(after["stages"].pop("flexref_v2")["status"], "blocked")
+        self.assertEqual(after["stages"], stages)
+
+    def test_revision_budgets_no_rollover_or_validation_reset(self):
+        self.revision_history()
+        self.ledger("start-revision", "flexref_v2")
+        path = self.state / "ledger.json"
+        d = json.loads(path.read_bytes())
+        for i in range(1, 12):
+            d["jobs"][str(100+i)] = dict(stage="flexref_v2", kind="try", n=i,
+                                         result="fail", acct_state="FAILED")
+        path.write_text(json.dumps(d))
+        self.assertIn("try 12/12", self.ledger("can-submit", "flexref_v2", "try"))
+        self.ledger("record-job", "flexref_v2", "try", "112", "mock")
+        d = json.loads(path.read_bytes())
+        self.assertEqual(d["jobs"]["112"]["n"], 12)
+        self.assertIn("exhausted", self.ledger("can-submit", "flexref_v2", "try", code=1))
+        self.ledger("record-job", "flexref_v2", "try", "113", "mock", code=1)
+        d["jobs"]["112"].update(result="fail", acct_state="FAILED")
+        path.write_text(json.dumps(d))
+        for i in (2, 3):
+            self.ledger("record-job", "flexref_v2", "validation", str(200+i), "mock")
+            d = json.loads(path.read_bytes())
+            job = d["jobs"][str(200+i)]
+            self.assertEqual(job["n"], i)
+            job.update(result="fail", acct_state="FAILED")
+            path.write_text(json.dumps(d))
+        self.assertIn("3/3", self.ledger("can-submit", "flexref_v2", "validation", code=1))
+        self.ledger("record-job", "flexref_v2", "validation", "204", "mock", code=1)
+        del d["stages"]["flexref_v2"]
+        path.write_text(json.dumps(d))
+        self.assertIn("missing flexref revision", self.ledger("start-revision", "flexref_v2", code=1))
+
+    def test_revision_submission_refuses_bypass_and_overlapping_requests(self):
+        self.revision_history()
+        self.ledger("start-revision", "flexref_v2")
+        before = (self.state / "ledger.json").read_bytes()
+        submit = ["gpu_agent/bin/submit_job.sh", "flexref_v2"]
+        worker = self.ga / "runs/flexref/eval/scripts/fr_validation.sh"
+        self.assertIn("held-out", self.call(*submit, "try", "mock", "--", "bash", worker, code=2))
+        self.assertIn("requires a GPU", self.call(*submit, "validation", "mock", "--", "true", code=2))
+        with (self.state / "submit.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.assertIn("in progress", self.call(*submit, "try", "mock", "--", "true", code=2))
+        self.assertEqual((self.state / "ledger.json").read_bytes(), before)
+        self.assertFalse((self.ga / "runs/flexref_v2").exists())
+
+    def validation_fixture(self, module="emref", before_parity=False):
         # Both the scheduler and scientific programs are dummy executables.
         self.scripts = self.ga / "runs" / module / "eval/scripts"
         self.env["FAKE_MODULE"] = module
@@ -439,15 +540,16 @@ elif not sys.argv[-1].startswith("squeue "):
             base.mkdir(parents=True)
             for arm in ("cpu_orig", "cpu_reseed"):
                 (base / f"{arm}.csv").write_text("dummy")
-        (self.root / "src/haddock").mkdir()
+        (self.ga / "panels/dev_pairs.txt").write_text("dev_a\ndev_b\n")
         with (self.ga / "config.env").open("a") as f:
             f.write("VALIDATION_PARTITIONS=mock\nVALIDATION_HOURS=1\n")
         self.fake("ssh", """import sys
 query = sys.argv[-1]
 if query.startswith("sbatch --parsable "):
-    print(321)
+    print(320 if "/try_" in query else 321)
 elif query.startswith("sacct "):
-    print("321|COMPLETED|0:0|2026-01-01T08:00:00|00:01:00|node")
+    jid = query.split("-j ")[1].split()[0]
+    print(jid + "|COMPLETED|0:0|2026-01-01T08:00:00|00:01:00|node")
 elif not query.startswith("squeue "):
     raise SystemExit(9)
 """)
@@ -502,9 +604,34 @@ assert Path(sys.argv[sys.argv.index("--perf")+1]).read_text().splitlines() == ["
 assert Path(sys.argv[sys.argv.index("--pairs")+1]).read_text().strip() == "pairs"
 """)
         self.env.update(CUDA_VISIBLE_DEVICES="0,1,2,3", SLURM_JOB_ID="321")
+        if module == "flexref":
+            self.revision_history()
+            self.ledger("start-revision", "flexref_v2")
+            self.call("gpu_agent/bin/submit_job.sh", "flexref_v2", "try", "mock", "--", "true")
+            dev, = (self.ga / "runs/flexref_v2").glob("try_*")
+            self.env["SLURM_JOB_ID"] = "320"
+            self.call("bash", dev / "job.sbatch")
+            self.env["SLURM_JOB_ID"] = "321"
+            self.ledger("reconcile")
+            self.ledger("job-result", "320", "success")
+            if before_parity:
+                return dev
+            payload = b"dummy parity"
+            (dev / "parity.csv").write_bytes(payload)
+            out = dev.parent / "eval/try_001"
+            out.mkdir(parents=True)
+            evidence = dict(revision="flexref_v2", job="320", number=1,
+                            source_tree=self.call("git", "rev-parse", "HEAD:src").strip(),
+                            sha256=hashlib.sha256(payload).hexdigest())
+            (out / "parity.json").write_text(json.dumps(dict(
+                stage="flexref", mode="parity", verdict="PASS", development_input=evidence)))
+        else:
+            self.seed_ledger({"emref": {"status": "active"}}, {})
+        return self.submit_validation(module)
+
+    def submit_validation(self, module):
         stage = "flexref_v2" if module == "flexref" else "emref"
         worker = "fr_validation.sh" if module == "flexref" else "em_validation.sh"
-        self.seed_ledger({stage: {"status": "active"}}, {})
         self.call("gpu_agent/bin/submit_job.sh", stage, "validation", "mock",
                   "--gpus", "4", "--", "bash", self.scripts / worker)
         attempt, = (self.ga / "runs" / stage).glob("validation_*")
@@ -517,8 +644,12 @@ assert Path(sys.argv[sys.argv.index("--pairs")+1]).read_text().strip() == "pairs
         self.assertIn("rc 17", (root / "pair00/times.txt").read_text())
         self.assertFalse((root / "complete.json").exists())
         self.ledger("reconcile")
+        self.ledger("job-result", "321", "success", code=1)
         self.call("bash", self.scripts / "fr_val_post.sh", root, code=1)
         self.assertFalse((root / "metrics").exists())
+        self.ledger("job-result", "321", "fail")
+        self.assertIn("validation 3/3", self.ledger("can-submit", "flexref_v2", "validation"))
+        self.ledger("can-submit", "flexref_v2", "try", code=1)
 
     def test_flexref_missing_output_fails_even_with_zero_exit(self):
         root = self.validation_fixture("flexref")
@@ -559,6 +690,7 @@ assert Path(sys.argv[sys.argv.index("--pairs")+1]).read_text().strip() == "pairs
         self.assertEqual(json.loads(self.call(*verify))["revision"], "flexref_v2")
         (root / "metrics/pairs_flexref.csv").write_text("altered")
         self.assertIn("changed validation input", self.call(*verify, code=1))
+        self.ledger("job-result", "321", "success", code=1)
 
     def test_worker_failures_reach_batch_exit(self):
         root = self.validation_fixture()

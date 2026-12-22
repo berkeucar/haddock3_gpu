@@ -308,7 +308,11 @@ verdict.
 2. **One verdict per stage.** The gate is run on the complete validation set
    once. Re-running statistics after a tweak, or on a subset, is p-hacking; if a
    stage is revised, every validation run is redone (and the validation budget,
-   `MAX_VALIDATIONS = 3`, limits how often that can happen).
+   `MAX_VALIDATIONS = 3`, limits how often that can happen). Phase 1B-E
+   grants `flexref_v2` 12 separate development tries. The original
+   flexref validation counts toward the shared three and its verdict stands.
+   The revision needs fresh parity evidence on both development pairs,
+   all terms for the same models, and one new complete validation set.
 3. A FAIL is reported as a FAIL. The agent emails the user and moves to the
    next stage; it does not relax a threshold, swap a metric, or re-define the
    margin.
