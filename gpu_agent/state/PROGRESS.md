@@ -1256,3 +1256,22 @@ Gate 2 measures the full module on the validation panel separately.
 The live ledger, calculation files, per-model output and raw GPU samples
 remain in the original checkout. The remote status monitor could not
 access this checkout and paused. Accounting was verified directly.
+
+### Gate 1 passed
+
+The frozen evaluator ran once with module `flexref` on the verified
+table for `flexref_v2` try 1. All 10 terms were within tolerance on
+all 240 models. The lowest Pearson correlation was 0.9999999987053503
+for desolvation. The [JSON report](../runs/flexref_v2/eval/try_001/parity.json)
+preserves full precision and identifies the source, worker, receipt and
+table by hash. The ledger pins its SHA-256 digest
+`3faaa93d696b2ef968d467299c556828f4fcb2e6acc4c083a951b008cd80574c`.
+The allocation used NVIDIA driver 580.95.05.
+
+### For human review
+
+Gate 1 compared GPU and CNS scores at identical coordinates. It did
+not exercise the revised velocity reassignment during refinement or
+resolve the original score equivalence failure. Original flexref remains
+blocked. Consider a full-protocol development check against the CPU/CNS
+procedure at `3105ef38` before deciding on held-out validation.

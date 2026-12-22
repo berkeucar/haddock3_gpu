@@ -1,6 +1,6 @@
 # Handoff
 
-## In-flight jobs at the 2026-12-21 development restart
+## 2026-12-21 — flexref_v2 try 1 passed Gate 1
 
 The operator authorized `flexref_v2` development try 1 at `ae22a209`.
 The manifest passed verification. STOP was removed in the live checkout.
@@ -8,17 +8,19 @@ The revision is active, emref is paused and the original flexref remains
 blocked. Held-out validation still requires separate operator approval.
 The older instructions below are historical, including the emref commands.
 
-Slurm accepted **9986620** on `gpuA6000short` for development parity only.
-It was pending resources at submission. Keep the live ledger and
-`runs/flexref_v2/try_001_20261221-205100/` together. The submission commit
-does not carry the live ledger, approval record or local STOP removal.
-Do not resubmit or start another try.
+Slurm job **9986620** completed successfully. The live ledger records the
+execution, verified input and [Gate 1 report](../runs/flexref_v2/eval/try_001/parity.json)
+digest. No job is outstanding. Preserve the original try directory at
+`runs/flexref_v2/try_001_20261221-205100/` together with the live ledger.
+The published commits exclude the live ledger, approval record and local
+STOP removal. Do not resubmit, regenerate the report or resume emref.
 
-Check `gpu_agent/bin/wait_job.sh 9986620 0` from the repository root.
-Reconcile terminal accounting before recording a result. Unknown status
-remains unresolved. Only after verified success, evaluate Gate 1 once
-with module `flexref` and output `runs/flexref_v2/eval/try_001/`.
-Execution and parity alone cannot establish scientific acceptance.
+Gate 1 covers fixed-coordinate scoring. Full GPU dynamics, including
+velocity reassignment, remain untested by this try. Await the operator's
+decision on a development dynamics check before spending validation slot
+2 of 3. There are 11 development tries left. A new debugging try would
+require a subsequent fresh parity try as the latest evidence. The first
+charged validation closes development. No additional job is authorized.
 
 ## Codex takeover, 2026-12-17 — PAUSED
 
