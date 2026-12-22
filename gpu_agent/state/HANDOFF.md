@@ -1,5 +1,13 @@
 # Handoff
 
+## 2026-12-22 — try 5 requests fresh Gate 1 inputs
+
+Slurm job `9986809` uses the frozen parity worker on the corrected
+source from `3466b1cc`. Preserve `runs/flexref_v2/try_005_20261222-003832/`.
+Check terminal accounting, verify the receipt via the ledger, then
+evaluate once into `runs/flexref_v2/eval/try_005/`. Stop before any
+held-out work.
+
 ## 2026-12-22 — corrected dynamics completed
 
 Slurm and the ledger confirm execution of try 4. Both development

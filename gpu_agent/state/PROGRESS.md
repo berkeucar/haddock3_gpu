@@ -1337,3 +1337,9 @@ completed 36,000 accepted TAD force evaluations at displacements of
 0.5 Å or less. The driver discarded and recomputed 913 and 949 steps,
 including two proposals above 1 Å per batch. Peak usage was 7,178 MiB
 on the larger batch. No gate verdict for this job.
+
+## 2026-12-22 — flexref_v2 try 5 submitted
+
+Job `9986809` runs the approved single-GPU parity command for the two
+development pairs, on the same source tree as try 4. This is allocation
+three of the four authorized for this investigation.
