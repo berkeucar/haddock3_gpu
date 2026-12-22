@@ -1,5 +1,15 @@
 # Handoff
 
+## Neighbor-list investigation — diagnostic try 3
+
+The operator authorized up to four additional development allocations
+after try 2, including the final parity try. No held-out validation.
+Job `9986711` is the first of these. Preserve its source tree from
+`eed4a2d7` and its run directory `runs/flexref_v2/try_003_20261221-231600/`.
+Check Slurm directly, reconcile terminal accounting and inspect the four
+neighbor reports per development pair. No automatic retries. Earlier
+handoffs below refer to past decisions.
+
 ## 2026-12-21 — flexref_v2 try 2 completed with a numerical alarm
 
 The operator authorized one full dynamics development try. Slurm job

@@ -1300,3 +1300,17 @@ logged five and three neighbor-list violations respectively, reaching
 2.186 and 2.190 Å against the 1.0 Å bound. The effect on forces is
 unknown. See the [development report](../runs/flexref_v2/eval/TRY_002_DYNAMICS.md).
 No further job was submitted. Held-out validation remains paused.
+
+## 2026-12-21 — flexref_v2 development try 3
+
+Job `9986711` uses the same 64 starts per development pair as try 2.
+The diagnostic records all three distinct force positions in each
+Runge–Kutta–Nyström step. It compares cached and rebuilt lists on
+over-bound rows and on the first row at each stage's first step.
+Diagnostic forces never enter the integrator. See the complete command
+in `runs/flexref_v2/try_003_20261221-231600/cmd.sh` for both script hashes.
+
+Synthetic tests reproduced a lost pair during an excursion between
+checks and a rigid translation with no missing pair. A separate Codex
+reviewer checked the diagnostic before submission. This allocation
+counts against the four-try investigation limit. Validation stays paused.
