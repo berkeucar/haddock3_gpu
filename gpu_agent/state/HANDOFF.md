@@ -1,5 +1,25 @@
 # Handoff
 
+## In-flight jobs at the 2026-12-21 development restart
+
+The operator authorized `flexref_v2` development try 1 at `ae22a209`.
+The manifest passed verification. STOP was removed in the live checkout.
+The revision is active, emref is paused and the original flexref remains
+blocked. Held-out validation still requires separate operator approval.
+The older instructions below are historical, including the emref commands.
+
+Slurm accepted **9986620** on `gpuA6000short` for development parity only.
+It was pending resources at submission. Keep the live ledger and
+`runs/flexref_v2/try_001_20261221-205100/` together. The submission commit
+does not carry the live ledger, approval record or local STOP removal.
+Do not resubmit or start another try.
+
+Check `gpu_agent/bin/wait_job.sh 9986620 0` from the repository root.
+Reconcile terminal accounting before recording a result. Unknown status
+remains unresolved. Only after verified success, evaluate Gate 1 once
+with module `flexref` and output `runs/flexref_v2/eval/try_001/`.
+Execution and parity alone cannot establish scientific acceptance.
+
 ## Codex takeover, 2026-12-17 — PAUSED
 
 The operator approved phases 0 and 1 only. Claude session 18 exited with

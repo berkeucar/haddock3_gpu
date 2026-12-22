@@ -1233,3 +1233,14 @@ lanes on 8 CPUs total).
 ## session 14 STOPPED 13:55 — gpu_agent/STOP appeared (13:46, empty; no frozen
 file changed). Try 6 (dev GPU run of the revision) NOT submitted. Handoff written
 with the exact command. No jobs in flight.
+
+## 2026-12-21 — flexref_v2 development try 1 of 12
+
+Verified the renewed manifest and activated the revision at `ae22a209`
+under operator authorization. The ledger paused emref and preserved all
+35 prior jobs and verdicts. Submitted the protected parity worker as
+Slurm job `9986620` for the two development pairs, one GPU, 8 CPUs,
+32 GiB host RAM and a 30-minute limit on `gpuA6000short`. The job binds
+to source tree `1c8f883815d5bc8e1788a127e5ae70d5c25a508d`.
+Slurm reported pending resources. No Gate 1 result yet. Held-out
+validation remains paused with the original one of three slots spent.
