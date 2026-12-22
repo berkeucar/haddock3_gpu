@@ -76,8 +76,8 @@ def connectivity(paths):
     return n, bonds
 
 
-def grouped(n, bonds, bases, edges):
-    """Recover groups for a graph without unrecorded loop cuts, or refuse."""
+def connected_groups(n, bonds, bases, edges):
+    """Recover the partition without using the group IDs of the joints."""
     joint = {tuple(sorted((i, j))) for _, _, i, j in edges}
     require(len(joint) == len(edges) and joint <= {tuple(sorted(b)) for b in bonds},
             "duplicate or unknown joint bond")
@@ -100,11 +100,17 @@ def grouped(n, bonds, bases, edges):
                 group[atom] = count
                 todo.extend(neighbors[atom])
     require(count == len(edges) + len(bases), "ambiguous grouping or unrecorded cut")
-    require(all(group[i] == a and group[j] == b for a, b, i, j in edges),
-            "CNS group numbering or direction mismatch")
     require(sorted(bases + [b for _, b, _, _ in edges]) == list(range(1, count + 1)),
             "invalid parent assignment")
     return group[1:]
+
+
+def grouped(n, bonds, bases, edges):
+    """Require the original first-member numbering for the historical audit."""
+    group = connected_groups(n, bonds, bases, edges)
+    require(all(group[i-1] == a and group[j-1] == b for a, b, i, j in edges),
+            "CNS group numbering or direction mismatch")
+    return group
 
 
 class FixedGroups:
@@ -119,19 +125,34 @@ class FixedGroups:
         return len(self.atoms.name)
 
 
-def predicted_tree(group, bonds):
+def predicted_tree(group, bonds, *, numbering=None):
     """Use sizes and undirected connectivity only, with no trace labels."""
+    if numbering is not None:
+        group = numbering(group, bonds)
+    # The production builder indexes components by first atom. Compute
+    # its index translation entirely from the input before choosing bases.
+    ids = np.array(list(dict.fromkeys(group))) - 1
+    require(np.array_equal(np.sort(ids), np.arange(len(ids))), "invalid group IDs")
+    if numbering is None:
+        require(np.array_equal(ids, np.arange(len(ids))), "expected first-member IDs")
     ff = SimpleNamespace(top=FixedGroups(len(group), bonds), dihe_k=(), impr_k=())
     joints = [(group[i-1] - 1, group[j-1] - 1)
               for i, j in bonds if group[i-1] != group[j-1]]
     roots = predict_bases(np.bincount(group)[1:], joints)
 
     def predicted_root(component):
-        hits = [g for g in roots if g in component]
+        hits = [g for g in component if ids[g] in roots]
         require(len(hits) == 1, "expected one predicted root per component")
         return hits[0]
 
     tree = topology.build_tree(ff, group, base_pref=predicted_root)
+    if numbering is not None:
+        # Translate the candidate only. Preserve -1 for a base's parent.
+        old = np.argsort(ids)
+        parent = tree.parent[old].copy()
+        parent[parent >= 0] = ids[parent[parent >= 0]]
+        tree = topology.Tree(ids[tree.group], parent, tree.j_in[old], tree.j_out[old],
+                             ids[tree.order], [ids[g] for g in tree.bases], tree.cut)
     require(not tree.cut and np.array_equal(tree.group + 1, group), "group mismatch")
     # build_tree emits components in first-member order, unlike CNS.
     require(sorted(tree.bases) == sorted(roots), "predicted root lost in tree builder")

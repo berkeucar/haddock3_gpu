@@ -164,7 +164,7 @@ def reference(group, bonds):
         return run_graph(wd, group, bonds, commands(group, bonds))
 
 
-def check_output(text, group, bonds, audit):
+def parse_output(text, group, audit):
     require(text.count("Program stopped at:") == 1 and
             not re.search(r"%|error|abort|fatal|\b(?:nan|inf|infinity)\b", text, re.I),
             "CNS error or incomplete output")
@@ -176,6 +176,11 @@ def check_output(text, group, bonds, audit):
                         ("closed loops", 0), ("distinct bodies", len(bases))):
         counts = re.findall(r"DTOREST2: total number of " + name + r"\s+(\d+)", text)
         require(counts == [str(total)], "unexpected CNS " + name)
+    return bases, edges
+
+
+def check_output(text, group, bonds, audit):
+    bases, edges = parse_output(text, group, audit)
     rebuilt = audit["grouped"](len(group), bonds, bases, edges)
     require(np.array_equal(group, rebuilt), "CNS changed the input partition")
     return bases, edges

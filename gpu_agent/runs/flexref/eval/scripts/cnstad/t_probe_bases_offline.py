@@ -9,6 +9,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 probe = runpy.run_path(str(HERE / "probe_bases.py"))
 audit = runpy.run_path(str(HERE / "audit_reassignment.py"))
+numbering = runpy.run_path(str(HERE / "probe_numbering.py"))
 
 # Two tied three-member groups followed by an isolated four-member group.
 LABELS = np.repeat([1, 2, 3], [3, 3, 4])
@@ -34,6 +35,37 @@ Program stopped at: 00:00:00
 
 
 class Diagnostic(unittest.TestCase):
+    def test_same_numeric_root_different_group_and_joint_directions(self):
+        # Seed 0 has a three-cycle in the label permutation. Original CNS
+        # labels 1,2,3 designate first-member groups 3,1,2 respectively.
+        group, bonds = numbering["REF"]["interleaved"](0)
+        roots, old = audit["predicted_tree"](group, bonds)
+        new_roots, new = audit["predicted_tree"](group, bonds, numbering=numbering["number_groups"])
+        self.assertEqual(roots, [3])
+        self.assertEqual(new_roots, roots)
+        np.testing.assert_array_equal(old.group == 2, group == 3)
+        np.testing.assert_array_equal(new.group == 2, group == 2)
+        np.testing.assert_array_equal(new.parent, [3, 3, -1, 2])
+        np.testing.assert_array_equal(new.group + 1, np.array([0, 2, 3, 1, 4])[group])
+        center = np.flatnonzero(group == 4).item()+1
+        leaves = {group[i-1]: i for a, b in bonds for i, j in ((a, b), (b, a)) if j == center}
+        edges = [(3, 4, leaves[2], center), (4, 1, center, leaves[3]), (4, 2, center, leaves[1])]
+        audit["check_prediction"](new_roots, new, [3], edges)
+        with self.assertRaises(ValueError):
+            audit["check_prediction"](roots, old, [3], edges)
+        with self.assertRaisesRegex(ValueError, "numbering"):
+            audit["grouped"](len(group), bonds, roots, edges)
+
+    def test_observed_labels_only_from_endpoints(self):
+        observed = numbering["observed_ids"]
+        # The disconnected last group can be identified by elimination.
+        edges = [(3, 2, 3, 4)]
+        actual = observed(LABELS, [3, 1], edges)
+        np.testing.assert_array_equal(actual, np.repeat([3, 2, 1], [3, 3, 4]))
+        for bad in ([], [(3, 3, 3, 4)], edges + [(1, 2, 1, 5)]):
+            with self.assertRaises(ValueError):
+                observed(LABELS, [3, 1], bad)
+
     def test_production_builder_with_predicted_bases(self):
         roots, tree = audit["predicted_tree"](LABELS, BONDS)
         bases, edges = probe["check_output"](DUMP, LABELS, BONDS, audit)

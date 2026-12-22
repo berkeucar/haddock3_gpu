@@ -1,7 +1,7 @@
 """Candidate CNS base rule for the offline flexref audit only.
 
 AI-written reconstruction for human review. Group IDs are zero-based in
-order of first member. Neither CNS root labels nor edge directions are inputs.
+the supplied numbering order. No recorded roots or directions are inputs.
 """
 from numbers import Integral
 
