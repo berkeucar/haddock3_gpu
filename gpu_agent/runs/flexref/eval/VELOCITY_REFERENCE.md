@@ -733,11 +733,9 @@ can cause up to ten additional passes. The equal-count case takes one
 pass. If there are too few restraints the subsequent `part=1` also
 consumes a pass. With random removal off, CNS skips the initial
 partition but still makes that fallback pass for too few records.
-The implemented velocity stream misses this case. See the
-[partition investigation](PARTITION_REFERENCE.md).
-These offsets affect the velocity stream only. The existing working-set
-selection in `GPUTerms.active` is unchanged. Its single-pass implementation
-has no retry logic. See the separate finding below.
+The [shared partition correction](PARTITION_REFERENCE.md#implemented-correction)
+now accounts for this fallback. Both flexref drivers receive the mask
+and continuing stream from the same draw.
 
 The numerical reconstruction uses the binary's `ggubfs` multiplier,
 modulus and rounded scale. `gauss` sums twelve consecutive uniforms in
@@ -830,10 +828,9 @@ python3 -IB audit_reassignment.py
 
 With seed 3, three synthetic restraints and two partitions, CNS reported
 counts (3, 0), retried and reported (1, 2). With test set 2 it held out
-two restraints. The existing `GPUTerms.active` uses only the first draw
-per restraint and keeps all three. The velocity stream advances by all
-six draws in this example. Changing which restraints act on the system
-needs separate human review. The [CPU investigation](PARTITION_REFERENCE.md)
+two restraints. At `e4fd82ea`, `GPUTerms.active` used only the first draw
+per restraint and kept all three. The corrected selector uses all six
+draws and holds out records 2 and 3. The [CPU investigation](PARTITION_REFERENCE.md)
 found no mask or stream differences for 800 development seed/count inputs
 and confirmed several differences on synthetic controls. This evidence
 does not explain the historical Gate 3 failure.

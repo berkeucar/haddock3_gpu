@@ -1,8 +1,9 @@
 # Flexref restraint partitions
 
-AI-written CPU investigation for human scientific review. The implementation
-under examination is `e4fd82ea`. The CPU scripts and Linux CNS binary match
-`3105ef38`. This investigation changes no production code or scientific verdict.
+AI-written CPU investigation and correction for human scientific review.
+The CPU scripts and Linux CNS binary match `3105ef38`. The investigation
+below records the behavior at `e4fd82ea`. The [implemented correction](#implemented-correction)
+applies to the opt-in flexref and emref paths. No verdict changed.
 
 ## Scope and impact
 
@@ -23,17 +24,17 @@ The selector also used a single pass at the historical flexref revision
 historical Gate 3 score discrepancy to this issue. No validation models
 or outcomes were examined. The original failure, block and budgets stand.
 
-## What differs
+## Differences at e4fd82ea
 
-In 80 deliberately selected synthetic cases, the current selector differed
-on 38 masks and the current velocity stream differed on one next draw.
+In 80 deliberately selected synthetic cases, the original selector differed
+on 38 masks and the original velocity stream differed on one next draw.
 The scalar reconstruction matched the CPU binary in all 80 cases and all
 800 development cases, including retries and the first subsequent uniform.
 These edge cases were chosen to expose differences. Their frequencies
 do not estimate prevalence in other inputs.
 
 The test set is excluded from working restraints. IDs below start at one.
-The last column is the current `GPUTerms.active` result, executed on CPU.
+The last column is the original `GPUTerms.active` result, executed on CPU.
 
 | Case | Records | Partitions | Seed | CPU retries | CPU test IDs | GPU selector test IDs |
 |---|---:|---:|---:|---:|---|---|
@@ -58,29 +59,29 @@ rules reproduce the observations.
    most ten retries after the first pass. Use the final pass even when
    it still has empty bins. Compare membership by record ID. Equal
    counts alone can hide a different test set.
-3. CNS scales the random state by `4.656612736467923e-10`. The current
+3. CNS scales the random state by `4.656612736467923e-10`. The original
    selector's shared `CNSRandom` divides by 2147483647. The first draw
    in the boundary example is about 0.4999999979 versus 0.5000000128.
    For seed zero, CNS produces about 0.461894006 and continues from
-   state 991909854. The selector's generator stays at zero.
+   state 991909854. The old selector's generator stayed at zero.
 4. When the number of records is below the requested partition count,
-   `flexref.cns` invokes `noe part=1` and disables removal. Every record
-   works. The fallback consumes one additional pass **even when removal
+   `flexref.cns` invokes `noe part=1` and disables removal. All records
+   enter the working set. The fallback consumes a pass **even when removal
    was already off**. With one record, two requested partitions and
    seed 1, removal on consumes 12 draws. Removal off consumes one.
    With no records there are no draws.
 5. `print_coorheader.cns` sets the reported partition number and test
    statistics to zero when removal is off, including the fallback.
-   The GPU `engine.py` passes the configured partition number to
-   `header_lines` even then. This reporting difference follows from
-   source inspection. No production output files were generated.
+   The earlier GPU `engine.py` passed the configured partition number
+   to `header_lines` even then. This difference was found by source
+   inspection. No production output files were generated.
 
-`GPUTerms.active` makes only one pass when enabled with sufficient records.
-`VelocityStream.for_model` already handles retries, equal counts and the
-CNS scale. Its fallback is inside the removal-enabled branch. With
-removal off and one record for two requested partitions, its next draw
-at seed 1 is 0.000007826369026. CNS gives 0.131537784223035. The mask
-is identical there, but the subsequent velocity draws would shift.
+At `e4fd82ea`, `GPUTerms.active` made only one pass when enabled with
+sufficient records. `VelocityStream.for_model` handled retries, equal
+counts and the CNS scale. Its fallback was inside the removal-enabled
+branch. With removal off and one record for two requested partitions,
+its next draw at seed 1 was 0.000007826369026. CNS gives 0.131537784223035.
+The mask agreed there, but the subsequent velocity draws would shift.
 
 ## Verification and reproduction
 
@@ -112,19 +113,49 @@ python3 -IB -m unittest discover -s . -p 't_*_offline.py'
 python3 -IB probe_partitions.py --cns --dev
 ```
 
-All 77 offline tests passed, including nine new partition checks. The
-tests pin the observed CPU behavior and exercise the actual selector and
-stream on agreement controls. The diagnostic reports differences on the
-synthetic cases so a later fix can reduce them to zero.
+The original investigation at `43ea35dd` had 77 passing offline tests.
+Its diagnostic reported synthetic differences. The updated diagnostic
+fails on a difference in either the synthetic or development cases.
+
+## Implemented correction
+
+`ac89706d` uses `RestraintPartition.draw` in flexref's `gpu/velocity.py`
+to return the working mask and the continuation of the model's CNS
+random stream together. Both flexref drivers consume that pair once per
+model. The emref driver and both scoring paths use `GPUTerms.active` to
+replay the mask from the same rule without advancing a running model.
+The rigidbody generator remains unchanged.
+
+`33e23591` sends the effective partition number to the shared REMARK
+writer and both emref finishing paths. Disabled removal reports zero
+for the partition, test violations and test RMS. Working statistics
+remain intact. The empty-class control exposed a failure in the packing
+of zero records. An explicitly empty or comment-only table now warns
+and produces empty index arrays. A nonempty table with no recognized
+assignments is rejected. Missing files still fail. The energy formulas
+and comparison thresholds are unchanged.
+
+The commands above passed with **86 offline tests**. The pinned CPU
+probes returned the following results after the correction.
+
+| Input | Cases | Individual assignments | Cases requiring retries | Mask differences | Next draw differences |
+|---|---:|---:|---:|---:|---:|
+| Synthetic controls | 80 | 706 | 27 | 0 | 0 |
+| PeNi4 development | 400 | 6,000 | 0 | 0 | 0 |
+| LoGi1 development | 400 | 11,600 | 0 | 0 | 0 |
+
+`t_partition_drivers_offline.py` checks seed order, independent streams,
+working masks supplied to both modules and replay during scoring. It
+exercises the real reporting code with dummy inputs, including the emref
+worker initializer and task in one process. Dynamics, model I/O and
+process creation are mocked in the header tests.
 
 ## For human review
 
-A proposed correction would derive the working mask, effective reporting
-partition and post-partition random state from one procedure. Check the
-single and batched paths, scoring and output headers. The emref GPU path
-also calls `GPUTerms.active`. Review its own script and reporting behavior
-before changing shared code. Keep rigidbody's generator untouched unless
-separately authorized. Require zero mask and stream differences on the
-fixed probes, explicit header tests and unchanged development controls.
-Implementation, scientific acceptance and GPU validation each remain
-outside this investigation.
+Review the retry limit, equal-count assignment, rounding, empty-table
+handling and the unconditional fallback in `flexref.cns` and `emref.cns`.
+The probe checks a single ambiguous class, given its order and count.
+The 800 metadata controls come from flexref. No emref trajectories,
+GPU execution, worker processes or held-out validation runs were used.
+CPU/CNS stays the default. Scientific acceptance and resumption remain
+with the operator.

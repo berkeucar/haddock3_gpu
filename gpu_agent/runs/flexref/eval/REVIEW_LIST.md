@@ -50,7 +50,7 @@ and the scalar projection. The generalized sampler below is historical.
 
 ## 4. Known limitations
 - Full trajectory fidelity and GPU graph execution remain unverified.
-  Review the [CPU partition investigation](PARTITION_REFERENCE.md)
+  Review the [shared partition correction](PARTITION_REFERENCE.md#implemented-correction)
   before validation. It covers working-set membership, the next velocity
   draw and reporting when random removal is disabled.
 - Only the campaign's configuration is supported (two molecules, ambiguous

@@ -9,6 +9,11 @@ minimiser and REMARK writer. This list covers only what is NEW or DIFFERENT for
 emref. Tests/probes live in `gpu_agent/runs/emref/eval/scripts/` and
 `gpu_agent/runs/emref/dev/probe/`.
 
+Review the [shared partition correction](../../flexref/eval/PARTITION_REFERENCE.md#implemented-correction)
+for the current selector and reporting logic. The emref batch and scoring
+paths replay the CNS mask. Both finishing paths report the effective test
+partition. The checks below describe the earlier revision.
+
 ## 1. Energy terms that DIFFER from flexref (AI-POLICY: energy terms)
 | item | emref value / formula | how checked |
 |---|---|---|
