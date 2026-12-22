@@ -283,7 +283,11 @@ rescues it. Parity on held-out pairs is refused.
 **Gate 2 — performance** (on the 16 validation runs):
 - median GPU utilisation during the module >= 70%
 - median speedup >= 5× vs the same pair's original 10-core CPU stage time
-- peak GPU memory <= 23,000 MiB (must fit one RTX 3090)
+- peak GPU memory per device <= 23,000 MiB, except for the new
+  `flexref_v2` revision approved in Phase 1B-E. Its limit is 48 GB
+  (48,000,000,000 bytes, at most 45,776 whole MiB in the sampled data).
+  Apply it to the largest observed value across all pairs. Keep historical
+  reports and all other stages under the original rule.
 
 Utilisation is sampled at 1 Hz by `nvidia-smi` for the *module's own* time
 window, taken from the HADDOCK log — not the whole job, which would be diluted

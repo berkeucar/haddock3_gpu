@@ -57,6 +57,7 @@ PARITY_TERMS = {
 PERF_MIN_UTIL = 70.0    # median GPU utilisation (%) during the module
 PERF_MIN_SPEEDUP = 5.0  # vs the original 10-core CPU stage time, same pair
 PERF_MAX_MEM_MIB = 23000  # must fit a 24 GB RTX 3090
+FLEXREF_V2_MAX_MEM_MIB = 48_000_000_000 / 2**20  # decimal GB, samples in MiB
 PRIMARY = {
     "rigidbody": {"rb_score_q05": "level", "rb_top4pct_score_median": "level",
                   "rb_top4pct_lrmsd_median": "level"},
@@ -317,15 +318,21 @@ def perf_input(path, stage):
 
 def cmd_perf(a):
     perf = perf_input(a.perf, a.stage)
+    # Scope the operator's exception to verified revision evidence. A caller
+    # cannot select the larger allowance via a CSV column or CLI switch.
+    evidence = getattr(a, "evidence", {})
+    revision = evidence.get("validation_inputs", {}).get("revision")
+    limit = (FLEXREF_V2_MAX_MEM_MIB if a.stage == "flexref" and revision == "flexref_v2"
+             else PERF_MAX_MEM_MIB)
     ok = dict(complete=True,
               util=perf.util_median.median() >= PERF_MIN_UTIL,
               speedup=perf.speedup.median() >= PERF_MIN_SPEEDUP,
-              memory=perf.mem_peak_mib.max() <= PERF_MAX_MEM_MIB)
+              memory=perf.mem_peak_mib.max() <= limit)
     verdict = "PASS" if all(ok.values()) else "FAIL"
     write(a.out, "perf", verdict, perf.to_dict("records"),
           dict(stage=a.stage, checks=ok, median_util=perf.util_median.median(),
                median_speedup=perf.speedup.median(), max_mem_mib=perf.mem_peak_mib.max(),
-               **getattr(a, "evidence", {})))
+               memory_limit_mib=limit, **evidence))
 
 
 def verify_attempt(a):

@@ -59,7 +59,7 @@ class Validation(unittest.TestCase):
         self.perf = pd.DataFrame(dict(pair=PAIRS, module="emref", gpu_seconds=10.0,
                                       util_median=70.0, mem_peak_mib=23000.0))
 
-    def evaluate(self, frame, expected, mode="stats", stage="emref"):
+    def evaluate(self, frame, expected, mode="stats", stage="emref", revision=None):
         path = self.root / "input.csv"
         frame.to_csv(path, index=False)
         out = Path(tempfile.mkdtemp(dir=self.root))
@@ -67,7 +67,11 @@ class Validation(unittest.TestCase):
                 "--pairs" if mode == "stats" else "--perf", str(path)]
         # Exercise the statistical calculations independently of Slurm provenance.
         # test_takeover.py exercises the real attempt verifier in a dummy checkout.
-        with patch.object(sys, "argv", args), patch.object(self.e, "verify_attempt"), \
+        def evidence(a):
+            if revision:
+                a.evidence = {"validation_inputs": {"revision": revision}}
+
+        with patch.object(sys, "argv", args), patch.object(self.e, "verify_attempt", evidence), \
                 contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaises(SystemExit) as result:
                 self.e.main()
@@ -219,6 +223,19 @@ class Validation(unittest.TestCase):
         for frame in (cpu.iloc[1:], pd.concat([cpu, cpu.iloc[:1]]), cpu.assign(seconds=np.inf)):
             frame.to_csv(self.cpu, index=False)
             self.evaluate(self.perf, "FAIL", "perf")
+
+    def test_memory_limit_applies_only_to_the_flexref_revision(self):
+        frame = self.perf.assign(mem_peak_mib=23001, revision="flexref_v2")
+        self.evaluate(frame, "FAIL", "perf", "emref", "flexref_v2")
+        pd.read_csv(self.cpu).assign(module="flexref").to_csv(self.cpu, index=False)
+        frame["module"] = "flexref"
+        self.evaluate(frame, "FAIL", "perf", "flexref")
+        for peak, verdict in [(45776, "PASS"), (45777, "FAIL"), (49152, "FAIL")]:
+            frame.loc[0, "mem_peak_mib"] = peak
+            self.evaluate(frame, verdict, "perf", "flexref", "flexref_v2")
+        for values in (dict(util_median=69.9), dict(gpu_seconds=10.1)):
+            self.evaluate(frame.assign(mem_peak_mib=30000, **values), "FAIL",
+                          "perf", "flexref", "flexref_v2")
 
     def test_no_overwrite_of_evidence(self):
         old = self.root / "stats.json"
