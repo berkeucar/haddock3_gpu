@@ -17,7 +17,7 @@ GA=$(CDPATH= cd -L -- "$here/../../../.." && pwd -L)
 out=${H3GPU_RUN_DIR:?}
 python3 -IB "$here/em_attempt.py" plan "$out"
 mkdir "$out/src_snapshot"
-tar -C "$GA/../src" --exclude=__pycache__ -cf - haddock | tar -C "$out/src_snapshot" -xf -
+git -C "$GA/.." archive "${H3GPU_SOURCE_TREE:?}" haddock | tar -C "$out/src_snapshot" -xf -
 (cd "$GA/.." && git rev-parse HEAD && git --no-optional-locks status --short src) > "$out/src_snapshot/GIT_STATE.txt"
 export PYTHONPATH="$out/src_snapshot" H3GPU_GA="$GA"
 export PATH="$GA/env/bin:$PATH" OMP_NUM_THREADS=4

@@ -45,6 +45,7 @@ REQUIRED = {
     "AGENT_BRIEF.md", "STATS_PLAN.md", "PRIORITY.md", "README.md", "config.env",
     "analysis/collect_metrics.py", "analysis/evaluate.py", "analysis/stage_timing.py",
     "analysis/validation_attempt.py", "analysis/flexref_revision.py", "analysis/model_identity.py",
+    "analysis/parity_attempt.py",
     "analysis/out/per_run_stage_seconds.csv",
     "runs/emref/eval/scripts/em_validation.sh", "runs/emref/eval/scripts/em_val_post.sh",
     "runs/emref/eval/scripts/em_attempt.py",

@@ -42,6 +42,7 @@ class Takeover(unittest.TestCase):
         shutil.copy(GA / "analysis/validation_attempt.py", self.ga / "analysis")
         shutil.copy(GA / "analysis/flexref_revision.py", self.ga / "analysis")
         shutil.copy(GA / "analysis/model_identity.py", self.ga / "analysis")
+        shutil.copy(GA / "analysis/parity_attempt.py", self.ga / "analysis")
         (self.root / "src").mkdir()
         (self.root / "src/sample").write_text("before")
         (self.root / "src/haddock").mkdir()
@@ -365,6 +366,7 @@ if sys.argv[-1].startswith("sacct "):
                      "runs/emref/eval/scripts/em_validation.sh", "runs/emref/eval/scripts/em_val_post.sh",
                      "runs/emref/eval/scripts/em_attempt.py",
                      "analysis/validation_attempt.py", "analysis/flexref_revision.py", "analysis/model_identity.py",
+                     "analysis/parity_attempt.py",
                      "runs/flexref/eval/scripts/fr_attempt.py",
                      "runs/flexref/eval/scripts/fr_validation.sh", "runs/flexref/eval/scripts/fr_val_post.sh",
                      "runs/stage0_baseline/eval/scripts/prep_arm.py",
@@ -527,7 +529,7 @@ elif not sys.argv[-1].startswith("squeue "):
         self.assertEqual((self.state / "ledger.json").read_bytes(), before)
         self.assertFalse((self.ga / "runs/flexref_v2").exists())
 
-    def validation_fixture(self, module="emref", before_parity=False):
+    def validation_fixture(self, module="emref", before_parity=False, command="parity", finalize=True):
         # Both the scheduler and scientific programs are dummy executables.
         self.scripts = self.ga / "runs" / module / "eval/scripts"
         self.env["FAKE_MODULE"] = module
@@ -605,30 +607,63 @@ assert sys.argv[1] == "check-inputs"
 assert Path(sys.argv[sys.argv.index("--perf")+1]).read_text().splitlines() == ["perf"] * 16
 assert Path(sys.argv[sys.argv.index("--pairs")+1]).read_text().strip() == "pairs"
 """)
-        self.env.update(CUDA_VISIBLE_DEVICES="0,1,2,3", SLURM_JOB_ID="321")
+        # Only a synthetic harness is present in this fixture's committed
+        # source snapshot. It cannot import the production package.
+        src = self.root / "src/haddock"
+        (src / "__init__.py").touch()
+        gpu = src / f"modules/refinement/{module}/gpu"
+        gpu.mkdir(parents=True)
+        (gpu / "parity.py").write_text(r"""import csv, os
+from pathlib import Path
+
+def main(argv):
+    def arg(name):
+        return argv[argv.index(name) + 1]
+    pair = arg("--pair")
+    module = os.environ["FAKE_MODULE"]
+    root = Path(arg("--work"))
+    models = range(1, 101)
+    if argv[0] == "ref":
+        (root / "models.txt").write_text(" ".join(map(str, models)))
+        inp = root / "inputs"
+        inp.mkdir()
+        for i in models:
+            for name in (f"in_{i}.pdb", f"{module}_{i}.inp", f"{module}_{i}.pdb"):
+                (inp / name).write_text(f"{pair} {i}")
+    else:
+        assert argv[0] == "gpu" and arg("--device") == "cuda:0"
+        with open(arg("--out"), "x") as f:
+            writer = csv.writer(f)
+            writer.writerow(["pair", "model", "term", "cns", "gpu"])
+            for i in models:
+                for term in "bonds angles improper dihe vdw elec air desolv bsa score".split():
+                    writer.writerow([pair, i, term, i, i])
+    return 0
+""")
+        self.call("git", "add", "src")
+        self.call("git", "commit", "-qm", "dummy harness")
+        self.env.update(CUDA_VISIBLE_DEVICES="0", SLURM_JOB_ID="320", SLURM_CPUS_PER_TASK="1")
+        stage = "flexref_v2" if module == "flexref" else "emref"
         if module == "flexref":
             self.revision_history()
             self.ledger("start-revision", "flexref_v2")
-            self.call("gpu_agent/bin/submit_job.sh", "flexref_v2", "try", "mock", "--", "true")
-            dev, = (self.ga / "runs/flexref_v2").glob("try_*")
-            self.env["SLURM_JOB_ID"] = "320"
-            self.call("bash", dev / "job.sbatch")
-            self.env["SLURM_JOB_ID"] = "321"
-            self.ledger("reconcile")
-            self.ledger("job-result", "320", "success")
-            if before_parity:
-                return dev
-            payload = b"dummy parity"
-            (dev / "parity.csv").write_bytes(payload)
-            out = dev.parent / "eval/try_001"
-            out.mkdir(parents=True)
-            evidence = dict(revision="flexref_v2", job="320", number=1,
-                            source_tree=self.call("git", "rev-parse", "HEAD:src").strip(),
-                            sha256=hashlib.sha256(payload).hexdigest())
-            (out / "parity.json").write_text(json.dumps(dict(
-                stage="flexref", mode="parity", verdict="PASS", development_input=evidence)))
         else:
             self.seed_ledger({"emref": {"status": "active"}}, {})
+        self.call("gpu_agent/bin/submit_job.sh", stage, "try", "mock", "--", command)
+        dev, = (self.ga / "runs" / stage).glob("try_*")
+        self.call("bash", dev / "job.sbatch")
+        self.env.update(CUDA_VISIBLE_DEVICES="0,1,2,3", SLURM_JOB_ID="321")
+        self.ledger("reconcile")
+        if not finalize:
+            return dev
+        self.ledger("job-result", "320", "success")
+        if before_parity:
+            return dev
+        out = dev.parent / "eval/try_001"
+        out.mkdir(parents=True)
+        job = json.loads((self.state / "ledger.json").read_bytes())["jobs"]["320"]
+        (out / "parity.json").write_text(json.dumps(dict(
+            stage=module, mode="parity", verdict="PASS", development_input=job["development_input"])))
         return self.submit_validation(module)
 
     def submit_validation(self, module):
@@ -638,6 +673,48 @@ assert Path(sys.argv[sys.argv.index("--pairs")+1]).read_text().strip() == "pairs
                   "--gpus", "4", "--", "bash", self.scripts / worker)
         attempt, = (self.ga / "runs" / stage).glob("validation_*")
         return attempt
+
+    def test_late_parity_after_noop_cannot_become_development_evidence(self):
+        dev = self.validation_fixture("flexref", before_parity=True, command="true")
+        self.assertFalse((dev / "parity.csv").exists())
+        (dev / "parity.csv").write_text("pair,model,term,cns,gpu\ndev_a,1,bsa,5,5\n")
+        (dev / "parity_complete.json").write_text("{}")
+        before = (self.state / "ledger.json").read_bytes()
+        self.assertIn("registered parity allocation",
+                      self.ledger("can-submit", "flexref_v2", "validation", code=1))
+        self.assertEqual(before, (self.state / "ledger.json").read_bytes())
+
+    def test_completion_verification_precedes_job_success(self):
+        dev = self.validation_fixture("flexref", finalize=False)
+        ledger = self.state / "ledger.json"
+        before = ledger.read_bytes()
+        for name in ("parity.csv", "devices", "parity_complete.json", "meta.txt",
+                     "calculation/dev_a/inputs/in_1.pdb", "calculation/dev_b/terms.csv"):
+            path = dev / name
+            data = path.read_bytes()
+            path.write_bytes(data + b"unexpected")
+            with self.subTest(name=name):
+                self.assertIn("unverified parity", self.ledger("job-result", "320", "success", code=1))
+                self.assertEqual(ledger.read_bytes(), before)
+            path.write_bytes(data)
+        self.ledger("job-result", "320", "success")
+        job = json.loads(ledger.read_bytes())["jobs"]["320"]
+        self.assertEqual(job["development_input"]["sha256"],
+                         hashlib.sha256((dev / "parity.csv").read_bytes()).hexdigest())
+        self.assertNotIn("validation", [j["kind"] for j in json.loads(ledger.read_bytes())["jobs"].values()
+                                        if j["stage"] == "flexref_v2"])
+
+    def test_emref_requires_current_parity_at_submission_and_plan(self):
+        root = self.validation_fixture()
+        dev, = root.parent.glob("try_*")
+        original = (dev / "parity_complete.json").read_bytes()
+        (dev / "parity_complete.json").write_bytes(original + b" ")
+        self.assertIn("receipt", self.call("bash", root / "job.sbatch", code=1))
+        self.assertFalse((root / "attempt.json").exists())
+        (dev / "parity_complete.json").write_bytes(original)
+        (self.root / "src/sample").write_text("unreviewed")
+        self.assertIn("uncommitted", self.call("bash", root / "job.sbatch", code=1))
+        self.assertFalse((root / "attempt.json").exists())
 
     def test_flexref_worker_failure_cannot_be_hidden_by_scheduler(self):
         root = self.validation_fixture("flexref")
@@ -746,7 +823,7 @@ assert Path(sys.argv[sys.argv.index("--pairs")+1]).read_text().strip() == "pairs
         self.call("bash", post, root)
         self.assertTrue((root / "validated_inputs.json").exists())
         self.ledger("job-result", "321", "success", "complete")
-        self.assertIn("missing emref parity", self.ledger("finish", "emref", "passed", code=1))
+        self.assertIn("missing emref perf", self.ledger("finish", "emref", "passed", code=1))
         self.assertIn("refusing existing", self.call("bash", post, root, code=1))
         perf = root / "perf_input.csv"
         perf.write_text("other attempt")
@@ -807,6 +884,8 @@ assert Path(sys.argv[sys.argv.index("--pairs")+1]).read_text().strip() == "pairs
         (root / "jobid").write_text("322")
         self.assertIn("job ID mismatch", self.call("bash", post, root, code=1))
         (root / "jobid").write_text("321")
+        self.ledger("record-job", "emref", "validation", "322", "mock", code=1)
+        self.ledger("job-result", "321", "fail")
         self.ledger("record-job", "emref", "validation", "322", "mock")
         self.assertIn("superseded", self.call("bash", post, root, code=1))
         self.assertFalse((root / ".collecting").exists())

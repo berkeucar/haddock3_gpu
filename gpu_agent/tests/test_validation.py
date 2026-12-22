@@ -278,7 +278,12 @@ elif not out.exists():
         return fixture, attempt, [sys.executable, "-IB", analysis / "evaluate.py", "--stage", module]
 
     def test_published_attempt_to_real_evaluator(self):
-        fixture, attempt, cli = self.gate_fixture("emref")
+        fixture, dev, cli = self.gate_fixture("emref")
+        (dev.parent / "eval/parity.json").write_text(json.dumps(
+            dict(stage="emref", mode="parity", verdict="PASS")))
+        self.assertIn("missing emref parity", fixture.ledger("can-submit", "emref", "validation", code=1))
+        fixture.call(*cli, "parity", "--parity", dev / "parity.csv", "--out", dev.parent / "eval/try_001")
+        attempt = fixture.submit_validation("emref")
         fixture.call("bash", attempt / "job.sbatch")
         fixture.ledger("reconcile")
         fixture.call("bash", fixture.scripts / "em_val_post.sh", attempt)
@@ -287,10 +292,9 @@ elif not out.exists():
         pairs = attempt / "metrics/pairs_emref.csv"
         gate2 = [*cli, "perf", "--perf", perf, "--out"]
         gate3 = [*cli, "stats", "--pairs", pairs, "--out"]
-        self.assertIn("missing emref parity", fixture.call(*gate2, out, code=1))
+        self.assertIn("execution success first", fixture.call(*gate2, out, code=1))
         self.assertFalse(out.exists())
-        (out.parent / "parity.json").write_text(json.dumps(
-            dict(stage="emref", mode="parity", verdict="PASS")))
+        fixture.ledger("job-result", "321", "success")
         self.assertIn("missing emref perf", fixture.call(*gate3, out, code=1))
         self.assertFalse(out.exists())
         fixture.call(*gate2, out)
@@ -311,7 +315,6 @@ elif not out.exists():
             self.assertFalse((out / "again").exists())
         for gate in ("perf", "stats"):
             self.assertEqual(json.loads((out / f"{gate}.json").read_text())["verdict"], "PASS")
-        fixture.ledger("job-result", "321", "success")
         # Refusal must preserve the active stage and the original job budget.
         report = out / "stats.json"
         original = report.read_bytes()
@@ -406,7 +409,6 @@ elif not out.exists():
         (prior / "parity.json").write_text('{"stage":"flexref","mode":"parity","verdict":"PASS"}')
         (prior / "stats.json").write_text('{"verdict":"FAIL"}')
         parity = dev / "parity.csv"
-        self.parity_table().to_csv(parity, index=False)
         out = dev.parent / "eval/try_001"
         gate1 = [*cli, "parity", "--parity", parity, "--out"]
         can_validate = ["can-submit", "flexref_v2", "validation"]
@@ -416,7 +418,7 @@ elif not out.exists():
         fixture.call(*gate1, out, code=1)
         saved = parity.read_bytes()
         parity.write_bytes(saved + b"\n")
-        self.assertIn("matching PASS", fixture.ledger(*can_validate, code=1))
+        self.assertIn("changed parity table", fixture.ledger(*can_validate, code=1))
         parity.write_bytes(saved)
         (fixture.root / "src/sample").write_text("dirty")
         self.assertIn("uncommitted", fixture.ledger(*can_validate, code=1))

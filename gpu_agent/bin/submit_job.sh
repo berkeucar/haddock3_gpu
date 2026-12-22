@@ -36,12 +36,20 @@ done
 shift
 (( $# )) && [[ -n $1 ]] || { echo "empty command" >&2; exit 2; }
 argv=("$@")
+parity_worker=0
 # A printable description for the ledger only. The job receives the original argv.
 printf -v description '%q ' "${argv[@]}"
 
 in_list() { local x=$1; shift; for y in $*; do [ "$x" = "$y" ] && return 0; done; return 1; }
 case $kind in
   try)
+    if [[ $1 == parity ]]; then
+      if [[ $# != 1 || $gpus != 1 || ( $stage != flexref_v2 && $stage != emref ) ]]; then
+        echo "parity requires one GPU, emref or flexref_v2 and no other arguments" >&2; exit 2
+      fi
+      parity_worker=1
+      argv=(python3 -IB "$GA/analysis/parity_attempt.py")
+    fi
     allowed="$TRY_PARTITIONS"; [ "$stage" = stage0_baseline ] && allowed="$allowed $BASELINE_HOST"
     in_list "$part" $allowed || { echo "try partitions: $allowed" >&2; exit 2; }
     time="00:${TRY_MINUTES}:00"
@@ -74,8 +82,9 @@ case $kind in
       fi
     done < "$GA/panels/validation_pairs.txt";;
   validation)
-    if [[ $stage == flexref_v2 ]]; then
+    if [[ $stage == flexref_v2 || $stage == emref ]]; then
       worker=$GA/runs/flexref/eval/scripts/fr_validation.sh
+      if [[ $stage == emref ]]; then worker=$GA/runs/emref/eval/scripts/em_validation.sh; fi
       if [[ $# != 2 || $1 != bash || $2 != "$worker" || ! $gpus =~ ^[1-9][0-9]*$ ]]; then
         echo "revised validation requires a GPU and bash $worker" >&2; exit 2
       fi
@@ -138,7 +147,7 @@ name="h3gpu-${stage}-${kind}${n}"
   printf 'cd -- %q\n' "$AGENT_ROOT"
   printf 'if [[ -x %q ]]; then export PATH=%q:"$PATH"; fi\n' "$AGENT_ENV/bin/python" "$AGENT_ENV/bin"
   printf 'export H3GPU_RUN_DIR=%q\n' "$run_dir"
-  if [[ $stage == flexref_v2 ]]; then
+  if [[ $stage == flexref_v2 || $stage == emref ]]; then
     printf 'export H3GPU_SOURCE_TREE=%q\n' "$source_tree"
     # An allocation can start before sbatch has returned its ID to the wrapper.
     cat <<'WAIT_FOR_RECORD'
@@ -219,6 +228,10 @@ if [ $gpus -gt 0 ] && [ -n "\${CUDA_VISIBLE_DEVICES:-}" ]; then
 fi
 bash $run_dir/cmd.sh; rc=\$?
 [ -n "\$MON" ] && kill \$MON 2>/dev/null
+if [[ $parity_worker == 1 && \$rc == 0 ]]; then
+  receipt=\$(sha256sum parity_complete.json) || exit 1
+  echo "parity \${receipt%% *}" >> meta.txt || exit 1
+fi
 echo "end \$(date +%s) rc \$rc" >> meta.txt
 [ -s gpu_util.csv ] && python3 $GA/bin/gpu_util.py $run_dir > gpu_summary.json
 exit \$rc
@@ -230,6 +243,7 @@ out=$(timeout 60 ssh -o BatchMode=yes "$SLURM_HOST" \
   || { echo "could not reach $SLURM_HOST / sbatch failed: $out" >&2; exit 1; }
 jobid=${out%%;*}
 [[ $jobid =~ ^[0-9]+$ ]] || { echo "sbatch failed: $out" >&2; exit 1; }
-H3GPU_SOURCE_TREE="$source_tree" H3GPU_RUN_DIR="$run_dir" ledger record-job "$stage" "$kind" "$jobid" "$part" "$description"
+H3GPU_PARITY_WORKER="$parity_worker" H3GPU_SOURCE_TREE="$source_tree" H3GPU_RUN_DIR="$run_dir" \
+  ledger record-job "$stage" "$kind" "$jobid" "$part" "$description"
 echo "$jobid" > "$run_dir/jobid"
 echo "JOBID $jobid RUN_DIR $run_dir"

@@ -353,7 +353,7 @@ def cmd_perf(a):
                memory_limit_mib=limit, **evidence))
 
 
-def verify_flexref_parity(a):
+def verify_refinement_parity(a):
     sys.path.insert(0, str(GA / "hooks"))
     sys.path.insert(0, str(GA / "analysis"))
     import guard
@@ -364,9 +364,9 @@ def verify_flexref_parity(a):
         if problems:
             sys.exit("\n".join(problems))
         data = json.loads((GA / "state/ledger.json").read_text())
-        path, payload, evidence, out = parity_input(data)
+        path, payload, evidence, out = parity_input(data, "flexref_v2" if a.stage == "flexref" else "emref")
     except (KeyError, ValueError, OSError, subprocess.SubprocessError) as exc:
-        sys.exit(f"cannot verify flexref development input: {exc}")
+        sys.exit(f"cannot verify {a.stage} development input: {exc}")
     if Path(a.parity).absolute() != path or Path(a.out).absolute() != out:
         sys.exit(f"expected {path} and reports in {out}")
     a.parity = io.BytesIO(payload)
@@ -375,8 +375,8 @@ def verify_flexref_parity(a):
 
 def verify_attempt(a):
     """Only published, current-attempt tables can enter the campaign gates."""
-    if a.stage == "flexref" and a.mode == "parity":
-        return verify_flexref_parity(a)
+    if a.stage in ("flexref", "emref") and a.mode == "parity":
+        return verify_refinement_parity(a)
     if a.stage not in ("emref", "flexref") or a.mode not in ("perf", "stats"):
         return
     path = Path(a.perf if a.mode == "perf" else a.pairs).absolute()

@@ -66,6 +66,7 @@ if __name__ == "__main__":
 
 sys.path.insert(0, str(GA / "analysis"))
 from flexref_revision import REVISION, check_predecessor, parity_pass, source_tree
+from parity_attempt import verify_completion
 
 CFG = load_config()
 STAGES = CFG["STAGES"].split()
@@ -275,13 +276,15 @@ def next_job_number(d, s, kind):
     n = used(d, s, kind)
     if n >= limit(s, kind):
         die(f"{s}: {kind} budget exhausted ({n}/{limit(s, kind)})")
-    if s == REVISION:
+    if s in VALIDATORS:
         for job in d["jobs"].values():
-            if job["stage"] != REVISION or job.get("refunded"):
+            if job["stage"] != s or job.get("refunded"):
                 continue
             if not job.get("result") or job.get("acct_state") not in TERMINAL_JOBS:
                 die("resolve the outstanding revision job first")
-            if job["kind"] == "validation" and (kind == "try" or job["result"] == "success"):
+            # The historical failed emref run predates candidate binding.
+            if (job["kind"] == "validation" and (s == REVISION or job.get("source_tree"))
+                    and (kind == "try" or job["result"] == "success")):
                 die("development closes at validation, only failed execution can be retried")
     return n + 1
 
@@ -290,9 +293,9 @@ def cmd_can_submit(a):
     s, kind = a
     d = read_ledger()
     n = next_job_number(d, s, kind)
-    if s == REVISION:
+    if s in VALIDATORS:
         try:
-            tree = parity_pass(d)["source_tree"] if kind == "validation" else source_tree()
+            tree = parity_pass(d, s)["source_tree"] if kind == "validation" else source_tree()
         except (ValueError, KeyError, OSError, subprocess.SubprocessError) as exc:
             die(f"revision preflight failed: {exc}")
         print(f"{kind} {n}/{limit(s, kind)} {tree}")
@@ -310,8 +313,10 @@ def cmd_record_job(a):
                                 submitted=now(), n=n, result=None)
         if os.environ.get("H3GPU_RUN_DIR"):
             d["jobs"][jobid]["run_dir"] = os.environ["H3GPU_RUN_DIR"]
-        if s == REVISION:
+        if s in VALIDATORS:
             d["jobs"][jobid]["source_tree"] = os.environ.get("H3GPU_SOURCE_TREE")
+            if kind == "try" and os.environ.get("H3GPU_PARITY_WORKER") == "1":
+                d["jobs"][jobid]["parity_worker"] = True
 
 
 def cmd_job_result(a):
@@ -333,6 +338,11 @@ def cmd_job_result(a):
             die("success requires confirmed zero-exit accounting, reconcile first")
         if res == "success" and job["stage"] in VALIDATORS and job["kind"] == "validation":
             validation_inputs(jobid, job)
+        if res == "success" and job.get("parity_worker"):
+            try:
+                job["development_input"], _ = verify_completion(jobid, job)
+            except (KeyError, OSError, TypeError, ValueError) as exc:
+                die(f"unverified parity calculation: {exc}")
         job.update(result=res, note=note[:300], recorded=now())
 
 
