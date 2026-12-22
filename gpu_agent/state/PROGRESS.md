@@ -1244,3 +1244,15 @@ Slurm job `9986620` for the two development pairs, one GPU, 8 CPUs,
 to source tree `1c8f883815d5bc8e1788a127e5ae70d5c25a508d`.
 Slurm reported pending resources. No Gate 1 result yet. Held-out
 validation remains paused with the original one of three slots spent.
+
+### Execution reconciled
+
+Slurm recorded job `9986620` as COMPLETED with exit code `0:0` in
+9 min 18 s. The ledger verified the allocation receipt and recorded
+execution success. Both development pairs contributed 120 models each.
+The RTX A6000 peaked at 3,576 MiB during this fixed-coordinate check.
+Gate 2 measures the full module on the validation panel separately.
+
+The live ledger, calculation files, per-model output and raw GPU samples
+remain in the original checkout. The remote status monitor could not
+access this checkout and paused. Accounting was verified directly.
