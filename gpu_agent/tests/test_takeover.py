@@ -25,10 +25,11 @@ class Takeover(unittest.TestCase):
         for name in ("bin", "hooks", "codex", "claude"):
             shutil.copytree(GA / name, self.ga / name,
                             ignore=shutil.ignore_patterns("__pycache__"))
-        scripts = Path("runs/emref/eval/scripts")
-        (self.ga / scripts).mkdir(parents=True)
-        for name in ("em_validation.sh", "em_val_post.sh", "em_attempt.py"):
-            shutil.copy(GA / scripts / name, self.ga / scripts / name)
+        for module, prefix in (("emref", "em"), ("flexref", "fr")):
+            scripts = Path("runs") / module / "eval/scripts"
+            (self.ga / scripts).mkdir(parents=True)
+            for name in ("validation.sh", "val_post.sh", "attempt.py"):
+                shutil.copy(GA / scripts / f"{prefix}_{name}", self.ga / scripts)
         (self.root / "AGENTS.md").write_text("fixture")
         for path in ("AGENT_BRIEF.md", "README.md", "STATS_PLAN.md", "PRIORITY.md",
                      "runs/stage0_baseline/eval/scripts/prep_arm.py",
@@ -38,6 +39,7 @@ class Takeover(unittest.TestCase):
             (self.ga / path).parent.mkdir(exist_ok=True, parents=True)
             (self.ga / path).write_text(f"fixture {path}\n")
         (self.ga / "panels/validation_pairs.txt").write_text("HELD_OUT\n")
+        shutil.copy(GA / "analysis/validation_attempt.py", self.ga / "analysis")
         (self.root / "src").mkdir()
         (self.root / "src/sample").write_text("before")
         (self.ga / "config.env").write_text(
@@ -92,6 +94,7 @@ print(json.dumps({"type":"turn.completed","usage":{
         # Independent fixture hashes. Never invoke the human approval utility.
         paths = [self.root / "AGENTS.md", self.ga / "config.env", *self.ga.glob("*.md")]
         paths.extend((self.ga / "runs/emref/eval/scripts").glob("*"))
+        paths.extend((self.ga / "runs/flexref/eval/scripts").glob("*"))
         paths.append(self.ga / "runs/stage0_baseline/eval/scripts/prep_arm.py")
         for d in ("bin", "hooks", "codex", "claude", "panels", "analysis"):
             paths.extend((self.ga / d).rglob("*"))
@@ -356,6 +359,8 @@ if sys.argv[-1].startswith("sacct "):
                      "panels/validation_pairs.txt", "panels/pair_index.csv",
                      "runs/emref/eval/scripts/em_validation.sh", "runs/emref/eval/scripts/em_val_post.sh",
                      "runs/emref/eval/scripts/em_attempt.py",
+                     "analysis/validation_attempt.py", "runs/flexref/eval/scripts/fr_attempt.py",
+                     "runs/flexref/eval/scripts/fr_validation.sh", "runs/flexref/eval/scripts/fr_val_post.sh",
                      "runs/stage0_baseline/eval/scripts/prep_arm.py",
                      "bin/submit_job.sh", "bin/codex_driver.py", "codex/stage_prompt.md"):
             with self.subTest(name=name):
@@ -420,16 +425,17 @@ elif not sys.argv[-1].startswith("squeue "):
         self.assertEqual(shlex.split(job["desc"])[:4],
                          [sys.executable, script.name, "PAIR_A PAIR_B", "8"])
 
-    def validation_fixture(self):
+    def validation_fixture(self, module="emref"):
         # Both the scheduler and scientific programs are dummy executables.
-        self.scripts = self.ga / "runs/emref/eval/scripts"
+        self.scripts = self.ga / "runs" / module / "eval/scripts"
+        self.env["FAKE_MODULE"] = module
         pairs = [f"pair{i:02d}" for i in range(16)]
         (self.ga / "panels/validation_pairs.txt").write_text("\n".join(pairs))
         (self.ga / "panels/pair_index.csv").write_text(
-            "pair,cpu_emref_s,haddock_run,ref_model\n" +
+            f"pair,cpu_{module}_s,haddock_run,ref_model\n" +
             "".join(f"{p},10,dummy,dummy\n" for p in pairs))
         for pair in pairs:
-            base = self.ga / "runs/stage0_baseline/eval/metrics/emref" / pair
+            base = self.ga / "runs/stage0_baseline/eval/metrics" / module / pair
             base.mkdir(parents=True)
             for arm in ("cpu_orig", "cpu_reseed"):
                 (base / f"{arm}.csv").write_text("dummy")
@@ -449,22 +455,30 @@ elif not query.startswith("squeue "):
         self.fake("python", r"""import json, os, sys
 from pathlib import Path
 count = int(os.getenv("FAKE_MODELS", "400"))
+module = os.environ["FAKE_MODULE"]
 if sys.argv[1] == "-W":
+    assert sys.argv[sys.argv.index("--offset")+1] == "0"
+    if module == "flexref":
+        assert sys.argv[sys.argv.index("--arm")+1] == "flexref_short"
+        assert sys.argv[sys.argv.index("--nmodels")+1] == "400"
     run = Path(sys.argv[sys.argv.index("--out")+1])
     (run / "02_seletop").mkdir(parents=True)
     (run / "02_seletop/io.json").write_text(json.dumps(
         {"output": [{"py/id": i} for i in range(count)]}))
     (run.parent / "seeds_in.tsv").write_text("model\tseed\n" + "".join(
         f"start_{i}.pdb\t{i}\n" for i in range(count)))
-    (run.parent / "arm.cfg").write_text("fixture")
+    (run.parent / "arm.cfg").write_text(f"[{module}]\ndebug = true\n")
 elif sys.argv[1] == "-c":
+    if module == "flexref":
+        assert Path("arm.cfg").read_text() == "[flexref]\ngpu = true\n"
     pair = Path.cwd().name
     if pair in os.getenv("SIMULATE_FAILURE", "").split(","):
         raise SystemExit(17)
     Path("run/02_seletop").rename("run/2_seletop")
-    step = Path("run/3_emref")
+    step = Path(f"run/3_{module}")
     step.mkdir()
-    models = [dict(file_name=f"dummy_{i}.pdb", ori_name=f"start_{i}.pdb") for i in range(count)]
+    models = [dict(file_name=f"dummy_{i}.pdb", ori_name=f"start_{i}.pdb", seed=i)
+              for i in range(count)]
     (step / "io.json").write_text(json.dumps({"output": models}))
     Path("run/log").write_text("[gpu] dummy output")
     for i, model in enumerate(models):
@@ -488,11 +502,63 @@ assert Path(sys.argv[sys.argv.index("--perf")+1]).read_text().splitlines() == ["
 assert Path(sys.argv[sys.argv.index("--pairs")+1]).read_text().strip() == "pairs"
 """)
         self.env.update(CUDA_VISIBLE_DEVICES="0,1,2,3", SLURM_JOB_ID="321")
-        self.seed_ledger({"emref": {"status": "active"}}, {})
-        self.call("gpu_agent/bin/submit_job.sh", "emref", "validation", "mock",
-                  "--gpus", "4", "--", "bash", self.scripts / "em_validation.sh")
-        attempt, = (self.ga / "runs/emref").glob("validation_*")
+        stage = "flexref_v2" if module == "flexref" else "emref"
+        worker = "fr_validation.sh" if module == "flexref" else "em_validation.sh"
+        self.seed_ledger({stage: {"status": "active"}}, {})
+        self.call("gpu_agent/bin/submit_job.sh", stage, "validation", "mock",
+                  "--gpus", "4", "--", "bash", self.scripts / worker)
+        attempt, = (self.ga / "runs" / stage).glob("validation_*")
         return attempt
+
+    def test_flexref_worker_failure_cannot_be_hidden_by_scheduler(self):
+        root = self.validation_fixture("flexref")
+        self.env["SIMULATE_FAILURE"] = "pair00"
+        self.call("bash", root / "job.sbatch", code=1)
+        self.assertIn("rc 17", (root / "pair00/times.txt").read_text())
+        self.assertFalse((root / "complete.json").exists())
+        self.ledger("reconcile")
+        self.call("bash", self.scripts / "fr_val_post.sh", root, code=1)
+        self.assertFalse((root / "metrics").exists())
+
+    def test_flexref_missing_output_fails_even_with_zero_exit(self):
+        root = self.validation_fixture("flexref")
+        self.env["MISSING_OUTPUT"] = "pair06"
+        self.assertIn("incomplete or ambiguous", self.call("bash", root / "job.sbatch", code=1))
+        self.assertFalse((root / "complete.json").exists())
+
+    def test_flexref_preparation_provenance_and_collection(self):
+        root = self.validation_fixture("flexref")
+        self.call("bash", root / "job.sbatch")
+        post = self.scripts / "fr_val_post.sh"
+        self.assertIn("unconfirmed", self.call("bash", post, root, code=1))
+        self.ledger("reconcile")
+        seeds = root / "pair00/seeds_in.tsv"
+        original = seeds.read_bytes()
+        seeds.write_bytes(original.replace(b"pdb\t0\n", b"pdb\t99\n"))
+        self.assertIn("seed mismatch", self.call("bash", post, root, code=1))
+        seeds.write_bytes(original)
+        self.env["COLLECT_FAIL"] = "models"
+        self.call("bash", post, root, code=1)
+        for name in ("metrics", "perf_input.csv", "validated_inputs.json"):
+            self.assertFalse((root / name).exists())
+
+    def test_flexref_post_requires_fresh_outputs_and_matching_attempt(self):
+        root = self.validation_fixture("flexref")
+        self.call("bash", root / "job.sbatch")
+        self.ledger("reconcile")
+        post = self.scripts / "fr_val_post.sh"
+        self.assertIn("validation directory", self.call(
+            "bash", self.ga / "runs/emref/eval/scripts/em_val_post.sh", root, code=1))
+        output = root / "pair03/run/3_flexref/dummy_7.pdb"
+        os.utime(output, (1, 1))
+        self.assertIn("stale output", self.call("bash", post, root, code=1))
+        output.touch()
+        self.call("bash", post, root)
+        self.assertTrue((root / "metrics/pairs_flexref.csv").is_file())
+        verify = [sys.executable, "-IB", self.scripts / "fr_attempt.py", "verify", root]
+        self.assertEqual(json.loads(self.call(*verify))["revision"], "flexref_v2")
+        (root / "metrics/pairs_flexref.csv").write_text("altered")
+        self.assertIn("changed validation input", self.call(*verify, code=1))
 
     def test_worker_failures_reach_batch_exit(self):
         root = self.validation_fixture()

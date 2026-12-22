@@ -44,9 +44,12 @@ SAFE_SINKS = {"/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"}
 REQUIRED = {
     "AGENT_BRIEF.md", "STATS_PLAN.md", "PRIORITY.md", "README.md", "config.env",
     "analysis/collect_metrics.py", "analysis/evaluate.py", "analysis/stage_timing.py",
+    "analysis/validation_attempt.py",
     "analysis/out/per_run_stage_seconds.csv",
     "runs/emref/eval/scripts/em_validation.sh", "runs/emref/eval/scripts/em_val_post.sh",
     "runs/emref/eval/scripts/em_attempt.py",
+    "runs/flexref/eval/scripts/fr_validation.sh", "runs/flexref/eval/scripts/fr_val_post.sh",
+    "runs/flexref/eval/scripts/fr_attempt.py",
     "runs/stage0_baseline/eval/scripts/prep_arm.py",
     "panels/dev_pairs.txt", "panels/validation_pairs.txt", "panels/pair_index.csv",
     "bin/approve_plan.sh", "bin/cancel_job.sh", "bin/codex_driver.py", "bin/commit.sh",

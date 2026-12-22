@@ -396,6 +396,19 @@ elif not out.exists():
         self.assertEqual(set(rows.n_models), {399})
         paired = rows[rows.metric == "em_paired_lrmsd_median"]
         self.assertEqual(dict(zip(paired.arm, paired.value)), {"cpu_orig": 0, "cpu_reseed": 0.2, "gpu": 0.15})
+        args[3] = "flexref"
+        out = self.root / "flexref.csv"
+        args[-1] = str(out)
+        with patch.object(sys, "argv", args):
+            for arm in ("gpu", "cpu_orig", "cpu_reseed"):
+                path = dest / f"{arm}.csv"
+                saved = path.read_bytes()
+                pd.read_csv(path).iloc[:-1].to_csv(path, index=False)
+                with self.assertRaisesRegex(SystemExit, "400 models before intersection"):
+                    self.c.main()
+                path.write_bytes(saved)
+            self.c.main()
+        self.assertEqual(set(pd.read_csv(out).n_models), {399})
 
 
 if __name__ == "__main__":

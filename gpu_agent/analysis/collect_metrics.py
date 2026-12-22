@@ -257,7 +257,7 @@ def cmd_pairs(a):
                 sys.exit(f"{pdir}: invalid or duplicate model records for {arm}")
         if a.stage != "rigidbody":  # restrict every arm to the common starts
             for arm, table in arms.items():
-                if a.stage == "emref" and not baseline and len(table) != TOP_N:
+                if not baseline and len(table) != TOP_N:
                     sys.exit(f"{pdir}: expected {TOP_N} models before intersection in {arm}")
                 if table.start.isna().any() or table.start.duplicated().any():
                     sys.exit(f"{pdir}: invalid starts in {arm}")
