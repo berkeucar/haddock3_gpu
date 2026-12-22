@@ -155,8 +155,11 @@ score bias. The failed GPU revision drew generalized velocities directly.
 ### Base selection hypothesis for independent checks
 
 The candidate in `scripts/cnstad/cns_bases.py` uses group sizes and an
-undirected forest after loop cuts. Group numbers follow the first member
-atom. The initial candidate is the last connected group of size at least
+undirected forest after loop cuts. These initial checks assumed first-member
+numbering, which holds for the development archives. See the CNS group
+numbering results below for interleaved atoms.
+
+The initial candidate is the last connected group of size at least
 three across **all** remaining trees. If none qualifies, try the last
 isolated group, then the last connected group of size at least two. The
 diagnostic rejects isolated singletons and forests without a suitable base.
@@ -556,3 +559,46 @@ group numbers, ordered roots, physical root membership, directed joint
 endpoints and sharing coefficients. Predict from the input graph before
 comparing with the reference. Keep the previous numbering diagnostic as
 a negative control. No numerical threshold changes are involved.
+
+### CNS group numbering results
+
+The rule pinned in `d16532f0` resolved the numbering alarm on all tested
+graphs. The CPU diagnostic in `f0f6f16c` matched CNS exactly on labelled
+group membership, ordered base IDs and their member atoms, directed joint
+endpoints and both printed sharing coefficients. The last two columns
+count comparisons where the earlier first-member rule gave different
+labels or chose a different physical base.
+
+| Comparison | Graphs | Groups | Bases | Joints | Old label errors | Old base errors |
+|---|---:|---:|---:|---:|---:|---:|
+| Original interleavings | 10 | 40 | 10 | 30 | 7 | 4 |
+| Bond order and orientation | 8 | 24 | 8 | 16 | 4 | 4 |
+| New permutations | 32 | 136 | 32 | 104 | 9 | 5 |
+| Archived development | 18 | 1,965 | 36 | 1,929 | 0 | 0 |
+| Fresh development | 6 | 847 | 12 | 835 | 0 | 0 |
+| **Total** | **74** | **3,012** | **98** | **2,914** | **20** | **13** |
+
+The six fresh comparisons revisit three fixed partitions on each of the
+two development models. These totals count comparisons, including repeats.
+The diagnostic reconstructs observed group IDs from the atoms at the ends
+of CNS joints. One isolated group can be identified by elimination. With
+multiple isolated groups the dump is ambiguous and the check refuses it.
+
+From this directory, with the CPU environment above, run the synthetic
+tests and archive check with
+
+```sh
+python3 -IB scripts/cnstad/t_numbering_offline.py -v
+python3 -IB scripts/cnstad/t_probe_bases_offline.py -v
+python3 -IB scripts/cnstad/probe_numbering.py
+```
+
+The authorized CPU run added `--cns` to the last command for 50 synthetic
+and six development topology probes with zero integration steps. The older
+`probe_references.py --numbering-cns` still fails by design on the original
+negative control.
+
+The evidence covers numbering for fixed partitions after loop cuts.
+It leaves production code unchanged and requires human scientific review
+before integration. It establishes no trajectory or score equivalence and
+leaves the recorded Gate 3 failure in place.
