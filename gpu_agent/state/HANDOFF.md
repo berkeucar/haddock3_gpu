@@ -1,5 +1,21 @@
 # Handoff
 
+## 2026-12-21 — flexref_v2 try 2 submitted
+
+The operator authorized one full dynamics development try. Slurm job
+`9986646` uses the source tree from `ae22a209` and the development
+runner from `c697c595`. Each of the two development pairs gets one GPU
+and the first 64 original starts with unchanged seeds and all stages.
+The active run is `runs/flexref_v2/try_002_20261221-213139/`.
+The previous handoffs below describe earlier checkpoints.
+
+Check `gpu_agent/bin/wait_job.sh 9986646 0` directly. The earlier remote
+monitor could not see this checkout. Reconcile terminal accounting and
+inspect both exit codes, stage logs, output inventories, `dynamics.json`
+and GPU samples before recording a result. Keep partial evidence on
+failure. Do not resubmit. No Gate 1, validation or emref work is authorized.
+The new try supersedes try 1 for eligibility. Preserve its parity report.
+
 ## 2026-12-21 — flexref_v2 try 1 passed Gate 1
 
 The operator authorized `flexref_v2` development try 1 at `ae22a209`.

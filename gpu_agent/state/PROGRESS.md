@@ -1275,3 +1275,18 @@ not exercise the revised velocity reassignment during refinement or
 resolve the original score equivalence failure. Original flexref remains
 blocked. Consider a full-protocol development check against the CPU/CNS
 procedure at `3105ef38` before deciding on held-out validation.
+
+## 2026-12-21 — flexref_v2 development try 2 of 12
+
+Submitted job `9986646` on `gpuA6000short` with two GPUs, eight CPU cores,
+64 GiB of host RAM and a 30-minute wall limit. The source tree remains
+`1c8f883815d5bc8e1788a127e5ae70d5c25a508d`. The development harness
+at `c697c595` runs the production GPU module in separate directories.
+
+The earlier larger-system timing was 10.9 minutes for 64 starts with
+the old code and about 63 minutes projected for 400. To fit the limit
+we chose the first 64 selected starts for each pair, with seed offset
+zero. Each retains both minimizations and all four dynamics stages
+(2,000 + 2,000 + 4,000 + 4,000 steps). The synthetic fixture accepted
+complete outputs and rejected incomplete inventories, changed seeds,
+truncated schedules and a failed worker. No held-out data are used.
