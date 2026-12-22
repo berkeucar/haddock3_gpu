@@ -598,7 +598,51 @@ and six development topology probes with zero integration steps. The older
 `probe_references.py --numbering-cns` still fails by design on the original
 negative control.
 
-The evidence covers numbering for fixed partitions after loop cuts.
-It leaves production code unchanged and requires human scientific review
-before integration. It establishes no trajectory or score equivalence and
-leaves the recorded Gate 3 failure in place.
+That investigation covered fixed partitions after loop cuts. Production
+code was unchanged at the end of the investigation (`8a5b505b`).
+
+### Integration of CNS group numbering
+
+In `1bdfdddb`, the opt-in flexref implementation assigns zero-based CNS
+group IDs inside `gpu/tad_topology.py::build_tree`. Both the single-model
+and batch paths use this builder. It numbers the final partition after
+loop cuts and terminal merges, before building adjacency, choosing bases
+or assigning parents and joint endpoints. Neighbor lists retain MTF record
+order. The audit now checks the returned IDs directly against the rule
+pinned in `d16532f0`. It no longer translates the returned tree.
+
+The CPU-only integration checks gave the following results.
+
+- All 41 offline tests passed. The native builder matched the pinned rule
+  on all 50 synthetic cases above. The earlier numbering still produced
+  the expected 20 label and 13 physical base discrepancies under the
+  diagnostic base rule. An independent literal implementation of global
+  label replacement agreed on 1,088 additional random graphs.
+- The tests cover bond order and orientation, splits, merges, loop cuts,
+  invalid graphs and index consistency in single and padded batch trees.
+- The 18 archived development comparisons matched 1,965 labelled groups,
+  36 bases and 1,929 directed joints with sharing coefficients using the
+  diagnostic base and reference rules. With the production default base
+  policy, every tree field on those fixed partitions was identical to
+  `8a5b505b`. The integration check reused archived evidence. It launched
+  no new CNS or GPU runs.
+
+From this directory with the CPU environment above, reproduce the suite
+and the archive checks with
+
+```sh
+python3 -IB -m unittest discover -s scripts/cnstad -p 't_*_offline.py'
+python3 -IB scripts/cnstad/probe_numbering.py
+python3 -IB scripts/cnstad/probe_bases.py
+python3 -IB scripts/cnstad/probe_references.py
+```
+
+### For human review
+
+Review the directed merges and compaction in `_number_groups` against
+the CNS evidence above. Production still chooses the largest group per
+component and breaks ties by lowest ID. A changed ID can therefore change
+the physical winner of a tie. The separate CNS base-selection rule,
+reference weighting and velocity reassignment remain outside this change.
+CPU/CNS is still the default. These checks establish no trajectory or
+score equivalence. The historical Gate 3 failure and block remain in place.
