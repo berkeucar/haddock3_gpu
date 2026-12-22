@@ -26,6 +26,10 @@ remaining forest. Review `_number_groups`, `_cns_base` and `_ordered_bases`
 with the [CPU evidence and integration checks](VELOCITY_REFERENCE.md#integration-of-cns-base-selection).
 The largest-group rule below remains a diagnostic control.
 
+Review `tad.reassign_plan` against the [reference-atom and weight checks](VELOCITY_REFERENCE.md#integration-of-reference-atoms-and-weights).
+The change affects point selection and weighting for the scalar projection.
+The stage drivers still initialize generalized velocities directly.
+
 | function | behaviour | test |
 |---|---|---|
 | `tad_topology.torsiontop_groups`, `_torsiontop_static`, `store5` | the fix groups of torsiontop.cns and the flexible-segment selections (flex_segment / _side / _back, flexauto) | trees vs CNS dumps (below) |

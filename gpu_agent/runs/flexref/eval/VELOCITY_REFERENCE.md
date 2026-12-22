@@ -13,8 +13,9 @@ is at `1d60d334`. Its velocity code matches the failed run's revision
 and `parity.py` changed in the meantime. Compare implementations on the
 same revision with identical inputs when isolating a velocity effect.
 The score difference remains unexplained. The earlier checkpoints below
-describe their respective revisions. See [integration of CNS base
-selection](#integration-of-cns-base-selection) for the current tree builder.
+describe their respective revisions. See [CNS base selection](#integration-of-cns-base-selection)
+and [reference atoms and weights](#integration-of-reference-atoms-and-weights)
+for the current implementation.
 
 ## What the reference scripts specify
 
@@ -62,7 +63,7 @@ them as target temperatures or introduce a fitted rescaling factor.
 
 ## Reconstructed behavior requiring independent evidence
 
-`tad.reassign_plan` and `tad.cns_reassign` are Claude's preserved candidate.
+The original candidate used Claude's `tad.reassign_plan` and `tad.cns_reassign`.
 The CNS scripts specify when reassignment occurs. They do not specify
 the binary's internal projection. The reconstruction fits a rigid motion
 to each base, then projects group angular velocities relative to their
@@ -657,8 +658,8 @@ The audit calls the native builder without a callback and checks the
 ordered list directly. An explicit callback preserves the original
 largest-group policy for negative controls.
 
-**Offline checks.** The reproduction commands from the preceding
-integration section now cover 48 tests. All passed, including 288
+**Offline checks.** At this revision the commands from the preceding
+integration section covered 48 tests. All passed, including 288
 random forests checked against the pinned diagnostic, component swaps,
 fallbacks, exact ties, directed endpoints, a velocity negative control
 and reordered CPU batches with different numbers of bases and joints.
@@ -681,6 +682,44 @@ in another, and how base order maps to velocity slots. The two-member
 fallback has synthetic coverage only. The builder rejects isolated
 singletons, components with no suitable base and cycles remaining after
 the designated cuts. These checks use fixed partitions and cannot establish
-trajectory or score equivalence. Reference weighting and velocity
-reassignment remain separate changes. CPU/CNS remains the default and
-the historical Gate 3 failure and block stand.
+trajectory or score equivalence.
+
+### Integration of reference atoms and weights
+
+In `5ca27eed`, `gpu/tad.py::reassign_plan` applies the rule pinned in
+`1efcde77`. The directed tree identifies eligible children. The last
+singleton child in MTF bond order wins, falling back to the last child
+when none is a singleton. Each shared endpoint carries weight 0.5 in
+both fits, including when a singleton lends its own atom and borrows
+another. All other weights are 1. Missing, repeated or inconsistent
+joint records stop plan construction.
+
+The offline probes compare the native point lists and weights with the
+unchanged diagnostic plan, check total weight 1 per atom and use the
+native plan for comparison with CNS coefficients. The checks in the
+[group numbering section](#integration-of-cns-group-numbering) passed
+with 53 tests, including 82 synthetic graphs. An independent triangle
+test recovered the selected and unselected weights from projected motion
+for both child orders and all four endpoint orientations.
+
+- Across 18 archived development topologies, all 1,929 directed joints
+  matched both CNS coefficients. There were 1,028 shared endpoints across
+  those comparisons. The reference choice changed for 17 group instances
+  relative to `9aa60be9`. The explicit legacy control reproduced that
+  revision's complete point and weight lists on all 18 topologies.
+- The archived 127-atom replay with CNS root 55 gave maximum absolute
+  velocity differences of 9.87521e-12 on R1 and 8.61866e-13 over the
+  381 unit inputs. With the new weights and the deliberately wrong root
+  3, the differences were 126.976 and 6.0806. The earlier table records
+  the original weights. Reproduce this offline check with
+  `python3 -IB scripts/cnstad/audit_reassignment.py` from this directory.
+
+### For human review
+
+Review the child priority, record order and sharing in `reassign_plan`.
+The `probe_velocities.py` CLI preserves the historical negative control.
+`probe_references.py` checks the integrated rule. This integration reused
+archived evidence and synthetic inputs. No new CNS or GPU runs were made.
+The stage drivers still draw generalized velocities. Enabling Cartesian
+reassignment in those drivers remains a separate change. CPU/CNS remains
+the default and the historical Gate 3 failure and block stand.
