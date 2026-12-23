@@ -1362,3 +1362,14 @@ The [submission](../runs/flexref_v2/validation_002_20261222-093355/cmd.sh)
 uses the frozen validation worker with the full 16-pair panel and 400
 original starts per pair. This is the second of three shared validation
 slots and closes development of this revision.
+
+## 2026-12-23 — flexref_v2 validation 2 worker alarm
+
+Job `9987046` started on dlhost13 with four A6000s. At 12:54:18 MST
+the ApCe1 vs surA worker reported a TAD mass matrix solve error on
+zero-based batch row 44, after cool2 and before cool3 completed. The
+worker returned 1. The check after CUDA graph replay fired before the
+trial step could be accepted. Its failure flag combines several numerical
+checks, so the underlying cause is unresolved. No performance or
+statistical verdict is possible on an incomplete panel. The operator
+was alerted and the remaining workers were left undisturbed.

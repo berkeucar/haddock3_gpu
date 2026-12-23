@@ -1,19 +1,17 @@
 # Handoff
 
-## 2026-12-22 — flexref_v2 held-out validation 2 submitted
+## 2026-12-23 — validation 2 worker failure, allocation still active
 
 The operator authorized validation 2 at `0374885c`. Job `9987046` is
-the only authorized allocation. Preserve the run in
-`runs/flexref_v2/validation_002_20261222-093355/` and its source tree
-`6cb2f199e046f86b652839c7090b87bbcf547f0f`. The matching try 5 Gate 1
-PASS and protected inventory were verified before submission.
+the only authorized allocation. Preserve the complete run directory
+`runs/flexref_v2/validation_002_20261222-093355/` and source tree
+`6cb2f199e046f86b652839c7090b87bbcf547f0f`.
 
-Check terminal Slurm accounting and reconcile before post-processing.
-Require fresh complete outputs for all 16 pairs, validate both tables
-and record execution before Gate 2. Only a performance PASS permits
-Gate 3. Evaluate once using the frozen procedures in README.md.
-No retries, tuning, stage promotion or emref resumption are authorized.
-Earlier handoffs below are historical.
+One worker exited 1 after a TAD solve error. Other workers were still
+running at this checkpoint. Await terminal Slurm accounting and reconcile.
+The incomplete panel cannot supply inputs for either gate. No retry,
+tuning, change of candidate or stage transition is authorized. Earlier
+handoffs below are historical.
 
 ## 2026-12-22 — neighbor-list investigation complete, awaiting human review
 
