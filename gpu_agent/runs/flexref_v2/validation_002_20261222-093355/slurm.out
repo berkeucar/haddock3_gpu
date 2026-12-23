@@ -1,0 +1,52 @@
+index, name, memory.total [MiB], driver_version
+0, NVIDIA RTX A6000, 49140 MiB, 580.95.05
+1, NVIDIA RTX A6000, 49140 MiB, 580.95.05
+2, NVIDIA RTX A6000, 49140 MiB, 580.95.05
+3, NVIDIA RTX A6000, 49140 MiB, 580.95.05
+4, NVIDIA RTX A6000, 49140 MiB, 580.95.05
+5, NVIDIA RTX A6000, 49140 MiB, 580.95.05
+6, NVIDIA RTX A6000, 49140 MiB, 580.95.05
+7, NVIDIA RTX A6000, 49140 MiB, 580.95.05
+0 LoGi1_m13_vs_sltY_BAA_2469 PeNi2_m89_vs_surA WiCa1_vs_malE_ATCC_25922 PeNi4_m41_vs_lamB
+1 RaCa2_vs_sltY_ATCC_25922 TeRu4_p59_vs_malE_BAA_2469 LoGi1_m13_vs_lamB OdMa2_vs_ompC_BAA_2469
+2 RaCa2A19K_vs_sltY_ATCC_25922 TeRu4_p83_vs_malE_ATCC_25922 TeRu4_vs_ompC_BAA_2469 TeBi1_m2_vs_ompC_ATCC_25922
+3 RaCa2_vs_sltY_BAA_2469 ApCe1_vs_surA RaCa15_vs_malE_BAA_2469 RaCa2_vs_ompC_ATCC_25922
+=== LoGi1_m13_vs_sltY_BAA_2469 gpu 0 rc 0 Wed Dec 23 12:51:08 PM MST 2026
+[2026-12-23 12:48:30,288 __init__ INFO] [flexref] [gpu] models 201-400: protocol 2376s; stats {'pair_builds': 1072, 'force_evals': 36400, 'list_violations': 0, 'max_disp_at_check': 0.4999248172306035, 'discarded_steps': 1042, 'max_trial_disp': 1.2849402909704455, 'over_skin_trials': 2, 'max_accepted_disp': 0.4999806979299335, 'tad_force_sites': 36000, 'rebuild_s': 277.6013431549072, 'npairs_max': 45554032, 'graph_captures': 41, 'graph_capture_s': 17.05148720741272}
+[2026-12-23 12:48:30,288 __init__ INFO] [flexref] [gpu] models 201-400: timing em_initial 23s (mem 15.8 GiB); hightemp 2000 steps 132 ms/step (setup 17s, captures 1/0s, rebuilds 419/43s, mem 2.9/16.3 GiB); cool1 2000 steps 130 ms/step (setup 9s, captures 10/3s, rebuilds 343/36s, mem 3.0/6.3 GiB); cool2 4000 steps 168 ms/step (setup 19s, captures 10/4s, rebuilds 147/29s, mem 4.4/10.4 GiB); cool3 4000 steps 262 ms/step (setup 19s, captures 20/10s, rebuilds 139/170s, mem 7.8/16.7 GiB); em_final 19s (mem 19.5 GiB)
+[2026-12-23 12:49:26,308 __init__ INFO] [flexref] [gpu] models 201-400: reports + writing 56s
+[2026-12-23 12:49:27,907 __init__ INFO] [flexref] took 1h23m22s
+=== PeNi2_m89_vs_surA gpu 0 rc 0 Wed Dec 23 01:43:42 PM MST 2026
+[2026-12-23 13:42:10,189 __init__ INFO] [flexref] [gpu] models 201-400: protocol 1482s; stats {'pair_builds': 1209, 'force_evals': 36400, 'list_violations': 1, 'max_disp_at_check': 1.0535493500082205, 'discarded_steps': 1132, 'max_trial_disp': 3.881734330899672, 'over_skin_trials': 11, 'max_accepted_disp': 0.4999968196337039, 'tad_force_sites': 36000, 'rebuild_s': 131.94424986839294, 'npairs_max': 33391460, 'graph_captures': 41, 'graph_capture_s': 12.366438627243042}
+[2026-12-23 13:42:10,189 __init__ INFO] [flexref] [gpu] models 201-400: timing em_initial 19s (mem 10.8 GiB); hightemp 2000 steps 80 ms/step (setup 10s, captures 1/0s, rebuilds 480/18s, mem 2.3/12.2 GiB); cool1 2000 steps 77 ms/step (setup 6s, captures 10/2s, rebuilds 357/13s, mem 2.3/4.1 GiB); cool2 4000 steps 106 ms/step (setup 12s, captures 10/3s, rebuilds 151/13s, mem 3.0/7.0 GiB); cool3 4000 steps 163 ms/step (setup 12s, captures 20/7s, rebuilds 162/88s, mem 5.3/11.4 GiB); em_final 12s (mem 12.1 GiB)
+[2026-12-23 13:42:36,429 __init__ INFO] [flexref] [gpu] models 201-400: reports + writing 26s
+[2026-12-23 13:42:37,265 __init__ INFO] [flexref] took 50 minutes and 57 seconds
+=== RaCa2_vs_sltY_ATCC_25922 gpu 1 rc 0 Wed Dec 23 12:37:25 PM MST 2026
+[2026-12-23 12:33:51,172 __init__ INFO] [flexref] [gpu] models 201-400: protocol 1907s; stats {'pair_builds': 1062, 'force_evals': 36400, 'list_violations': 0, 'max_disp_at_check': 0.5000050178297819, 'discarded_steps': 1046, 'max_trial_disp': 1.050366145276983, 'over_skin_trials': 1, 'max_accepted_disp': 0.4999382131567647, 'tad_force_sites': 36000, 'rebuild_s': 209.69539713859558, 'npairs_max': 34604058, 'graph_captures': 41, 'graph_capture_s': 14.301608085632324}
+[2026-12-23 12:33:51,173 __init__ INFO] [flexref] [gpu] models 201-400: timing em_initial 17s (mem 15.2 GiB); hightemp 2000 steps 106 ms/step (setup 16s, captures 1/0s, rebuilds 430/28s, mem 2.6/15.7 GiB); cool1 2000 steps 105 ms/step (setup 9s, captures 10/2s, rebuilds 342/23s, mem 2.6/4.7 GiB); cool2 4000 steps 136 ms/step (setup 18s, captures 10/3s, rebuilds 152/21s, mem 3.5/8.3 GiB); cool3 4000 steps 206 ms/step (setup 16s, captures 20/8s, rebuilds 127/137s, mem 5.8/12.3 GiB); em_final 17s (mem 18.6 GiB)
+[2026-12-23 12:34:41,894 __init__ INFO] [flexref] [gpu] models 201-400: reports + writing 51s
+[2026-12-23 12:34:42,944 __init__ INFO] [flexref] took 1h8m38s
+=== TeRu4_p59_vs_malE_BAA_2469 gpu 1 rc 0 Wed Dec 23 01:39:35 PM MST 2026
+[2026-12-23 13:37:32,353 __init__ INFO] [flexref] [gpu] models 201-400: protocol 1740s; stats {'pair_builds': 1117, 'force_evals': 36400, 'list_violations': 0, 'max_disp_at_check': 0.4997853144412433, 'discarded_steps': 1094, 'max_trial_disp': 3.1053950639397816, 'over_skin_trials': 6, 'max_accepted_disp': 0.49993691705878246, 'tad_force_sites': 36000, 'rebuild_s': 158.45692133903503, 'npairs_max': 67990438, 'graph_captures': 41, 'graph_capture_s': 14.261630058288574}
+[2026-12-23 13:37:32,353 __init__ INFO] [flexref] [gpu] models 201-400: timing em_initial 11s (mem 11.9 GiB); hightemp 2000 steps 92 ms/step (setup 11s, captures 1/0s, rebuilds 429/28s, mem 2.7/13.6 GiB); cool1 2000 steps 90 ms/step (setup 7s, captures 10/2s, rebuilds 352/24s, mem 2.8/5.0 GiB); cool2 4000 steps 125 ms/step (setup 13s, captures 10/3s, rebuilds 173/21s, mem 4.2/9.2 GiB); cool3 4000 steps 196 ms/step (setup 14s, captures 20/9s, rebuilds 153/86s, mem 10.4/20.3 GiB); em_final 11s (mem 16.1 GiB)
+[2026-12-23 13:38:16,043 __init__ INFO] [flexref] [gpu] models 201-400: reports + writing 44s
+[2026-12-23 13:38:17,286 __init__ INFO] [flexref] took 1h0m0s
+=== LoGi1_m13_vs_lamB gpu 1 rc 1 Wed Dec 23 01:54:10 PM MST 2026
+[2026-12-23 13:41:00,033 __init__ INFO] [flexref] [gpu] flexref: 400 models, 4443 atoms, 29 restraints, flexible segments [(1, 29, 'B')]; setup 2.3s
+=== RaCa2A19K_vs_sltY_ATCC_25922 gpu 2 rc 0 Wed Dec 23 12:39:36 PM MST 2026
+[2026-12-23 12:37:11,850 __init__ INFO] [flexref] [gpu] models 201-400: protocol 1977s; stats {'pair_builds': 1088, 'force_evals': 36400, 'list_violations': 0, 'max_disp_at_check': 0.49984746537567715, 'discarded_steps': 1065, 'max_trial_disp': 1.093845721011078, 'over_skin_trials': 2, 'max_accepted_disp': 0.499974254453972, 'tad_force_sites': 36000, 'rebuild_s': 245.63745617866516, 'npairs_max': 34770328, 'graph_captures': 41, 'graph_capture_s': 15.838624715805054}
+[2026-12-23 12:37:11,850 __init__ INFO] [flexref] [gpu] models 201-400: timing em_initial 20s (mem 15.9 GiB); hightemp 2000 steps 109 ms/step (setup 16s, captures 1/2s, rebuilds 442/31s, mem 2.6/16.4 GiB); cool1 2000 steps 106 ms/step (setup 9s, captures 10/2s, rebuilds 341/24s, mem 2.6/6.0 GiB); cool2 4000 steps 136 ms/step (setup 18s, captures 10/3s, rebuilds 148/20s, mem 3.4/8.8 GiB); cool3 4000 steps 220 ms/step (setup 16s, captures 20/9s, rebuilds 139/170s, mem 5.8/13.0 GiB); em_final 17s (mem 18.1 GiB)
+[2026-12-23 12:37:57,328 __init__ INFO] [flexref] [gpu] models 201-400: reports + writing 45s
+[2026-12-23 12:37:58,464 __init__ INFO] [flexref] took 1h11m53s
+=== TeRu4_p83_vs_malE_ATCC_25922 gpu 2 rc 1 Wed Dec 23 01:25:21 PM MST 2026
+[2026-12-23 12:40:13,985 __init__ INFO] [flexref] [gpu] flexref: 400 models, 3813 atoms, 30 restraints, flexible segments [(1, 30, 'B')]; setup 2.9s
+[2026-12-23 13:09:10,791 __init__ INFO] [flexref] [gpu] models 1-200: protocol 1735s; stats {'pair_builds': 1078, 'force_evals': 36400, 'list_violations': 0, 'max_disp_at_check': 0.49993210206698924, 'discarded_steps': 1064, 'max_trial_disp': 1.390206836891507, 'over_skin_trials': 2, 'max_accepted_disp': 0.4999322138376946, 'tad_force_sites': 36000, 'rebuild_s': 152.1883146762848, 'npairs_max': 71812262, 'graph_captures': 41, 'graph_capture_s': 14.48684549331665}
+[2026-12-23 13:09:10,791 __init__ INFO] [flexref] [gpu] models 1-200: timing em_initial 13s (mem 12.0 GiB); hightemp 2000 steps 90 ms/step (setup 11s, captures 1/0s, rebuilds 423/28s, mem 2.5/13.8 GiB); cool1 2000 steps 88 ms/step (setup 7s, captures 10/2s, rebuilds 345/23s, mem 2.6/4.7 GiB); cool2 4000 steps 125 ms/step (setup 13s, captures 10/3s, rebuilds 162/20s, mem 4.3/9.3 GiB); cool3 4000 steps 197 ms/step (setup 14s, captures 20/9s, rebuilds 140/81s, mem 10.9/20.2 GiB); em_final 11s (mem 17.7 GiB)
+[2026-12-23 13:09:55,364 __init__ INFO] [flexref] [gpu] models 1-200: reports + writing 45s
+=== RaCa2_vs_sltY_BAA_2469 gpu 3 rc 0 Wed Dec 23 12:38:52 PM MST 2026
+[2026-12-23 12:36:25,561 __init__ INFO] [flexref] [gpu] models 201-400: protocol 2002s; stats {'pair_builds': 1056, 'force_evals': 36400, 'list_violations': 0, 'max_disp_at_check': 0.49967479280476257, 'discarded_steps': 1041, 'max_trial_disp': 0.9925826104759283, 'over_skin_trials': 0, 'max_accepted_disp': 0.49999929869192444, 'tad_force_sites': 36000, 'rebuild_s': 230.62502932548523, 'npairs_max': 36083136, 'graph_captures': 41, 'graph_capture_s': 15.59969687461853}
+[2026-12-23 12:36:25,561 __init__ INFO] [flexref] [gpu] models 201-400: timing em_initial 17s (mem 15.4 GiB); hightemp 2000 steps 106 ms/step (setup 16s, captures 1/0s, rebuilds 431/28s, mem 2.6/15.9 GiB); cool1 2000 steps 104 ms/step (setup 9s, captures 10/2s, rebuilds 336/22s, mem 2.6/4.7 GiB); cool2 4000 steps 137 ms/step (setup 18s, captures 10/4s, rebuilds 147/23s, mem 3.5/8.4 GiB); cool3 4000 steps 228 ms/step (setup 16s, captures 20/9s, rebuilds 131/157s, mem 6.3/13.6 GiB); em_final 18s (mem 19.9 GiB)
+[2026-12-23 12:37:12,727 __init__ INFO] [flexref] [gpu] models 201-400: reports + writing 47s
+[2026-12-23 12:37:13,799 __init__ INFO] [flexref] took 1h11m9s
+=== ApCe1_vs_surA gpu 3 rc 1 Wed Dec 23 12:54:19 PM MST 2026
+[2026-12-23 12:39:31,508 __init__ INFO] [flexref] [gpu] flexref: 400 models, 4176 atoms, 24 restraints, flexible segments [(1, 24, 'B')]; setup 4.1s

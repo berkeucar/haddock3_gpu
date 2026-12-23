@@ -1373,3 +1373,14 @@ trial step could be accepted. Its failure flag combines several numerical
 checks, so the underlying cause is unresolved. No performance or
 statistical verdict is possible on an incomplete panel. The operator
 was alerted and the remaining workers were left undisturbed.
+
+## 2026-12-23 — flexref_v2 validation 2 execution failed
+
+Slurm confirmed `FAILED` with exit `1:0` in 02:30:44 for job `9987046`.
+All four workers stopped after an error. Six pair commands returned zero,
+three reported TAD solve errors, one failed with a local permission error
+and six never started. The wrapper withheld completion and propagated
+failure. Accounting was reconciled and execution recorded as failed.
+No partial collection, Gate 2, Gate 3 or retry took place. One shared
+slot remains. The [report](../runs/flexref_v2/eval/validation_002/REPORT.md)
+identifies the evidence for operator review.
