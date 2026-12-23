@@ -1384,3 +1384,18 @@ failure. Accounting was reconciled and execution recorded as failed.
 No partial collection, Gate 2, Gate 3 or retry took place. One shared
 slot remains. The [report](../runs/flexref_v2/eval/validation_002/REPORT.md)
 identifies the evidence for operator review.
+
+## 2026-12-23 — offline investigation of validation 2
+
+The permission tests at `a1c113cb` trace the denied operation to the
+second metadata write. A copied read-only mode instead fails at the
+first rewrite. The numerical tests at `303101bb` identify a synthetic
+joint redundancy whose detection changes with the coordinate origin.
+The same error message also covers nonfinite results with successful
+factorizations. Neither underlying incident cause is established.
+
+All nine new tests passed in both local CPU environments. The 107
+existing flexref offline tests passed. No GPU work, held-out replay,
+candidate change or retry was performed. See the
+[investigation](../runs/flexref_v2/eval/validation_002/INVESTIGATION.md).
+Validation 3 remains paused.

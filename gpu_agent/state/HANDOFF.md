@@ -1,5 +1,21 @@
 # Handoff
 
+## 2026-12-23 — validation 2 failures investigated offline
+
+Validation 3 remains paused. No job is outstanding. No authorization
+to change the candidate, frozen preparer, approval manifest, ledger,
+or scientific protocol is implied. The earlier validation record below
+still applies.
+
+The [investigation](../runs/flexref_v2/eval/validation_002/INVESTIGATION.md)
+locates the denied second write and documents a solver weakness with
+synthetic evidence. An exactly redundant joint can pass Cholesky after
+a translation. The three held-out traces cannot distinguish that issue
+from other numerical failures. The reason for the access denial is
+also unknown. Preserve job `9987046` and the source from `0374885c`.
+Do not tune on failed examples. The operator retains the decision
+about further investigation and the one remaining validation slot.
+
 ## 2026-12-23 — validation 2 failed during execution, awaiting operator review
 
 Slurm job `9987046` failed and the ledger has been reconciled.
