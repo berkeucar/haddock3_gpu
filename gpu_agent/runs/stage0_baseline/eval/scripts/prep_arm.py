@@ -17,15 +17,22 @@ Arms (original step folders -> new step folders):
                 models and only [flexref] runs (with debug = true, so the CNS
                 .inp files stay on disk for the seed check)
 
+Each io.json is verified in a private temporary file before publication.
+Requires same-directory hard links. The config is published last. A failed
+preparation leaves its reserved run directory ineligible for reuse.
 Writes OUT/ (the run directory) and OUT/../arm.cfg (the extend-run config).
 Usage: prep_arm.py --pair P --arm A --offset N --out DIR [--nmodels K]
 """
 import argparse
+from contextlib import ExitStack
 import csv
+import os
 import re
 import shutil
+import stat
 import sys
 from pathlib import Path, PurePosixPath
+from tempfile import NamedTemporaryFile
 
 import jsonpickle
 
@@ -41,10 +48,11 @@ ARMS = {
 
 
 def pair_row(pair):
-    for r in csv.DictReader(open(GA / "panels" / "pair_index.csv")):
-        if r["pair"] == pair:
-            return r
-    sys.exit(f"pair {pair} not in pair_index.csv")
+    with (GA / "panels/pair_index.csv").open() as fh:
+        rows = [r for r in csv.DictReader(fh) if r["pair"] == pair]
+    if len(rows) != 1:
+        sys.exit(f"expected exactly one entry for {pair} in pair_index.csv")
+    return rows[0]
 
 
 class Repointer:
@@ -106,11 +114,108 @@ class Repointer:
 
 
 def load(f):
-    return jsonpickle.decode(Path(f).read_text())
+    return jsonpickle.decode(Path(f).read_text(), keys=False)
 
 
-def save(obj, f):
-    Path(f).write_text(jsonpickle.encode(obj, indent=4))
+def describe(path):
+    try:
+        meta = path.lstat()
+    except OSError as exc:
+        return f"{path} stat_errno={exc.errno}"
+    return (f"{path} uid={meta.st_uid} gid={meta.st_gid} "
+            f"mode={stat.S_IMODE(meta.st_mode):04o} dev={meta.st_dev} ino={meta.st_ino}")
+
+
+def diagnose(exc, operation, dest, tmp=None):
+    print(f"prep_arm host={os.uname().nodename} uid={os.geteuid()} gid={os.getegid()} "
+          f"operation={operation} errno={exc.errno} target={describe(dest)} "
+          f"parent={describe(dest.parent)}" +
+          (f" temporary={describe(tmp)}" if tmp else ""), file=sys.stderr)
+
+
+def rollback_link(dest, created):
+    """On failure undo only a publication that still names our inode."""
+    try:
+        if os.path.samestat(dest.lstat(), created):
+            dest.unlink()
+    except FileNotFoundError:
+        pass
+
+
+def publish(dest, payload, rollback, verify=None):
+    """Write once to a fresh inode. A same-directory link never replaces a file."""
+    tmp = None
+    operation = "create"
+    try:
+        with NamedTemporaryFile(dir=dest.parent, prefix=f".{dest.name}.", delete=False) as fh:
+            tmp = Path(fh.name)
+            created = os.fstat(fh.fileno())
+            operation = "write"
+            fh.write(payload)
+            fh.flush()
+            operation = "fsync"
+            os.fsync(fh.fileno())
+            operation = "close"
+        operation = "readback"
+        data = tmp.read_bytes()
+        if data != payload or not os.path.samestat(tmp.lstat(), created):
+            raise ValueError(f"readback mismatch for {dest}")
+        if verify is not None:
+            verify(data)
+        operation = "publish"
+        os.link(tmp, dest)
+        rollback.callback(rollback_link, dest, created)
+    except OSError as exc:
+        diagnose(exc, operation, dest, tmp)
+        raise
+    finally:
+        if tmp is not None:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError as exc:
+                diagnose(exc, "cleanup", dest, tmp)
+                raise
+
+
+def selection(io, upstream):
+    """Snapshot selected order, integer seeds and aliases into the input list."""
+    inputs = {id(m): i for i, m in enumerate(io.get("input", []))}
+    rows = []
+    seen = set()
+    for model in io["output"]:
+        name = getattr(model, "file_name", None)
+        if (not isinstance(name, str) or not name.removesuffix(".gz")
+                or Path(name).name != name or any(c in name for c in "\t\r\n")
+                or getattr(model, "path", None) != str(upstream)):
+            raise ValueError("unexpected selected model path")
+        key = name.removesuffix(".gz")
+        if key in (".", "..", "params.cfg", "io.json"):
+            raise ValueError("reserved model name")
+        if key in seen:
+            raise ValueError(f"duplicate selected model {key}")
+        seen.add(key)
+        seed = getattr(model, "seed", None)
+        if not re.fullmatch(r"[+-]?[0-9]+", str(seed)):
+            raise ValueError(f"missing or invalid seed for {name}")
+        rows.append((name, int(seed), inputs.get(id(model))))
+    if not rows:
+        raise ValueError("empty selection")
+    return rows
+
+
+def publish_io(dest, io, rollback, expected=None):
+    def verify(data):
+        restored = jsonpickle.decode(data.decode(), keys=False)
+        if not isinstance(restored, dict) or restored.keys() != io.keys():
+            raise ValueError(f"invalid metadata in {dest}")
+        if expected is not None:
+            upstream, rows = expected
+            if (selection(restored, upstream) != rows or
+                    any(type(m.seed) is not int for m in restored["output"])):
+                raise ValueError(f"changed models, seeds or references in {dest}")
+
+    payload = jsonpickle.encode(io, indent=4, keys=False).encode()
+    publish(dest, payload, rollback, verify)
 
 
 def section_text(cfg_text, first, only=False):
@@ -139,70 +244,39 @@ def main():
     ap.add_argument("--ncores", type=int, default=10)
     a = ap.parse_args()
 
-    row = pair_row(a.pair)
-    orig = Path(row["haddock_run"]).resolve()
-    work = Path(row["work_dir"]).resolve()
-    out = Path(a.out).resolve()
-    if out.exists():
+    prepare(a, pair_row(a.pair))
+
+
+def prepare(a, row):
+    orig = Path(row["haddock_run"]).resolve(strict=True)
+    work = Path(row["work_dir"]).resolve(strict=True)
+    out = Path(a.out).absolute()
+    if (out != out.resolve() or GA not in out.parents
+            or orig in out.parents or work in out.parents):
+        sys.exit("expected a private output under gpu_agent/ outside the reference")
+    if os.path.lexists(out):
         sys.exit(f"{out} exists; refusing to overwrite")
-    if str(out).startswith(str(orig)) or not str(out).startswith(str(GA)):
-        sys.exit("output must be under gpu_agent/")
+
     stepmap = ARMS[a.arm]
     rp = Repointer(orig, out, stepmap)
-    seletop_old = [k for k in stepmap if k.endswith("seletop")][0]
-
-    # the models seletop passes on decide which upstream files are needed
-    sel = load(orig / seletop_old / "io.json")
+    upstream = "03_flexref" if a.arm == "emref_only" else "01_rigidbody"
+    seletop = next(k for k in stepmap if k.endswith("seletop"))
+    sel = load(orig / seletop / "io.json")
     if a.arm == "flexref_short":
-        sel["output"] = sel["output"][: a.nmodels]
-    needed = {m.file_name for m in sel["output"]}
+        if not 0 < a.nmodels <= len(sel["output"]):
+            raise ValueError("requested model count unavailable")
+        sel["output"] = sel["output"][:a.nmodels]
+    original = selection(sel, orig / upstream)
+    seeds = [(name, seed + a.offset, alias) for name, seed, alias in original]
+    needed = {name.removesuffix(".gz") for name, _, _ in seeds}
 
-    out.mkdir(parents=True)
-    for old, new in stepmap.items():
-        src, dst = orig / old, out / new
-        dst.mkdir()
-        for f in sorted(src.iterdir()):
-            base = f.name[:-3] if f.name.endswith(".gz") else f.name
-            if f.name in ("io.json", "params.cfg"):
-                pass
-            elif old == "01_rigidbody" and base not in needed:
-                continue
-            elif old == "03_flexref" and not base.startswith("flexref_"):
-                continue
-            shutil.copy2(f, dst / f.name)
-        if old == seletop_old:
-            io = sel
-        else:
-            io = load(src / "io.json")
-        rp.seen = set()  # ids are only unique among live objects
-        rp.walk(io)
-        save(io, dst / "io.json")
-    # input data (restraint tables) of the copied steps
-    (out / "data").mkdir()
-    for old, new in stepmap.items():
-        if (orig / "data" / old).is_dir():
-            shutil.copytree(orig / "data" / old, out / "data" / new)
-
-    # reseed: +offset on the models seletop hands to the next module. Some
-    # outputs are the same objects as inputs (jsonpickle back-references):
-    # count each object once.
-    io = load(out / stepmap[seletop_old] / "io.json")
-    done, seeds = set(), []
-    for m in io["output"]:
-        if id(m) not in done:
-            done.add(id(m))
-            m.seed = int(m.seed) + a.offset
-        seeds.append((m.file_name, m.seed))
-    save(io, out / stepmap[seletop_old] / "io.json")
-    with open(out.parent / "seeds_in.tsv", "w") as fh:
-        fh.write("model\tseed\n")
-        for fn, s in seeds:
-            fh.write(f"{fn}\t{s}\n")
-
-    # extend-run config: global execution params + the remaining modules
     cfg = (work / "docking.cfg").read_text()
     tbl = Path(re.search(r'ambig_fname\s*=\s*"([^"]+)"', cfg).group(1)).name
-    shutil.copy2(work / tbl, out.parent / tbl)
+    if not tbl or tbl in (".", "..", "seeds_in.tsv", "arm.cfg", out.name):
+        raise ValueError("invalid restraint table name")
+    for name in (tbl, "seeds_in.tsv", "arm.cfg"):
+        if os.path.lexists(out.parent / name):
+            sys.exit(f"{out.parent / name} exists; refusing to overwrite")
     head = f'mode = "local"\nncores = {a.ncores}\n\n'
     if a.arm == "flexref_end":
         body = section_text(cfg, "flexref")
@@ -210,9 +284,61 @@ def main():
         body = section_text(cfg, "emref", only=True)
     else:
         body = section_text(cfg, "flexref", only=True) + "debug = true\n"
-    (out.parent / "arm.cfg").write_text(head + body)
+
+    # Reserve a new attempt. Leave an interrupted directory ineligible for
+    # reuse. Never erase an existing tree or a concurrent publisher's files.
+    try:
+        out.mkdir(mode=0o700, parents=True)
+    except OSError as exc:
+        diagnose(exc, "mkdir", out)
+        raise
+    with ExitStack() as rollback:
+        for old, new in stepmap.items():
+            src, dst = orig / old, out / new
+            dst.mkdir()
+            copied = set()
+            for f in sorted(src.iterdir()):
+                if f.name == "io.json":
+                    continue
+                base = f.name.removesuffix(".gz")
+                if f.name != "params.cfg":
+                    if old == "01_rigidbody" and base not in needed:
+                        continue
+                    if old == "03_flexref" and not base.startswith("flexref_"):
+                        continue
+                if old == upstream and base in needed:
+                    if base in copied:
+                        raise ValueError(f"ambiguous upstream model {base}")
+                    copied.add(base)
+                shutil.copy2(f, dst / f.name)
+            if old == upstream and copied != needed:
+                raise ValueError(f"missing {len(needed - copied)} selected upstream models")
+
+            io = sel if old == seletop else load(src / "io.json")
+            rp.seen.clear()
+            rp.walk(io)
+            expected = None
+            if old == seletop:
+                # All output names are unique. Assign through shared objects
+                # once, including integer conversion for the zero-offset arm.
+                for model, (_, seed, _) in zip(io["output"], seeds, strict=True):
+                    model.seed = seed
+                expected = (out / stepmap[upstream], seeds)
+            publish_io(dst / "io.json", io, rollback, expected)
+
+        (out / "data").mkdir()
+        for old, new in stepmap.items():
+            if (orig / "data" / old).is_dir():
+                shutil.copytree(orig / "data" / old, out / "data" / new)
+
+        table = "model\tseed\n" + "".join(f"{name}\t{seed}\n" for name, seed, _ in seeds)
+        publish(out.parent / tbl, (work / tbl).read_bytes(), rollback)
+        publish(out.parent / "seeds_in.tsv", table.encode(), rollback)
+        # The config is the last item published. No launch on an incomplete prep.
+        publish(out.parent / "arm.cfg", (head + body).encode(), rollback)
+        rollback.pop_all()
     print(f"prepared {out}: {rp.n} paths repointed, {len(seeds)} models, "
-          f"seed offset {a.offset}, first seeds {seeds[:3]}")
+          f"seed offset {a.offset}, first seeds {[(n, s) for n, s, _ in seeds[:3]]}")
 
 
 if __name__ == "__main__":
