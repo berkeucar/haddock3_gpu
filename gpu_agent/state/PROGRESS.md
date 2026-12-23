@@ -1399,3 +1399,44 @@ existing flexref offline tests passed. No GPU work, held-out replay,
 candidate change or retry was performed. See the
 [investigation](../runs/flexref_v2/eval/validation_002/INVESTIGATION.md).
 Validation 3 remains paused.
+
+## 2026-12-23 — offline solver diagnostics and preparation repair
+
+The operator authorized Phases A and B only. At `d760c4eb` the
+[solver diagnostics](../runs/flexref_v2/eval/SOLVER_DIAGNOSTICS.md)
+cover 32 CPU reference cases. Three deliberately rank-deficient
+controls aborted inside CNS despite exit status zero. Four force-free
+batched steps on redundant controls failed at pivot 8, at different
+substeps depending on translation. All 16 full-rank synthetic and
+eight development comparisons passed their diagnostic limits.
+No scientific change follows from those observations.
+
+At `a7841118`, preparation repoints and reseeds in memory. It writes
+each metadata file once to a private same-directory inode, flushes,
+syncs and verifies it before an exclusive hard link publishes it.
+It checks selected identities, upstream files, seed order and shared
+references. It publishes the configuration last. A failed attempt
+can leave a reserved directory and ordinary copied inputs. Never
+reuse it. The original permission failure on dlhost13 is unresolved.
+
+The synthetic tests exercised read-only metadata, denied creation and
+publication, interrupted writes, failed readback, existing outputs,
+publication races and eight separate preparations across four threads
+on the campaign NFS mount from hpce705. A separate disposable comparison
+used 401 synthetic HADDOCK PDBFile objects per upstream step and selected
+400 in reverse order. Compared with the preparer from `d760c4eb`, all
+407 flexref_short, 408 emref_only and 407 flexref_end files were byte
+identical after normalizing only the attempt directory. Offsets were
+zero, zero and 17 respectively. File permissions intentionally differ.
+
+Both local CPU environments passed all 29 flexref_v2 offline tests.
+The existing CNS procedure suite passed 107 tests. The disposable
+validation and takeover suites passed 20 and 51 tests respectively.
+No GPU, compute allocation, held-out rerun or campaign submission was
+used. The compute-node filesystem check still needs an authorized
+allocation. The ledger, decisions, approvals, budgets, prior verdicts
+and usage record are unchanged. The guard identified exactly one
+changed entry among 41 protected files. Pending operator review, the
+new preparer SHA-256 is
+`637f0f9b5343076d2eddf1e84f05247130c8dd64eafc7818776ef709a348c29b`.
+Validation 3 remains paused.

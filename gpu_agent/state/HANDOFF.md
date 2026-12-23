@@ -1,5 +1,30 @@
 # Handoff
 
+## 2026-12-23 — flexref_v2 offline Phases A and B, operator review pending
+
+Validation 3 remains paused. Job `9987046` remains failed, development
+is closed for this revision and no job is outstanding. The candidate
+source is unchanged from `0374885c`. Keep the last shared validation
+slot unused pending a separate operator decision.
+
+- [Phase A evidence](../runs/flexref_v2/eval/SOLVER_DIAGNOSTICS.md)
+  at `d760c4eb` shows that the pinned CNS binary can abort on a zero
+  determinant while returning status zero. Full-rank synthetic and
+  archived development controls agreed within the existing diagnostic
+  limits. There is no diagnosis of the failed held-out rows. The
+  observer runs outside the scientific source. GPU replay is untested.
+- Phase B at `a7841118` changes the shared frozen
+  [preparer](../runs/stage0_baseline/eval/scripts/prep_arm.py).
+  Review the [offline tests](../runs/flexref_v2/eval/scripts/t_preparation_offline.py)
+  and the evidence in PROGRESS.md. A new file is published only after
+  readback. The original access denial remains unexplained. A synthetic
+  filesystem check on a compute node is outstanding.
+
+The guard blocks on the preparer alone. Only the operator can renew
+the approval manifest. Renewal grants no permission to submit work.
+Do not change the solver, retry, access held-out data for debugging
+or start a new revision without separate authorization.
+
 ## 2026-12-23 — validation 2 failures investigated offline
 
 Validation 3 remains paused. No job is outstanding. No authorization
